@@ -103,10 +103,7 @@ function EditorHomeTopbar({
   return (
     <header className="topbar html-editor-topbar">
       <a className="brand" href="/" aria-label="回到主页">
-        <span className="brand-lockup">
-          <img className="brand-icon" src="/favicon.svg" alt="" aria-hidden="true" />
-          <strong className="brand-wordmark">Aha！灵光一现</strong>
-        </span>
+        <img className="brand-logo" src="/aha-logo-horizontal.svg" alt="Aha！灵光一现" />
       </a>
       <div className="top-actions">
         <button className="icon-text" type="button" onClick={openGuide}>使用指南</button>
@@ -138,10 +135,7 @@ function HtmlEditorDisabledPage({ close }: { close: () => void }) {
   return (
     <section className="html-editor-page html-editor-disabled-page" aria-label="网页编辑暂不可用">
       <a className="feedback-brand" href="/" aria-label="回到主页">
-        <span className="brand-lockup">
-          <img className="brand-icon" src="/favicon.svg" alt="" aria-hidden="true" />
-          <span>Aha！灵光一现</span>
-        </span>
+        <img className="brand-logo" src="/aha-logo-horizontal.svg" alt="Aha！灵光一现" />
       </a>
       <button className="account-back feedback-route-back html-editor-disabled-back" type="button" onClick={close} aria-label="返回">
         <ChevronLeft size={22} />
@@ -2720,8 +2714,7 @@ function HtmlEditorPage({
                   close()
                 }}
               >
-                <img className="html-sidebar-favicon" src="/favicon.svg" alt="" aria-hidden="true" />
-                <strong>Aha！灵光一现</strong>
+                <img className="html-sidebar-brand-logo" src="/aha-logo-horizontal.svg" alt="Aha！灵光一现" />
               </a>
               <button className="html-sidebar-collapse" type="button" onClick={() => {
                 closeSessionMenu()
@@ -2830,11 +2823,11 @@ function HtmlEditorPage({
                 </div>
               </section>
             ) : null}
-            <section className="html-sidebar-storage" aria-label="荔枝余额">
-              <img src="/favicon.svg" alt="" aria-hidden="true" />
+            <section className="html-sidebar-storage" aria-label="灵感余额">
+              <img src="/inspiration.svg" alt="" aria-hidden="true" />
               <div>
-                <strong>荔枝</strong>
-                <span>剩余：{lycheeDisplay}颗</span>
+                <strong>灵感</strong>
+                <span>剩余：{lycheeDisplay} 灵感</span>
               </div>
             </section>
           </>
@@ -3114,7 +3107,7 @@ function HtmlEditorPage({
                             </button>
                           ) : null}
                           {message.role === 'assistant' && message.remainingLycheeCount != null ? (
-                            <span>剩余：{message.remainingLycheeCount}颗</span>
+                            <span>剩余：{message.remainingLycheeCount} 灵感</span>
                           ) : null}
                         </div>
                       ) : null}

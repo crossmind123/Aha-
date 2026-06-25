@@ -137,10 +137,7 @@ export function LegalPage() {
     return (
       <main className="legal-page">
         <a className="legal-brand" href="/" aria-label="回到 Aha！灵光一现首页">
-          <span className="brand-lockup">
-            <img className="brand-icon" src="/favicon.svg" alt="" aria-hidden="true" />
-            <span>Aha！灵光一现</span>
-          </span>
+          <img className="brand-logo" src="/aha-logo-horizontal.svg" alt="Aha！灵光一现" />
         </a>
         <section className="legal-shell">
           <a className="legal-back" href={backHref} onClick={goBack}><ArrowLeft size={18} /> 返回上一页</a>
@@ -153,10 +150,7 @@ export function LegalPage() {
   return (
     <main className="legal-page">
       <a className="legal-brand" href="/" aria-label="回到 Aha！灵光一现首页">
-        <span className="brand-lockup">
-          <img className="brand-icon" src="/favicon.svg" alt="" aria-hidden="true" />
-          <span>Aha！灵光一现</span>
-        </span>
+        <img className="brand-logo" src="/aha-logo-horizontal.svg" alt="Aha！灵光一现" />
       </a>
       <section className="legal-shell">
         <header className="legal-head">

@@ -654,25 +654,25 @@
 .profile-route-page .published-card-list {
   width: 100%;
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   justify-content: center;
-  gap: 34px 28px;
+  gap: 28px 22px;
   margin: 0 auto;
   background: transparent !important;
 }
 
 .profile-route-page .published-card-list.is-html {
-  width: min(100%, 1156px);
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  width: min(100%, 1280px);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   align-items: start;
-  gap: 28px;
+  gap: 28px 22px;
 }
 
 .profile-route-page .published-card-list.is-masonry .published-card-column {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 34px;
+  gap: 28px;
 }
 
 .profile-route-page .published-card-list.is-masonry .profile-empty {
@@ -1127,6 +1127,44 @@
   color: var(--account-text);
 }
 
+.account-delete-confirm-overlay {
+  z-index: 220;
+}
+
+.account-delete-confirm-dialog {
+  width: min(460px, 100%);
+}
+
+.account-delete-confirm-warning {
+  color: #c24f43 !important;
+}
+
+.account-delete-confirm-dialog footer .account-delete-confirm-cancel {
+  background: #171717;
+  color: #fff;
+}
+
+.account-delete-confirm-dialog footer .account-delete-confirm-submit,
+.account-delete-confirm-dialog footer .account-delete-confirm-submit:last-child {
+  background: rgba(25, 26, 31, .08);
+  color: #171717;
+}
+
+:root[data-theme="night"] .account-delete-confirm-warning {
+  color: #ff7a70 !important;
+}
+
+:root[data-theme="night"] .account-delete-confirm-dialog footer .account-delete-confirm-cancel {
+  background: #f5f2ec;
+  color: #111216;
+}
+
+:root[data-theme="night"] .account-delete-confirm-dialog footer .account-delete-confirm-submit,
+:root[data-theme="night"] .account-delete-confirm-dialog footer .account-delete-confirm-submit:last-child {
+  background: rgba(245, 242, 236, .1);
+  color: #f5f2ec;
+}
+
 .aha-main-surface .profile-route-page {
   min-height: 100%;
   overflow: visible;
@@ -1175,7 +1213,19 @@
 @media (min-width: 1500px) {
   .profile-route-page .published-card-list,
   .profile-route-page .published-card-list.is-html {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 1180px) {
+  .profile-route-page .published-card-list,
+  .profile-route-page .published-card-list.is-html {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 24px 18px;
+  }
+
+  .profile-route-page .published-card-list.is-masonry .published-card-column {
+    gap: 24px;
   }
 }
 
@@ -1377,6 +1427,8 @@ body:has(.auth-route-page),
 
 .auth-route-page .account-brand {
   --brand-icon-size: 34px;
+  --brand-logo-height: 74px;
+  --brand-logo-width: 184px;
   position: fixed;
   z-index: 3;
   top: 28px;
@@ -1841,6 +1893,8 @@ body:has(.legal-page),
 
 .legal-page .legal-brand {
   --brand-icon-size: 34px;
+  --brand-logo-height: 74px;
+  --brand-logo-width: 184px;
   position: fixed;
   z-index: 3;
   top: 28px;

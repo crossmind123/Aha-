@@ -726,7 +726,6 @@ export function AhaPage({ showNotice }: { showNotice?: (text: string, kind?: Act
           <section className="activity-empty-state" aria-label="暂无活动">
             <CalendarDays size={28} />
             <h1>暂无活动</h1>
-            <p>当前没有正在开放的活动，后续活动上线后会在这里展示。</p>
           </section>
         </section>
       )

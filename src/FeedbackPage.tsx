@@ -117,10 +117,7 @@ export function FeedbackPage() {
   return (
     <main className="feedback-page">
       <a className="feedback-brand" href="/" aria-label="回到主页">
-        <span className="brand-lockup">
-          <img className="brand-icon" src="/favicon.svg" alt="" aria-hidden="true" />
-          <span>Aha！灵光一现</span>
-        </span>
+        <img className="brand-logo" src="/aha-logo-horizontal.svg" alt="Aha！灵光一现" />
       </a>
       <form className="feedback-shell" aria-label="写给我们" onSubmit={submitFeedback}>
 

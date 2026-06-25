@@ -5,6 +5,7 @@ export type CampusId = string
 
 export const CAMPUS_ID = AHA_DEFAULT_CAMPUS_ID
 export const AUTH_SESSION_EXPIRED_EVENT = 'aha:auth-session-expired'
+export const ACCOUNT_BALANCE_CHANGED_EVENT = 'aha:account-balance-changed'
 const TOKEN_KEY = 'aha_access_token'
 const REFRESH_TOKEN_KEY = 'aha_refresh_token'
 const DEVICE_KEY = 'aha_device_id'

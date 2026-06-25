@@ -36,6 +36,7 @@ body:has(.aha-app-shell),
 }
 
 .aha-sidebar {
+  --aha-sidebar-bg: rgba(255, 255, 255, 0.86);
   position: sticky;
   top: 0;
   height: 100vh;
@@ -44,7 +45,7 @@ body:has(.aha-app-shell),
   gap: 22px;
   padding: 28px 20px 20px;
   border-right: 1px solid var(--aha-line);
-  background: rgba(255, 255, 255, 0.86);
+  background: var(--aha-sidebar-bg);
   backdrop-filter: blur(18px);
   z-index: 20;
 }
@@ -61,10 +62,39 @@ body:has(.aha-app-shell),
 }
 
 .aha-brand {
+  height: 86px;
+  flex: 0 0 86px;
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 12px;
-  padding: 6px 8px;
+  padding: 0 8px;
+  overflow: hidden;
+}
+
+.aha-brand-logo,
+.brand-logo,
+.html-sidebar-brand-logo {
+  display: block;
+  width: auto;
+  height: var(--brand-logo-height, 74px);
+  max-width: var(--brand-logo-width, 184px);
+  object-fit: contain;
+}
+
+.aha-brand-logo {
+  --brand-logo-height: 74px;
+  --brand-logo-width: 184px;
+  width: var(--brand-logo-width);
+  height: var(--brand-logo-height);
+  object-fit: contain;
+  object-position: center;
+}
+
+:root[data-theme="night"] .aha-brand-logo,
+:root[data-theme="night"] .brand-logo,
+:root[data-theme="night"] .html-sidebar-brand-logo {
+  content: url("/aha-logo-horizontal-night.svg");
 }
 
 .aha-brand-mark {
@@ -98,6 +128,7 @@ body:has(.aha-app-shell),
 }
 
 .aha-nav-item {
+  position: relative;
   width: 100%;
   min-height: 44px;
   display: flex;
@@ -180,6 +211,19 @@ body:has(.aha-app-shell),
 .aha-nav-item.is-active em {
   background: #fff;
   color: var(--aha-red);
+}
+
+.aha-nav-unread-dot {
+  position: absolute;
+  left: 30px;
+  top: 10px;
+  width: 8px;
+  height: 8px;
+  border: 2px solid var(--aha-sidebar-bg);
+  border-radius: 999px;
+  background: var(--aha-red);
+  box-shadow: 0 0 0 3px rgba(229, 57, 53, 0.16);
+  pointer-events: none;
 }
 
 .aha-sidebar-spacer {
@@ -381,16 +425,16 @@ body:has(.aha-app-shell),
 
 .aha-work-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   align-items: start;
-  gap: 28px;
+  gap: 26px 22px;
 }
 
 .aha-work-column {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 34px;
+  gap: 28px;
 }
 
 .aha-load-more {
@@ -1660,6 +1704,7 @@ body:has(.aha-app-shell),
 @media (max-width: 1180px) {
   .aha-work-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 24px 18px;
   }
 
   .aha-work-detail-layout {
@@ -1769,7 +1814,7 @@ body:has(.aha-app-shell),
   }
 
   .aha-work-column {
-    gap: 24px;
+    gap: 22px;
   }
 
   .aha-work-card {
@@ -3398,10 +3443,13 @@ body:has(.aha-app-shell),
 }
 
 .subscription-payment-dialog header span,
-.subscription-order-card em,
 .subscription-payment-agreement a,
 .subscription-payment-error {
   color: var(--aha-legacy-red);
+}
+
+.subscription-order-card em {
+  color: #111111;
 }
 
 .subscription-payment-dialog header button,
@@ -4960,8 +5008,8 @@ body:has(.aha-app-shell),
   border: 0;
   justify-self: center;
   margin-top: 18px;
-  background: #191a1f;
-  color: #fff;
+  background: #0f2f2b;
+  color: #f7f3ea;
   box-shadow: none;
   outline: none;
 }
@@ -4973,8 +5021,8 @@ body:has(.aha-app-shell),
 .feedback-submit:focus,
 .feedback-submit:focus-visible {
   border: 0;
-  background: #191a1f;
-  color: #fff;
+  background: #0f2f2b;
+  color: #f7f3ea;
   box-shadow: none;
   outline: none;
 }
@@ -5042,8 +5090,8 @@ body:has(.aha-app-shell),
 :root[data-theme="night"] .feedback-submit:focus,
 :root[data-theme="night"] .feedback-submit:focus-visible {
   border: 0;
-  background: #f5f2ec;
-  color: #101114;
+  background: #f7f3ea;
+  color: #10201d;
   box-shadow: none;
   outline: none;
 }
@@ -5118,8 +5166,9 @@ body:has(.aha-app-shell),
 }
 
 :root[data-theme="night"] .aha-sidebar {
+  --aha-sidebar-bg: rgba(16, 17, 20, 0.86);
   border-color: rgba(245, 242, 236, 0.1);
-  background: rgba(16, 17, 20, 0.86);
+  background: var(--aha-sidebar-bg);
   box-shadow: 16px 0 48px rgba(0, 0, 0, 0.18);
 }
 
@@ -5874,6 +5923,10 @@ body:has(.aha-app-shell),
   color: #b5b0aa;
 }
 
+:root[data-theme="night"] .subscription-order-card em {
+  color: #ffffff;
+}
+
 :root[data-theme="night"] .subscription-payment-status {
   background: rgba(245, 242, 236, 0.08);
   color: #d8d2cb;
@@ -5952,7 +6005,16 @@ body:has(.aha-app-shell),
     padding: 20px 16px 16px;
   }
 
+  .aha-app-shell:has(.subscription-page) .aha-sidebar {
+    gap: 14px;
+    padding: 20px 16px 16px;
+  }
+
   .aha-brand {
+    padding: 4px 6px;
+  }
+
+  .aha-app-shell:has(.subscription-page) .aha-brand {
     padding: 4px 6px;
   }
 
@@ -5973,12 +6035,24 @@ body:has(.aha-app-shell),
     font-size: 14px;
   }
 
+  .aha-app-shell:has(.subscription-page) .aha-nav-item {
+    min-height: 38px;
+    padding: 0 12px;
+    border-radius: 12px;
+    font-size: 14px;
+  }
+
   .aha-nav-secondary {
     padding-top: 10px;
   }
 
   .aha-user-chip,
   .aha-login-chip {
+    min-height: 46px;
+  }
+
+  .aha-app-shell:has(.subscription-page) .aha-user-chip,
+  .aha-app-shell:has(.subscription-page) .aha-login-chip {
     min-height: 46px;
   }
 }

@@ -28,6 +28,7 @@ import {
   X,
 } from 'lucide-react'
 import {
+  ACCOUNT_BALANCE_CHANGED_EVENT,
   AUTH_SESSION_EXPIRED_EVENT,
   createPostComment,
   fetchMe,
@@ -64,6 +65,7 @@ const LegalPage = lazy(() => import('./LegalPage').then((module) => ({ default: 
 const SubscriptionPage = lazy(() => import('./SubscriptionPage').then((module) => ({ default: module.SubscriptionPage })))
 const AiProjectEditorPage = lazy(() => import('./features/create/AiProjectEditorPage').then((module) => ({ default: module.AiProjectEditorPage })))
 const CreationCenterPage = lazy(() => import('./features/create/CreationCenterPage').then((module) => ({ default: module.CreationCenterPage })))
+const ACCOUNT_BALANCE_REFRESH_INTERVAL_MS = 3 * 60 * 1000
 
 type RouteState = {
   pathname: string
@@ -143,6 +145,7 @@ const galleryChannelGalleryTag: Record<Exclude<GalleryChannel, '推荐'>, AiTool
 }
 const COMMENT_PAGE_SIZE = 30
 const NOTIFICATION_PAGE_SIZE = 12
+const NOTIFICATION_UNREAD_REFRESH_INTERVAL_MS = 60 * 1000
 const HIGHLIGHT_COMMENT_PARAM = 'commentId'
 const COMMENT_HIGHLIGHT_MS = 3200
 
@@ -465,19 +468,26 @@ function splitWorkColumns(posts: ApiPost[], columnCount: number) {
   return columns
 }
 
+function resolveGalleryColumnCount() {
+  if (typeof window === 'undefined') return 3
+  if (window.matchMedia('(max-width: 560px)').matches) return 1
+  if (window.matchMedia('(max-width: 1180px)').matches) return 2
+  return 3
+}
+
 function useGalleryColumnCount() {
-  const [columnCount, setColumnCount] = useState(() => {
-    if (typeof window === 'undefined') return 2
-    return window.matchMedia('(max-width: 560px)').matches ? 1 : 2
-  })
+  const [columnCount, setColumnCount] = useState(resolveGalleryColumnCount)
 
   useEffect(() => {
     if (typeof window === 'undefined') return undefined
-    const mediaQuery = window.matchMedia('(max-width: 560px)')
-    const update = () => setColumnCount(mediaQuery.matches ? 1 : 2)
+    const mediaQueries = [
+      window.matchMedia('(max-width: 1180px)'),
+      window.matchMedia('(max-width: 560px)'),
+    ]
+    const update = () => setColumnCount(resolveGalleryColumnCount())
     update()
-    mediaQuery.addEventListener('change', update)
-    return () => mediaQuery.removeEventListener('change', update)
+    mediaQueries.forEach((mediaQuery) => mediaQuery.addEventListener('change', update))
+    return () => mediaQueries.forEach((mediaQuery) => mediaQuery.removeEventListener('change', update))
   }, [])
 
   return columnCount
@@ -765,12 +775,8 @@ function AhaAppShell({
   return (
     <main className="aha-app-shell">
       <aside className="aha-sidebar">
-        <AhaLink href="/" className="aha-brand">
-          <img className="aha-brand-mark" src="/favicon.svg" alt="" aria-hidden="true" />
-          <span>
-            <strong>Aha！</strong>
-            <em>让创意落地</em>
-          </span>
+        <AhaLink href="/" className="aha-brand" ariaLabel="回到 Aha！灵光一现首页">
+          <img className="aha-brand-logo" src="/aha-logo-horizontal.svg" alt="Aha！灵光一现" />
         </AhaLink>
         <nav className="aha-nav" aria-label="主导航">
           {navItems.map((item) => {
@@ -807,8 +813,14 @@ function AhaAppShell({
           </a>
         </div>
         <nav className="aha-nav aha-nav-secondary" aria-label="辅助导航">
-          <button className="aha-nav-item" type="button" onClick={openNotifications}>
+          <button
+            className={`aha-nav-item aha-notification-nav-item ${unreadCount ? 'has-unread' : ''}`}
+            type="button"
+            aria-label={unreadCount ? `通知，${numberLabel(unreadCount)} 条未读` : '通知'}
+            onClick={openNotifications}
+          >
             <Bell size={20} />
+            {unreadCount ? <i className="aha-nav-unread-dot" aria-hidden="true" /> : null}
             <span>通知</span>
             {unreadCount ? <em>{numberLabel(unreadCount)}</em> : null}
           </button>
@@ -818,7 +830,7 @@ function AhaAppShell({
           </a>
           <AhaLink href="/subscription" className={`aha-nav-item ${pathname === '/subscription' ? 'is-active' : ''}`}>
             <CreditCard size={20} />
-            <span>订阅</span>
+            <span>订阅与灵感</span>
           </AhaLink>
         </nav>
         <div className="aha-sidebar-user">
@@ -827,7 +839,7 @@ function AhaAppShell({
               <Avatar src={currentUser.avatarUrl} name={currentUser.name} />
               <span>
                 <strong>{currentUser.name}</strong>
-                <em>{currentUser.lycheeCount} 荔枝</em>
+                <em>{currentUser.lycheeCount} 灵感</em>
               </span>
             </AhaLink>
           ) : (
@@ -1211,7 +1223,7 @@ function GalleryPage({
         <EmptyState
           icon={<Compass size={26} />}
           title={activeChannel === '推荐' ? '还没有找到作品' : '此分类暂时还没有作品哦'}
-          body={activeChannel === '推荐' ? '换个关键词，或者先发布一个自己的网页作品。' : '去创作一个自己的网页作品。'}
+          body={activeChannel === '推荐' ? '换个关键词，或者先发布一个自己的网页作品。' : undefined}
           action={<AhaLink href="/create" className="aha-primary-link aha-empty-create-link">去创作</AhaLink>}
         />
       ) : null}
@@ -2579,6 +2591,11 @@ export function AhaApp() {
       .catch(() => setUnreadCount(0))
   }, [])
 
+  const refreshCurrentUser = useCallback(async () => {
+    const user = await fetchMe({ force: true }).catch(() => null)
+    setCurrentUser(userFromApi(user))
+  }, [])
+
   useEffect(() => {
     let alive = true
     async function loadSession() {
@@ -2615,6 +2632,40 @@ export function AhaApp() {
     window.addEventListener(AUTH_SESSION_EXPIRED_EVENT, handleAuthExpired)
     return () => window.removeEventListener(AUTH_SESSION_EXPIRED_EVENT, handleAuthExpired)
   }, [])
+
+  useEffect(() => {
+    if (!currentUser) return undefined
+    function refreshVisibleUnread() {
+      if (document.visibilityState === 'visible') refreshUnread()
+    }
+    const intervalId = window.setInterval(refreshVisibleUnread, NOTIFICATION_UNREAD_REFRESH_INTERVAL_MS)
+    document.addEventListener('visibilitychange', refreshVisibleUnread)
+    return () => {
+      window.clearInterval(intervalId)
+      document.removeEventListener('visibilitychange', refreshVisibleUnread)
+    }
+  }, [currentUser, refreshUnread])
+
+  useEffect(() => {
+    function handleAccountBalanceChanged() {
+      void refreshCurrentUser()
+    }
+    window.addEventListener(ACCOUNT_BALANCE_CHANGED_EVENT, handleAccountBalanceChanged)
+    return () => window.removeEventListener(ACCOUNT_BALANCE_CHANGED_EVENT, handleAccountBalanceChanged)
+  }, [refreshCurrentUser])
+
+  useEffect(() => {
+    if (!currentUser) return undefined
+    const intervalId = window.setInterval(() => {
+      void refreshCurrentUser()
+    }, ACCOUNT_BALANCE_REFRESH_INTERVAL_MS)
+    return () => window.clearInterval(intervalId)
+  }, [currentUser, refreshCurrentUser])
+
+  useEffect(() => {
+    if (route.pathname !== '/subscription') return
+    void refreshCurrentUser()
+  }, [route.pathname, refreshCurrentUser])
 
   useEffect(() => {
     if (route.pathname === '/memory/edit/page') navigate('/create', { replace: true })
@@ -2710,6 +2761,7 @@ export function AhaApp() {
       notice={notice}
       openNotifications={() => {
         if (!requireAuth('登录后才能查看通知')) return
+        refreshUnread()
         setNotificationOpen(true)
       }}
     >

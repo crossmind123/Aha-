@@ -54,7 +54,13 @@
 }
 
 .activity-empty-state svg {
-  color: var(--aha-red);
+  box-sizing: content-box;
+  width: 26px;
+  height: 26px;
+  padding: 15px;
+  border-radius: 18px;
+  background: #0f2f2b;
+  color: #f7f3ea;
 }
 
 .activity-empty-state h1 {
@@ -1092,6 +1098,11 @@
 :root[data-theme="night"] .activity-mode-options button.is-selected {
   background: rgba(255, 59, 48, 0.16);
   color: #ff766e;
+}
+
+:root[data-theme="night"] .activity-empty-state svg {
+  background: #f7f3ea;
+  color: #10201d;
 }
 
 :root[data-theme="night"] .activity-error {

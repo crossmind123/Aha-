@@ -632,19 +632,26 @@ function splitProfileColumns(items: AccountItem[], columnCount: number) {
   return columns
 }
 
+function resolveProfileColumnCount() {
+  if (typeof window === 'undefined') return 3
+  if (window.matchMedia('(max-width: 620px)').matches) return 1
+  if (window.matchMedia('(max-width: 1180px)').matches) return 2
+  return 3
+}
+
 function useProfileColumnCount() {
-  const [columnCount, setColumnCount] = useState(() => {
-    if (typeof window === 'undefined') return 2
-    return window.matchMedia('(max-width: 620px)').matches ? 1 : 2
-  })
+  const [columnCount, setColumnCount] = useState(resolveProfileColumnCount)
 
   useEffect(() => {
     if (typeof window === 'undefined') return undefined
-    const mediaQuery = window.matchMedia('(max-width: 620px)')
-    const update = () => setColumnCount(mediaQuery.matches ? 1 : 2)
+    const mediaQueries = [
+      window.matchMedia('(max-width: 1180px)'),
+      window.matchMedia('(max-width: 620px)'),
+    ]
+    const update = () => setColumnCount(resolveProfileColumnCount())
     update()
-    mediaQuery.addEventListener('change', update)
-    return () => mediaQuery.removeEventListener('change', update)
+    mediaQueries.forEach((mediaQuery) => mediaQuery.addEventListener('change', update))
+    return () => mediaQueries.forEach((mediaQuery) => mediaQuery.removeEventListener('change', update))
   }, [])
 
   return columnCount
@@ -798,12 +805,8 @@ export function AccountRoutes() {
 
 function Brand() {
   return (
-    <a className="account-brand" href="/" aria-label="Back to Aha！灵光一现 home">
-      <span className="brand-lockup">
-        <img className="brand-icon" src="/favicon.svg" alt="" aria-hidden="true" />
-        <strong className="brand-wordmark">Aha！灵光一现</strong>
-      </span>
-      <span className="account-brand-subtitle">让创意落地</span>
+    <a className="account-brand" href="/" aria-label="回到 Aha！灵光一现首页">
+      <img className="brand-logo" src="/aha-logo-horizontal.svg" alt="Aha！灵光一现" />
     </a>
   )
 }
@@ -811,10 +814,7 @@ function Brand() {
 function ProfileRouteBrand() {
   return (
     <a className="profile-route-brand" href="/" aria-label="回到 Aha！灵光一现首页">
-      <span className="brand-lockup">
-        <img className="brand-icon" src="/favicon.svg" alt="" aria-hidden="true" />
-        <strong className="brand-wordmark">Aha！灵光一现</strong>
-      </span>
+      <img className="brand-logo" src="/aha-logo-horizontal.svg" alt="Aha！灵光一现" />
     </a>
   )
 }
@@ -1152,8 +1152,7 @@ function MemoryShowcase() {
     <aside className="memory-showcase" aria-label="在 Aha！灵光一现，你可以这样表达">
       <div className="showcase-paper">
         <div className="showcase-stamp">
-          <img src="/favicon.svg" alt="" aria-hidden="true" />
-          <span>Aha！灵光一现</span>
+          <img className="brand-logo" src="/aha-logo-horizontal.svg" alt="Aha！灵光一现" />
         </div>
         <LycheeSketch className="showcase-sketch-top" />
         <div className="showcase-card">
@@ -1371,14 +1370,26 @@ function AccountActions({
 }) {
   const [message, setMessage] = useState('')
   const [working, setWorking] = useState(false)
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false)
 
-  async function run(action: 'logout' | 'delete') {
+  async function runLogout() {
     setMessage('')
     setWorking(true)
     try {
-      if (action === 'delete' && !window.confirm('确认注销当前账号？账号注销后会退出登录。')) return
-      if (action === 'delete') await onDeleteAccount()
-      else await onLogout()
+      await onLogout()
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : String(error))
+    } finally {
+      setWorking(false)
+    }
+  }
+
+  async function confirmDeleteAccount() {
+    setMessage('')
+    setWorking(true)
+    try {
+      await onDeleteAccount()
+      setDeleteConfirmOpen(false)
     } catch (error) {
       setMessage(error instanceof Error ? error.message : String(error))
     } finally {
@@ -1388,14 +1399,40 @@ function AccountActions({
 
   return (
     <div className="profile-sidebar-actions">
-      <button type="button" disabled={working} onClick={() => void run('logout')}>
+      <button type="button" disabled={working} onClick={() => void runLogout()}>
         {working ? '处理中' : '退出登录'}
       </button>
       <span aria-hidden="true" />
-      <button className="is-danger" type="button" disabled={working} onClick={() => void run('delete')}>
+      <button className="is-danger" type="button" disabled={working} onClick={() => setDeleteConfirmOpen(true)}>
         注销当前账号
       </button>
       {message && <p className="profile-form-message" role="status">{message}</p>}
+      {deleteConfirmOpen ? createPortal((
+        <div className="create-delete-overlay account-delete-confirm-overlay" role="presentation" onMouseDown={(event) => {
+          if (event.target === event.currentTarget && !working) setDeleteConfirmOpen(false)
+        }}>
+          <section
+            className="create-delete-dialog account-delete-confirm-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="account-delete-confirm-title"
+            onMouseDown={(event) => event.stopPropagation()}
+          >
+            <button type="button" aria-label="关闭注销确认" disabled={working} onClick={() => setDeleteConfirmOpen(false)}>
+              <X size={18} />
+            </button>
+            <h2 id="account-delete-confirm-title">确认注销当前账号？</h2>
+            <p>注销后你会退出登录，账号相关数据将被清除。</p>
+            <p className="account-delete-confirm-warning">你的订阅权益也会被清空，已支付费用不会退回。</p>
+            <footer>
+              <button className="account-delete-confirm-cancel" type="button" disabled={working} onClick={() => setDeleteConfirmOpen(false)}>取消</button>
+              <button className="account-delete-confirm-submit" type="button" disabled={working} onClick={() => void confirmDeleteAccount()}>
+                {working ? '正在注销' : '确认注销'}
+              </button>
+            </footer>
+          </section>
+        </div>
+      ), document.body) : null}
     </div>
   )
 }
@@ -1458,7 +1495,7 @@ function ProfileCard({
       const next = await updateMe({ nickname: nextName })
       onUserChange(userFromApi(next))
       setEditingName(false)
-      setMessage('已保存')
+      setMessage('')
     } catch (error) {
       setMessage(error instanceof Error ? error.message : String(error))
     } finally {
@@ -1489,7 +1526,7 @@ function ProfileCard({
       const next = await updateMe({ avatar: file })
       const fresh = await fetchMe({ force: true }).catch(() => next)
       onUserChange(userWithFreshAvatar(userFromApi(fresh ?? next)))
-      setMessage('已保存')
+      setMessage('')
     } catch (error) {
       setMessage(error instanceof Error ? error.message : String(error))
     } finally {
@@ -1568,8 +1605,7 @@ function ProfileCard({
       </div>
       <div className="profile-save-slot">
         {message && (
-          <p className={`profile-card-message ${message === '已保存' ? 'is-success' : ''}`} role="status">
-            {message === '已保存' && <img src="/icons/ai-complete.svg" alt="" aria-hidden="true" />}
+          <p className="profile-card-message" role="status">
             <span>{message}</span>
           </p>
         )}
@@ -1968,9 +2004,9 @@ function ProfileOverview({
 
 function LycheeAmount({ value }: { value: number }) {
   return (
-    <span className="profile-lychee-amount" aria-label={`${value} 颗`}>
+    <span className="profile-lychee-amount" aria-label={`${value} 灵感`}>
       <strong>{value}</strong>
-      <img className="profile-lychee-icon" src="/favicon.svg" alt="" aria-hidden="true" />
+      <img className="profile-lychee-icon" src="/inspiration.svg" alt="" aria-hidden="true" />
     </span>
   )
 }
@@ -2043,8 +2079,8 @@ function PublishedPage({
   ), [activeItems, profileColumnCount, useColumnLayout])
   const editingItem = editingId ? items.find((item) => item.id === editingId) ?? null : null
   const emptyText = activeTab === 'liked'
-    ? activeKind === 'html' ? '还没有点赞网页作品' : '还没有点赞头脑风暴'
-    : activeKind === 'html' ? '还没有发布网页作品' : '还没有发布头脑风暴'
+    ? activeKind === 'html' ? '暂无点赞网页作品' : '暂无点赞头脑风暴'
+    : activeKind === 'html' ? '暂无发布网页作品' : '暂无发布头脑风暴'
   const listOpen = !mobileContent || listExpanded || activeTab === 'settings'
   const tabActiveVisible = !mobileContent || listOpen
   const editingRemovedUrls = editingItem ? editRemovedUrls[editingItem.id] ?? [] : []
@@ -2382,7 +2418,7 @@ function PublishedPage({
             <h1>个人信息</h1>
             <InfoRow label="昵称" value={user.name} />
             <InfoRow label="用户 ID" value={user.id} />
-            <InfoRow label="荔枝" value={<LycheeAmount value={user.lycheeCount} />} />
+            <InfoRow label="灵感" value={<LycheeAmount value={user.lycheeCount} />} />
             <InfoRow label="注册时间" value={fullDateLabel(user.createdAt)} />
             <InfoRow label="已发布" value={`${approvedCount} 条`} />
           </section>

@@ -186,10 +186,10 @@ const defaultImageGenerateTargetPath = 'assets/generated'
 const defaultCoverUploadTargetPath = 'assets/covers'
 
 const modelTierHints: Record<string, string> = {
-  FAST: '最快响应',
+  FAST: '适合简单任务',
   MEDIUM: '日常任务推荐',
-  HIGH: '更强推理',
-  ULTRA: '最智能、最贵',
+  HIGH: '适合中等任务的智能',
+  ULTRA: '最智能，最昂贵',
 }
 
 const visibilityOptions: Array<{ value: AiToolVisibility; label: string; icon: typeof Lock }> = [
@@ -481,6 +481,10 @@ function commandTextParts(text: string | null) {
   return { command, output }
 }
 
+function displayCreditText(text: string) {
+  return text.replace(/荔枝/g, '灵感')
+}
+
 function commandFromEvent(event: AiWorkspaceEvent): CommandDisplay | null {
   const item = readPayloadItem(event)
   const fallback = commandTextParts(event.text)
@@ -495,7 +499,7 @@ function commandFromEvent(event: AiWorkspaceEvent): CommandDisplay | null {
     command,
     status: readCommandStatus(event.type, item?.status),
     exitCode,
-    output,
+    output: displayCreditText(output),
     syntheticId: !payloadId,
     matchKey,
   }
@@ -623,7 +627,7 @@ function hasPreviewEntry(files: AiWorkspaceFile[]) {
 }
 
 function eventBody(event: AiWorkspaceEvent) {
-  return compact(event.text || event.label || event.type, 1200)
+  return displayCreditText(compact(event.text || event.label || event.type, 1200))
 }
 
 function cleanErrorReason(value: string | null | undefined) {
@@ -634,7 +638,7 @@ function cleanErrorReason(value: string | null | undefined) {
     if (/^warning:/i.test(line)) return false
     return /error:|failed|permission denied|exception|traceback|错误|失败|拒绝/i.test(line)
   }) ?? lines[lines.length - 1] ?? text
-  return compact(candidate.replace(/^error:\s*/i, ''), 500)
+  return displayCreditText(compact(candidate.replace(/^error:\s*/i, ''), 500))
 }
 
 function isExitCodeOnly(value: string) {
@@ -654,8 +658,8 @@ function failureReasonFromEvents(events: AiWorkspaceEvent[], index: number) {
 }
 
 function displayBodyForEvent(event: AiWorkspaceEvent, events: AiWorkspaceEvent[], index: number) {
-  if (event.type === 'run_failed') return `运行失败：${failureReasonFromEvents(events, index)}`
-  if (event.type === 'codex') return preserveText(event.text || event.label || event.type, 6000)
+  if (event.type === 'run_failed') return displayCreditText(`运行失败：${failureReasonFromEvents(events, index)}`)
+  if (event.type === 'codex') return displayCreditText(preserveText(event.text || event.label || event.type, 6000))
   return eventBody(event)
 }
 
@@ -778,7 +782,7 @@ function threadItemsFromEvents(events: AiWorkspaceEvent[]) {
     const current = run.pendingCommands[lastIndex]
     run.pendingCommands[lastIndex] = {
       ...current,
-      output: [current.output, event.text].filter(Boolean).join('\n'),
+      output: displayCreditText([current.output, event.text].filter(Boolean).join('\n')),
     }
   }
 
@@ -870,8 +874,8 @@ function threadItemsFromEvents(events: AiWorkspaceEvent[]) {
 
 function logLabelFromEvent(event: AiWorkspaceEvent, events: AiWorkspaceEvent[], index: number) {
   const time = dateTimeLabel(event.at) || new Date().toLocaleTimeString('zh-CN', { hour12: false })
-  const label = event.type === 'run_failed' ? '任务失败' : event.label || event.type
-  const content = event.type === 'run_failed' ? failureReasonFromEvents(events, index) : event.text || ''
+  const label = displayCreditText(event.type === 'run_failed' ? '任务失败' : event.label || event.type)
+  const content = displayCreditText(event.type === 'run_failed' ? failureReasonFromEvents(events, index) : event.text || '')
   return { title: `[${time}] ${label}`, body: content && content !== label ? content : '' }
 }
 
@@ -934,7 +938,7 @@ function logItemsFromEvents(events: AiWorkspaceEvent[], options: { showDebug?: b
           ...commandItem,
           command: {
             ...commandItem.command,
-            output: [commandItem.command.output, event.text].filter(Boolean).join('\n'),
+            output: displayCreditText([commandItem.command.output, event.text].filter(Boolean).join('\n')),
           },
         }
       } else {
@@ -2625,12 +2629,12 @@ export function AiProjectEditorPage({
             <button
               type="button"
               className={`ai-editor-lychee-balance ${lycheeLoading ? 'is-loading' : ''}`}
-              aria-label={`剩余荔枝 ${lycheeBalanceText}`}
+              aria-label={`剩余灵感 ${lycheeBalanceText}`}
               onClick={openSubscriptionWindow}
             >
-              <img src="/favicon.svg" alt="" aria-hidden="true" />
+              <img src="/inspiration.svg" alt="" aria-hidden="true" />
               <span>{lycheeBalanceText}</span>
-              <span className="ai-editor-toolbar-tooltip">订阅与荔枝</span>
+              <span className="ai-editor-toolbar-tooltip">订阅与灵感</span>
             </button>
           </div>
 

@@ -354,8 +354,8 @@ export function CreationCenterPage({
     }
   }
 
-  const emptyTitle = query.trim() ? '没有匹配的工作区' : '还没有 AI 工作区'
-  const emptyBody = query.trim() ? '换一个关键词试试。' : '可以先新建一个工作区。'
+  const emptyTitle = query.trim() ? '没有匹配的工作区' : '暂无AI工作区'
+  const emptyBody = query.trim() ? '换一个关键词试试。' : ''
 
   return (
     <section className="create-center-page" aria-label="创作中心">
@@ -418,7 +418,7 @@ export function CreationCenterPage({
         <section className="create-center-empty">
           <FolderOpen size={24} />
           <strong>{emptyTitle}</strong>
-          <span>{emptyBody}</span>
+          {emptyBody ? <span>{emptyBody}</span> : null}
         </section>
       ) : null}
 
