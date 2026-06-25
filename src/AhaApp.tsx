@@ -1,0 +1,2724 @@
+﻿import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type MouseEvent, type ReactNode, type UIEvent } from 'react'
+import {
+  AlertCircle,
+  ArrowLeft,
+  Bell,
+  CalendarDays,
+  CheckCheck,
+  Code2,
+  Compass,
+  CreditCard,
+  Heart,
+  Home,
+  ImagePlus,
+  Lightbulb,
+  Loader2,
+  LogIn,
+  Maximize2,
+  MessageCircle,
+  MessageSquareText,
+  PenTool,
+  Plus,
+  Search,
+  Share2,
+  Sparkles,
+  ThumbsUp,
+  Trash2,
+  UserRound,
+  X,
+} from 'lucide-react'
+import {
+  AUTH_SESSION_EXPIRED_EVENT,
+  createPostComment,
+  fetchMe,
+  fetchNotifications,
+  fetchPostComments,
+  fetchPostDraft,
+  fetchPostDetail,
+  fetchPosts,
+  fetchUnreadNotificationCount,
+  likeComment,
+  likePost,
+  markAllNotificationsRead,
+  markNotificationRead,
+  normalizeBackendDocumentUrl,
+  publishPostDraft,
+  savePostDraft,
+  searchPosts,
+  unlikePost,
+  unlikeComment,
+  uploadPostImages,
+  type ApiComment,
+  type ApiNotification,
+  type ApiPost,
+  type PageResponse,
+  type UserMe,
+} from './lib/api'
+import { fetchAiTools, type AiToolGalleryTag, type AiToolSummary } from './lib/aiWorkspaceApi'
+import { AHA_DEFAULT_CAMPUS_ID, AHA_DEFAULT_PLACE_ID, AHA_PUBLISH_CONTEXT } from './lib/publishContext'
+
+const AccountRoutes = lazy(() => import('./AccountPages').then((module) => ({ default: module.AccountRoutes })))
+const AhaPage = lazy(() => import('./AhaPage').then((module) => ({ default: module.AhaPage })))
+const FeedbackPage = lazy(() => import('./FeedbackPage').then((module) => ({ default: module.FeedbackPage })))
+const LegalPage = lazy(() => import('./LegalPage').then((module) => ({ default: module.LegalPage })))
+const SubscriptionPage = lazy(() => import('./SubscriptionPage').then((module) => ({ default: module.SubscriptionPage })))
+const AiProjectEditorPage = lazy(() => import('./features/create/AiProjectEditorPage').then((module) => ({ default: module.AiProjectEditorPage })))
+const CreationCenterPage = lazy(() => import('./features/create/CreationCenterPage').then((module) => ({ default: module.CreationCenterPage })))
+
+type RouteState = {
+  pathname: string
+  search: string
+}
+
+type NoticeState = {
+  text: string
+  kind: 'status' | 'error'
+}
+
+type AhaUser = {
+  id: string
+  name: string
+  avatarUrl: string | null
+  lycheeCount: number
+}
+
+type AhaComment = {
+  id: string
+  authorId: string | null
+  author: string
+  authorAvatarUrl: string | null
+  body: string
+  date: string
+  likes: number
+  likedByMe: boolean
+  parentId: string | null
+  replyToNickname: string | null
+  replies: AhaComment[]
+}
+
+type ImagePreviewState = {
+  src: string
+  rect: {
+    left: number
+    top: number
+    width: number
+    height: number
+  }
+  targetRect: {
+    left: number
+    top: number
+    width: number
+    height: number
+  }
+}
+
+type GalleryMode = 'home' | 'featured'
+type GalleryChannel = '推荐' | 'AI工具' | '个人主页' | '网页游戏' | '艺术作品' | '实验项目'
+type GalleryLoadState = {
+  posts: ApiPost[]
+  publicWorkIndex: PublicPublishedWorkIndex
+  loading: boolean
+  loadingMore: boolean
+  hasMore: boolean
+  nextPage: number
+  loaded: boolean
+  error: string
+}
+
+const galleryChannels: GalleryChannel[] = ['推荐', 'AI工具', '个人主页', '网页游戏', '艺术作品', '实验项目']
+const galleryChannelTags: Record<Exclude<GalleryChannel, '推荐'>, string[]> = {
+  AI工具: ['AI_TOOL', 'UTILITY', 'AI工具'],
+  个人主页: ['PROFILE', '个人主页'],
+  网页游戏: ['GAME', 'WEB_GAME', '网页游戏'],
+  艺术作品: ['ARTWORK', '艺术作品'],
+  实验项目: ['EXPERIMENT', '实验项目'],
+}
+
+const galleryChannelGalleryTag: Record<Exclude<GalleryChannel, '推荐'>, AiToolGalleryTag> = {
+  AI工具: 'AI_TOOL',
+  个人主页: 'PROFILE',
+  网页游戏: 'WEB_GAME',
+  艺术作品: 'ARTWORK',
+  实验项目: 'EXPERIMENT',
+}
+const COMMENT_PAGE_SIZE = 30
+const NOTIFICATION_PAGE_SIZE = 12
+const HIGHLIGHT_COMMENT_PARAM = 'commentId'
+const COMMENT_HIGHLIGHT_MS = 3200
+
+function navigate(to: string, options: { replace?: boolean } = {}) {
+  if (window.location.pathname + window.location.search === to) return
+  if (options.replace) window.history.replaceState({}, '', to)
+  else window.history.pushState({}, '', to)
+  window.dispatchEvent(new Event('aha:navigate'))
+  window.scrollTo({ top: 0 })
+}
+
+function useRoute(): RouteState {
+  const [route, setRoute] = useState<RouteState>(() => ({
+    pathname: window.location.pathname,
+    search: window.location.search,
+  }))
+
+  useEffect(() => {
+    const update = () => setRoute({ pathname: window.location.pathname, search: window.location.search })
+    window.addEventListener('popstate', update)
+    window.addEventListener('aha:navigate', update)
+    return () => {
+      window.removeEventListener('popstate', update)
+      window.removeEventListener('aha:navigate', update)
+    }
+  }, [])
+
+  return route
+}
+
+function AhaLink({
+  href,
+  className,
+  children,
+  onClick,
+  ariaLabel,
+}: {
+  href: string
+  className?: string
+  children: ReactNode
+  onClick?: () => void
+  ariaLabel?: string
+}) {
+  return (
+    <a
+      className={className}
+      href={href}
+      aria-label={ariaLabel}
+      onClick={(event) => {
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return
+        event.preventDefault()
+        onClick?.()
+        navigate(href)
+      }}
+    >
+      {children}
+    </a>
+  )
+}
+
+function userFromApi(user: UserMe | null): AhaUser | null {
+  if (!user) return null
+  return {
+    id: String(user.id),
+    name: user.display_name?.trim() || user.email || user.phone || 'Aha 用户',
+    avatarUrl: normalizeBackendDocumentUrl(user.avatar_url) ?? user.avatar_url ?? null,
+    lycheeCount: user.lychee_count ?? 0,
+  }
+}
+
+function postId(post: ApiPost) {
+  return String(post.id)
+}
+
+function postTitle(post: ApiPost) {
+  const source = post.title || post.excerpt || post.plain_body || stripHtml(post.html || post.body || '')
+  return compact(source, 34) || '未命名作品'
+}
+
+function postDescription(post: ApiPost) {
+  return compact(post.excerpt || post.plain_body || stripHtml(post.body || post.html || ''), 120)
+}
+
+function buildPostShareText(title: string, url: string) {
+  return `${title} [Aha！用AI心想事成] ${url}`
+}
+
+function fitImagePreviewRect(naturalWidth: number, naturalHeight: number) {
+  const maxWidth = Math.min(window.innerWidth * 0.92, 1120)
+  const maxHeight = Math.min(window.innerHeight * 0.86, 860)
+  const ratio = naturalWidth > 0 && naturalHeight > 0 ? naturalWidth / naturalHeight : 1
+  let width = maxWidth
+  let height = width / ratio
+  if (height > maxHeight) {
+    height = maxHeight
+    width = height * ratio
+  }
+  return {
+    left: (window.innerWidth - width) / 2,
+    top: (window.innerHeight - height) / 2,
+    width,
+    height,
+  }
+}
+
+function stripHtml(value: string) {
+  return value
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+function compact(value: string | null | undefined, max: number) {
+  const text = (value ?? '').replace(/\s+/g, ' ').trim()
+  return text.length > max ? `${text.slice(0, max)}...` : text
+}
+
+function postAuthor(post: ApiPost) {
+  if (typeof post.author === 'string') return post.author || 'Aha 创作者'
+  return post.author?.nickname || 'Aha 创作者'
+}
+
+function postAuthorAvatar(post: ApiPost) {
+  if (typeof post.author === 'string') return null
+  return normalizeBackendDocumentUrl(post.author?.avatar_url ?? null) ?? post.author?.avatar_url ?? null
+}
+
+function dateLabel(value: string | null | undefined) {
+  if (!value) return '刚刚'
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return '刚刚'
+  return date.toLocaleDateString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit' })
+}
+
+function isUserInteractionNotification(notification: ApiNotification) {
+  return notification.type === 'POST_LIKED'
+    || notification.type === 'POST_COMMENTED'
+    || notification.type === 'COMMENT_LIKED'
+    || notification.type === 'COMMENT_REPLIED'
+    || notification.source_type === 'POST_LIKE'
+    || notification.source_type === 'COMMENT_LIKE'
+    || notification.source_type === 'COMMENT'
+}
+
+function numberLabel(value: number | null | undefined) {
+  const count = value ?? 0
+  if (count >= 10000) return `${(count / 10000).toFixed(count >= 100000 ? 0 : 1)}万`
+  return String(count)
+}
+
+function getPostImageUrls(post: ApiPost) {
+  const assetImages = post.assets?.filter((asset) => {
+    const mime = asset.mime_type?.toLowerCase() ?? ''
+    return mime.startsWith('image/') || /\.(png|jpe?g|webp|gif|avif)(\?|$)/i.test(asset.url)
+  }).map((asset) => asset.url) ?? []
+  return Array.from(new Set([
+    post.cover_image_url,
+    post.coverImageUrl,
+    post.image_url,
+    post.imageUrl,
+    ...(post.image_urls ?? []),
+    ...(post.imageUrls ?? []),
+    ...(post.images ?? []),
+    ...assetImages,
+  ].flatMap((url) => {
+    const normalized = typeof url === 'string' ? normalizeBackendDocumentUrl(url) ?? url : ''
+    return normalized ? [normalized] : []
+  })))
+}
+
+function getPostOriginalImageUrls(post: ApiPost) {
+  const assetImages = post.assets?.filter((asset) => {
+    const mime = asset.mime_type?.toLowerCase() ?? ''
+    return mime.startsWith('image/') || /\.(png|jpe?g|webp|gif|avif)(\?|$)/i.test(asset.url)
+  }).map((asset) => asset.url) ?? []
+  return Array.from(new Set([
+    ...(post.image_urls ?? []),
+    ...(post.imageUrls ?? []),
+    ...(post.images ?? []),
+    ...assetImages,
+    post.image_url,
+    post.imageUrl,
+    post.cover_image_url,
+    post.coverImageUrl,
+  ].flatMap((url) => {
+    const normalized = typeof url === 'string' ? normalizeBackendDocumentUrl(url) ?? url : ''
+    return normalized ? [normalized] : []
+  })))
+}
+
+function postCover(post: ApiPost) {
+  return getPostImageUrls(post)[0] ?? null
+}
+
+function isWorkPost(post: ApiPost) {
+  if (post.content_type === 'TEXT' && post.type !== 'html') return false
+  return post.content_type === 'HTML'
+    || post.content_type === 'AI_TOOL'
+    || post.contentType === 'HTML'
+    || post.contentType === 'AI_TOOL'
+    || post.type === 'html'
+    || Boolean(post.render_url || post.renderUrl || post.web_project_render_url || post.webProjectRenderUrl)
+}
+
+function isBrainstormPost(post: ApiPost) {
+  return !isWorkPost(post)
+}
+
+function optionalString(value: unknown) {
+  return typeof value === 'string' && value.trim() ? value.trim() : ''
+}
+
+function postAiTool(post: ApiPost) {
+  return post.ai_tool ?? post.aiTool ?? null
+}
+
+function renderUrlFromSource(source: unknown) {
+  if (!source || typeof source !== 'object') return ''
+  const record = source as Record<string, unknown>
+  return normalizeBackendDocumentUrl(optionalString(record.render_url) || optionalString(record.renderUrl)) ?? ''
+}
+
+function workRenderUrl(post: ApiPost, aiTool?: AiToolSummary | null) {
+  return renderUrlFromSource(aiTool)
+    || renderUrlFromSource(postAiTool(post))
+    || normalizeBackendDocumentUrl(
+      post.render_url
+      ?? post.renderUrl
+      ?? post.web_project_render_url
+      ?? post.webProjectRenderUrl
+      ?? null,
+    )
+    || ''
+}
+
+function WorkPreviewFrame({ src, title }: { src: string; title: string }) {
+  if (!src) {
+    return (
+      <div className="aha-frame-empty">
+        <Code2 size={42} />
+        <span>这个作品暂时没有可预览的网页内容。</span>
+      </div>
+    )
+  }
+
+  return (
+    <iframe
+      className="aha-work-frame"
+      title={title}
+      sandbox="allow-scripts allow-popups"
+      src={src}
+    />
+  )
+}
+
+function mapComment(comment: ApiComment): AhaComment {
+  return {
+    id: String(comment.id),
+    authorId: comment.user_id == null ? null : String(comment.user_id),
+    author: comment.user_nickname || comment.author || 'Aha 用户',
+    authorAvatarUrl: normalizeBackendDocumentUrl(comment.user_avatar_url ?? null) ?? comment.user_avatar_url ?? null,
+    body: comment.body || comment.content || '',
+    date: dateLabel(comment.created_at),
+    likes: comment.like_count ?? 0,
+    likedByMe: Boolean(comment.liked_by_me),
+    parentId: comment.parent_id == null ? null : String(comment.parent_id),
+    replyToNickname: comment.reply_to_nickname ?? null,
+    replies: (comment.replies ?? []).map(mapComment),
+  }
+}
+
+function updateCommentTree(
+  comments: AhaComment[],
+  commentId: string,
+  updater: (comment: AhaComment) => AhaComment,
+): AhaComment[] {
+  return comments.map((comment) => {
+    if (comment.id === commentId) return updater(comment)
+    if (!comment.replies.length) return comment
+    const replies = updateCommentTree(comment.replies, commentId, updater)
+    return replies === comment.replies ? comment : { ...comment, replies }
+  })
+}
+
+function appendReplyToCommentTree(comments: AhaComment[], parentId: string, reply: AhaComment): AhaComment[] {
+  return comments.map((comment) => {
+    if (comment.id === parentId) return { ...comment, replies: [...comment.replies, reply] }
+    if (!comment.replies.length) return comment
+    return { ...comment, replies: appendReplyToCommentTree(comment.replies, parentId, reply) }
+  })
+}
+
+function appendUniquePosts(current: ApiPost[], incoming: ApiPost[]) {
+  const seen = new Set(current.map(postId))
+  const next = [...current]
+  incoming.forEach((post) => {
+    const id = postId(post)
+    if (seen.has(id)) return
+    seen.add(id)
+    next.push(post)
+  })
+  return next
+}
+
+type WorkGridColumnItem = {
+  post: ApiPost
+  index: number
+}
+
+function splitWorkColumns(posts: ApiPost[], columnCount: number) {
+  const count = Math.max(1, columnCount)
+  const columns = Array.from({ length: count }, () => [] as WorkGridColumnItem[])
+  posts.forEach((post, index) => {
+    columns[index % count].push({ post, index })
+  })
+  return columns
+}
+
+function useGalleryColumnCount() {
+  const [columnCount, setColumnCount] = useState(() => {
+    if (typeof window === 'undefined') return 2
+    return window.matchMedia('(max-width: 560px)').matches ? 1 : 2
+  })
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined
+    const mediaQuery = window.matchMedia('(max-width: 560px)')
+    const update = () => setColumnCount(mediaQuery.matches ? 1 : 2)
+    update()
+    mediaQuery.addEventListener('change', update)
+    return () => mediaQuery.removeEventListener('change', update)
+  }, [])
+
+  return columnCount
+}
+
+function appendUniqueComments(current: AhaComment[], incoming: AhaComment[]) {
+  const seen = new Set(current.map((comment) => comment.id))
+  const next = [...current]
+  incoming.forEach((comment) => {
+    if (seen.has(comment.id)) return
+    seen.add(comment.id)
+    next.push(comment)
+  })
+  return next
+}
+
+function appendUniqueNotifications(current: ApiNotification[], incoming: ApiNotification[]) {
+  const seen = new Set(current.map((item) => String(item.id)))
+  const next = [...current]
+  incoming.forEach((item) => {
+    const id = String(item.id)
+    if (seen.has(id)) return
+    seen.add(id)
+    next.push(item)
+  })
+  return next
+}
+
+function notificationPostId(notification: ApiNotification) {
+  const targetPostId = notification.post_id ?? notification.postId
+  return targetPostId == null ? '' : String(targetPostId)
+}
+
+function notificationCommentQuery(notification: ApiNotification) {
+  const targetCommentId = notification.comment_id ?? notification.commentId
+  return targetCommentId == null ? '' : `?${HIGHLIGHT_COMMENT_PARAM}=${encodeURIComponent(String(targetCommentId))}`
+}
+
+function notificationFallbackTargetUrl(notification: ApiNotification) {
+  const directUrl = notification.target_url ?? notification.targetUrl
+  if (directUrl && directUrl.startsWith('/')) return directUrl
+
+  const targetPostId = notificationPostId(notification)
+  if (!targetPostId) return ''
+
+  return `/works/${encodeURIComponent(targetPostId)}${notificationCommentQuery(notification)}`
+}
+
+async function resolveNotificationTargetUrl(notification: ApiNotification) {
+  const targetPostId = notificationPostId(notification)
+  if (!targetPostId) return notificationFallbackTargetUrl(notification)
+
+  try {
+    const post = await fetchPostDetail(targetPostId)
+    const path = isBrainstormPost(post) ? '/brainstorm' : '/works'
+    return `${path}/${encodeURIComponent(targetPostId)}${notificationCommentQuery(notification)}`
+  } catch {
+    return notificationFallbackTargetUrl(notification)
+  }
+}
+
+function rememberSurfaceScrollPosition(key: string) {
+  const surface = document.querySelector<HTMLElement>('.aha-main-surface')
+  window.sessionStorage.setItem(key, String(surface?.scrollTop ?? 0))
+}
+
+function restoreSurfaceScrollPosition(key: string) {
+  const stored = window.sessionStorage.getItem(key)
+  if (!stored) return
+  const top = Number(stored)
+  window.sessionStorage.removeItem(key)
+  window.requestAnimationFrame(() => {
+    window.requestAnimationFrame(() => {
+      document.querySelector<HTMLElement>('.aha-main-surface')?.scrollTo({ top })
+    })
+  })
+}
+
+function rememberHomeScrollPosition() {
+  rememberSurfaceScrollPosition('aha:home-scroll-top')
+}
+
+function rememberBrainstormScrollPosition() {
+  rememberSurfaceScrollPosition('aha:brainstorm-scroll-top')
+}
+
+function useDismissInlineReply(
+  activeReplyId: string,
+  closeReply: () => void,
+) {
+  useEffect(() => {
+    if (!activeReplyId) return undefined
+
+    function handlePointerDown(event: PointerEvent) {
+      const target = event.target
+      if (target instanceof Element && target.closest('.aha-inline-reply, .aha-reply-trigger')) return
+      closeReply()
+    }
+
+    document.addEventListener('pointerdown', handlePointerDown)
+    return () => document.removeEventListener('pointerdown', handlePointerDown)
+  }, [activeReplyId, closeReply])
+}
+
+function useAhaSurfaceInfiniteScroll(enabled: boolean, onLoadMore: () => void) {
+  useEffect(() => {
+    if (!enabled) return undefined
+    const surface = document.querySelector<HTMLElement>('.aha-main-surface')
+    if (!surface) return undefined
+    const surfaceElement = surface
+
+    let ticking = false
+    function checkBottom() {
+      ticking = false
+      if (surfaceElement.scrollHeight - surfaceElement.scrollTop - surfaceElement.clientHeight < 520) onLoadMore()
+    }
+
+    function handleScroll() {
+      if (ticking) return
+      ticking = true
+      window.requestAnimationFrame(checkBottom)
+    }
+
+    surfaceElement.addEventListener('scroll', handleScroll, { passive: true })
+    checkBottom()
+    return () => surfaceElement.removeEventListener('scroll', handleScroll)
+  }, [enabled, onLoadMore])
+}
+
+type PublicPublishedWorkIndex = Map<string, AiToolSummary>
+
+function postPublicPublishedWork(post: ApiPost, publicWorkIndex: PublicPublishedWorkIndex) {
+  return publicWorkIndex.get(postId(post))
+}
+
+function indexPublicPublishedWorks(items: AiToolSummary[]) {
+  const publicWorkIndex = new Map<string, AiToolSummary>()
+  items
+    .filter((tool) => String(tool.visibility).toUpperCase() === 'PUBLIC')
+    .forEach((tool) => publicWorkIndex.set(String(tool.post_id), tool))
+  return publicWorkIndex
+}
+
+function sourceStringField(source: unknown, snakeCaseKey: string, camelCaseKey: string) {
+  if (!source || typeof source !== 'object') return ''
+  const record = source as Record<string, unknown>
+  return optionalString(record[snakeCaseKey]) || optionalString(record[camelCaseKey])
+}
+
+function aiToolCategory(source: unknown) {
+  return sourceStringField(source, 'category', 'category')
+}
+
+function aiToolGalleryTag(source: unknown) {
+  return sourceStringField(source, 'gallery_tag', 'galleryTag')
+}
+
+function aiToolVisibility(source: unknown) {
+  return sourceStringField(source, 'visibility', 'visibility').toUpperCase()
+}
+
+function postGalleryCategory(post: ApiPost, publicWorkIndex: PublicPublishedWorkIndex) {
+  const aiTool = postPublicPublishedWork(post, publicWorkIndex) ?? postAiTool(post)
+  return aiToolCategory(aiTool) || String(post.category ?? '').trim()
+}
+
+function postGalleryTag(post: ApiPost, publicWorkIndex: PublicPublishedWorkIndex) {
+  const aiTool = postPublicPublishedWork(post, publicWorkIndex) ?? postAiTool(post)
+  return aiToolGalleryTag(aiTool) || (post.gallery_tag ?? post.galleryTag ?? '').trim()
+}
+
+function isVisibleWorkPost(post: ApiPost, publicWorkIndex: PublicPublishedWorkIndex) {
+  if (!isWorkPost(post)) return false
+  const contentType = String(post.content_type ?? post.contentType ?? '').toUpperCase()
+  if (contentType !== 'AI_TOOL') return true
+  return Boolean(postPublicPublishedWork(post, publicWorkIndex) || aiToolVisibility(postAiTool(post)) === 'PUBLIC')
+}
+
+function channelMatches(post: ApiPost, channel: GalleryChannel, publicWorkIndex: PublicPublishedWorkIndex) {
+  if (channel === '推荐') return true
+  const category = postGalleryCategory(post, publicWorkIndex)
+  if (category && galleryChannelTags[channel].includes(category.toUpperCase())) return true
+  const galleryTag = postGalleryTag(post, publicWorkIndex)
+  if (galleryTag) return galleryChannelTags[channel].includes(galleryTag.toUpperCase()) || galleryChannelTags[channel].includes(galleryTag)
+  return false
+}
+
+function emptyGalleryLoadState(): GalleryLoadState {
+  return {
+    posts: [],
+    publicWorkIndex: new Map(),
+    loading: false,
+    loadingMore: false,
+    hasMore: false,
+    nextPage: 0,
+    loaded: false,
+    error: '',
+  }
+}
+
+function setGalleryLoadState(
+  current: Partial<Record<GalleryChannel, GalleryLoadState>>,
+  channel: GalleryChannel,
+  update: (state: GalleryLoadState) => GalleryLoadState,
+) {
+  return {
+    ...current,
+    [channel]: update(current[channel] ?? emptyGalleryLoadState()),
+  }
+}
+
+function Avatar({ src, name, className = 'aha-avatar' }: { src?: string | null; name: string; className?: string }) {
+  const initial = name.trim().slice(0, 1).toUpperCase() || 'A'
+  return src ? <img className={className} src={src} alt="" /> : <span className={className}>{initial}</span>
+}
+
+function LoadingState({ label }: { label: string }) {
+  return (
+    <section className="aha-state" role="status">
+      <Loader2 size={24} />
+      <span>{label}</span>
+    </section>
+  )
+}
+
+function EmptyState({
+  icon,
+  title,
+  body,
+  action,
+  className = '',
+}: {
+  icon: ReactNode
+  title: string
+  body?: string
+  action?: ReactNode
+  className?: string
+}) {
+  return (
+    <section className={`aha-empty ${className}`.trim()}>
+      <div>{icon}</div>
+      <h2>{title}</h2>
+      {body ? <p>{body}</p> : null}
+      {action}
+    </section>
+  )
+}
+
+function ErrorState({ text, retry }: { text: string; retry?: () => void }) {
+  return (
+    <section className="aha-empty aha-error-state">
+      <div><AlertCircle size={24} /></div>
+      <h2>页面没有加载成功</h2>
+      <p>{text}</p>
+      {retry ? <button type="button" onClick={retry}>重试</button> : null}
+    </section>
+  )
+}
+
+function AhaAppShell({
+  route,
+  currentUser,
+  unreadCount,
+  notice,
+  children,
+  openNotifications,
+}: {
+  route: RouteState
+  currentUser: AhaUser | null
+  unreadCount: number
+  notice: NoticeState | null
+  children: ReactNode
+  openNotifications: () => void
+}) {
+  const pathname = route.pathname
+  const navItems = [
+    { href: '/', label: '首页', icon: Home, active: pathname === '/' },
+    { href: '/featured', label: '精选', icon: Sparkles, active: pathname === '/featured' },
+    { href: '/brainstorm', label: '头脑风暴', icon: Lightbulb, active: pathname.startsWith('/brainstorm'), actionHref: '/brainstorm/new' },
+    { href: '/create', label: '创作中心', icon: PenTool, active: pathname.startsWith('/create') || pathname.startsWith('/memory/edit') },
+    { href: '/activity', label: '活动', icon: CalendarDays, active: pathname === '/activity' || pathname === '/aha' },
+    { href: '/profile', label: '个人中心', icon: UserRound, active: pathname.startsWith('/profile') },
+  ]
+
+  return (
+    <main className="aha-app-shell">
+      <aside className="aha-sidebar">
+        <AhaLink href="/" className="aha-brand">
+          <img className="aha-brand-mark" src="/favicon.svg" alt="" aria-hidden="true" />
+          <span>
+            <strong>Aha！</strong>
+            <em>让创意落地</em>
+          </span>
+        </AhaLink>
+        <nav className="aha-nav" aria-label="主导航">
+          {navItems.map((item) => {
+            const Icon = item.icon
+            if (item.actionHref) {
+              return (
+                <div className={`aha-nav-action-row ${item.active ? 'is-active' : ''}`} key={item.href}>
+                  <AhaLink href={item.href} className={`aha-nav-item ${item.active ? 'is-active' : ''}`}>
+                    <Icon size={20} />
+                    <span>{item.label}</span>
+                  </AhaLink>
+                  <AhaLink href={item.actionHref} className="aha-nav-create" ariaLabel="发布头脑风暴">
+                    <Plus size={17} strokeWidth={2.4} />
+                  </AhaLink>
+                </div>
+              )
+            }
+            return (
+              <AhaLink href={item.href} className={`aha-nav-item ${item.active ? 'is-active' : ''}`} key={item.href}>
+                <Icon size={20} />
+                <span>{item.label}</span>
+              </AhaLink>
+            )
+          })}
+        </nav>
+        <div className="aha-sidebar-spacer" />
+        <div className="aha-sidebar-legal" aria-label="备案信息">
+          <span>© 2026 Aha！灵光一现</span>
+          <a href="https://beian.miit.gov.cn/" target="_blank" rel="noreferrer">
+            粤ICP备2026048523号-1
+          </a>
+          <a href="https://beian.mps.gov.cn/#/query/webSearch?code=44030002013629" target="_blank" rel="noreferrer">
+            粤公网安备44030002013629号
+          </a>
+        </div>
+        <nav className="aha-nav aha-nav-secondary" aria-label="辅助导航">
+          <button className="aha-nav-item" type="button" onClick={openNotifications}>
+            <Bell size={20} />
+            <span>通知</span>
+            {unreadCount ? <em>{numberLabel(unreadCount)}</em> : null}
+          </button>
+          <a href="/feedback" target="_blank" rel="noreferrer" className="aha-nav-item">
+            <MessageSquareText size={20} />
+            <span>反馈</span>
+          </a>
+          <AhaLink href="/subscription" className={`aha-nav-item ${pathname === '/subscription' ? 'is-active' : ''}`}>
+            <CreditCard size={20} />
+            <span>订阅</span>
+          </AhaLink>
+        </nav>
+        <div className="aha-sidebar-user">
+          {currentUser ? (
+            <AhaLink href="/profile" className="aha-user-chip">
+              <Avatar src={currentUser.avatarUrl} name={currentUser.name} />
+              <span>
+                <strong>{currentUser.name}</strong>
+                <em>{currentUser.lycheeCount} 荔枝</em>
+              </span>
+            </AhaLink>
+          ) : (
+            <AhaLink href="/login" className="aha-login-chip">
+              <LogIn size={18} />
+              <span>登录 / 注册</span>
+            </AhaLink>
+          )}
+        </div>
+      </aside>
+      <section className="aha-main-surface">
+        {notice ? <div className={`aha-toast is-${notice.kind}`}>{notice.text}</div> : null}
+        {children}
+      </section>
+    </main>
+  )
+}
+
+function NotificationPanel({
+  open,
+  close,
+  refreshUnread,
+}: {
+  open: boolean
+  close: () => void
+  refreshUnread: () => void
+}) {
+  const [loading, setLoading] = useState(false)
+  const [loadingMore, setLoadingMore] = useState(false)
+  const [hasMore, setHasMore] = useState(false)
+  const [nextPage, setNextPage] = useState(1)
+  const [items, setItems] = useState<ApiNotification[]>([])
+  const [error, setError] = useState('')
+  const [markingAll, setMarkingAll] = useState(false)
+  const [clearing, setClearing] = useState(false)
+  const unreadCount = items.filter((item) => !item.read).length
+  const hasItems = items.length > 0
+  const busy = loading || markingAll || clearing
+
+  useEffect(() => {
+    if (!open) return
+    let alive = true
+    setLoading(true)
+    setError('')
+    setHasMore(false)
+    setNextPage(1)
+    fetchNotifications({ page: 0, size: NOTIFICATION_PAGE_SIZE })
+      .then((page) => {
+        if (!alive) return
+        setItems(page.items)
+        setHasMore(page.has_next)
+        setNextPage(1)
+      })
+      .catch((err) => {
+        if (alive) setError(err instanceof Error ? err.message : String(err))
+      })
+      .finally(() => {
+        if (alive) setLoading(false)
+      })
+    return () => {
+      alive = false
+    }
+  }, [open])
+
+  const loadMoreNotifications = useCallback(() => {
+    if (loading || loadingMore || !hasMore) return
+    setLoadingMore(true)
+    fetchNotifications({ page: nextPage, size: NOTIFICATION_PAGE_SIZE })
+      .then((page) => {
+        setItems((current) => appendUniqueNotifications(current, page.items))
+        setHasMore(page.has_next)
+        setNextPage((current) => current + 1)
+      })
+      .catch((err) => setError(err instanceof Error ? err.message : String(err)))
+      .finally(() => setLoadingMore(false))
+  }, [hasMore, loading, loadingMore, nextPage])
+
+  const handleNotificationScroll = useCallback((event: UIEvent<HTMLDivElement>) => {
+    const target = event.currentTarget
+    if (target.scrollHeight - target.scrollTop - target.clientHeight < 120) loadMoreNotifications()
+  }, [loadMoreNotifications])
+
+  const handleMarkAllRead = useCallback(async () => {
+    if (!hasItems || unreadCount === 0 || markingAll) return
+    setMarkingAll(true)
+    setError('')
+    try {
+      await markAllNotificationsRead()
+      setItems((current) => current.map((item) => ({ ...item, read: true })))
+      refreshUnread()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setMarkingAll(false)
+    }
+  }, [hasItems, markingAll, refreshUnread, unreadCount])
+
+  const handleClear = useCallback(async () => {
+    if (!hasItems || clearing) return
+    setClearing(true)
+    setError('')
+    try {
+      if (unreadCount > 0) {
+        await markAllNotificationsRead()
+        refreshUnread()
+      }
+      setItems([])
+      setHasMore(false)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setClearing(false)
+    }
+  }, [clearing, hasItems, refreshUnread, unreadCount])
+
+  const handleNotificationClick = useCallback(async (item: ApiNotification) => {
+    const targetUrl = await resolveNotificationTargetUrl(item)
+    if (!targetUrl) return
+
+    if (!item.read) {
+      setItems((current) => current.map((candidate) => (
+        String(candidate.id) === String(item.id) ? { ...candidate, read: true } : candidate
+      )))
+      refreshUnread()
+      markNotificationRead(item.id).catch(() => undefined)
+    }
+
+    close()
+    navigate(targetUrl)
+  }, [close, refreshUnread])
+
+  if (!open) return null
+
+  return (
+    <div
+      className="aha-modal-backdrop aha-notification-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-label="通知"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) close()
+      }}
+    >
+      <section className="aha-notification-panel" onMouseDown={(event) => event.stopPropagation()}>
+        <header>
+          <div className="aha-notification-actions">
+            <button type="button" onClick={handleClear} disabled={busy || !hasItems}>
+              <Trash2 size={15} />
+              <span>清空</span>
+            </button>
+            <button type="button" onClick={handleMarkAllRead} disabled={busy || unreadCount === 0}>
+              <CheckCheck size={16} />
+              <span>一键已读</span>
+            </button>
+            <button className="aha-notification-close" type="button" onClick={close} aria-label="关闭通知">
+              <X size={18} />
+            </button>
+          </div>
+        </header>
+        <div className="aha-notification-body">
+          {loading ? <LoadingState label="正在读取通知" /> : null}
+          {error ? <p className="aha-panel-error">{error}</p> : null}
+          {!loading && !error && !hasItems ? <p className="aha-panel-empty">暂时没有通知。</p> : null}
+          {!loading && hasItems ? (
+            <div className="aha-notification-list" onScroll={handleNotificationScroll}>
+              {items.map((item) => {
+                const userInteraction = isUserInteractionNotification(item)
+                const actorName = item.actor?.nickname?.trim() || '用户'
+                const actorAvatar = normalizeBackendDocumentUrl(item.actor?.avatar_url ?? null) ?? item.actor?.avatar_url ?? null
+                const avatarUrl = userInteraction ? actorAvatar : '/favicon.svg'
+                return (
+                  <article
+                    className={`${item.read ? '' : 'is-unread'}${notificationFallbackTargetUrl(item) ? ' is-clickable' : ''}`}
+                    key={String(item.id)}
+                    role={notificationFallbackTargetUrl(item) ? 'button' : undefined}
+                    tabIndex={notificationFallbackTargetUrl(item) ? 0 : undefined}
+                    onClick={() => void handleNotificationClick(item)}
+                    onKeyDown={(event) => {
+                      if (!notificationFallbackTargetUrl(item) || (event.key !== 'Enter' && event.key !== ' ')) return
+                      event.preventDefault()
+                      void handleNotificationClick(item)
+                    }}
+                  >
+                    <span className={`aha-notification-avatar ${userInteraction ? '' : 'is-official'}`}>
+                      <Avatar src={avatarUrl} name={userInteraction ? actorName : 'Aha'} className="aha-notification-avatar-image" />
+                      {!item.read ? <i className="aha-notification-dot" aria-hidden="true" /> : null}
+                    </span>
+                    <div>
+                      <strong>{item.title || '新的通知'}</strong>
+                      <p>{item.content || '打开 Aha！灵光一现查看最新动态。'}</p>
+                      <time dateTime={item.created_at}>{dateLabel(item.created_at)}</time>
+                    </div>
+                  </article>
+                )
+              })}
+              {loadingMore ? <p className="aha-notification-loading-more">正在加载更多通知...</p> : null}
+            </div>
+          ) : null}
+        </div>
+      </section>
+    </div>
+  )
+}
+
+function GalleryPage({
+  mode,
+}: {
+  mode: GalleryMode
+}) {
+  const [query, setQuery] = useState('')
+  const [activeChannel, setActiveChannel] = useState<GalleryChannel>('推荐')
+  const [channelStates, setChannelStates] = useState<Partial<Record<GalleryChannel, GalleryLoadState>>>(() => ({
+    推荐: { ...emptyGalleryLoadState(), loading: true },
+  }))
+  const isFeatured = mode === 'featured'
+  const activeState = channelStates[activeChannel] ?? emptyGalleryLoadState()
+  const columnCount = useGalleryColumnCount()
+  const visiblePosts = useMemo(
+    () => activeState.posts.filter((post) => channelMatches(post, activeChannel, activeState.publicWorkIndex)),
+    [activeChannel, activeState.posts, activeState.publicWorkIndex],
+  )
+  const workColumns = useMemo(() => splitWorkColumns(visiblePosts, columnCount), [columnCount, visiblePosts])
+
+  const loadPosts = useCallback((channel: GalleryChannel = activeChannel, page = 0, append = false) => {
+    if (isFeatured) return
+
+    setChannelStates((current) => setGalleryLoadState(current, channel, (state) => ({
+      ...state,
+      loading: !append,
+      loadingMore: append,
+      error: '',
+    })))
+
+    async function loadRecommendation() {
+      const postPage = await (query.trim()
+        ? searchPosts({ keyword: query.trim(), sort: 'latest', page, size: 50 })
+        : fetchPosts({ sort: 'latest', page, size: 50 }))
+      let publicWorkIndex = new Map<string, AiToolSummary>()
+      try {
+        const publishedWorkPage = await fetchAiTools({ page: 0, size: 50 })
+        publicWorkIndex = indexPublicPublishedWorks(publishedWorkPage.items)
+      } catch (error) {
+        console.warn('Failed to load public AI work index', error)
+      }
+      return {
+        posts: postPage.items.filter((post) => isVisibleWorkPost(post, publicWorkIndex)),
+        publicWorkIndex,
+        hasMore: postPage.has_next,
+        nextPage: page + 1,
+      }
+    }
+
+    async function loadCategory() {
+      const galleryTag = galleryChannelGalleryTag[channel as Exclude<GalleryChannel, '推荐'>]
+      const toolPage = await fetchAiTools({ gallery_tag: galleryTag, page, size: 50 })
+      const publicWorkIndex = indexPublicPublishedWorks(toolPage.items)
+      const publicTools = Array.from(publicWorkIndex.values())
+      const details = await Promise.allSettled(publicTools.map((tool) => fetchPostDetail(String(tool.post_id))))
+      return {
+        posts: details.flatMap((detail) => {
+          if (detail.status !== 'fulfilled') return []
+          return isVisibleWorkPost(detail.value, publicWorkIndex) ? [detail.value] : []
+        }),
+        publicWorkIndex,
+        hasMore: toolPage.has_next,
+        nextPage: page + 1,
+      }
+    }
+
+    const request = channel === '推荐' ? loadRecommendation() : loadCategory()
+    request
+      .then((result) => {
+        setChannelStates((current) => setGalleryLoadState(current, channel, (state) => ({
+          ...state,
+          posts: append ? appendUniquePosts(state.posts, result.posts) : result.posts,
+          publicWorkIndex: result.publicWorkIndex,
+          hasMore: result.hasMore,
+          nextPage: result.nextPage,
+          loaded: true,
+        })))
+      })
+      .catch((err) => {
+        setChannelStates((current) => setGalleryLoadState(current, channel, (state) => ({
+          ...state,
+          error: err instanceof Error ? err.message : String(err),
+          loaded: true,
+        })))
+      })
+      .finally(() => {
+        setChannelStates((current) => setGalleryLoadState(current, channel, (state) => ({
+          ...state,
+          loading: false,
+          loadingMore: false,
+        })))
+      })
+  }, [activeChannel, isFeatured, query])
+
+  useEffect(() => {
+    if (isFeatured) return
+    if (activeChannel !== '推荐') return
+    const timer = window.setTimeout(() => loadPosts('推荐', 0, false), query.trim() ? 280 : 0)
+    return () => window.clearTimeout(timer)
+  }, [activeChannel, isFeatured, loadPosts, query])
+
+  useEffect(() => {
+    if (isFeatured || activeChannel === '推荐') return
+    const state = channelStates[activeChannel]
+    if (!state?.loaded && !state?.loading) loadPosts(activeChannel, 0, false)
+  }, [activeChannel, channelStates, isFeatured, loadPosts])
+
+  useEffect(() => {
+    document.title = mode === 'featured' ? '精选 - Aha！灵光一现' : 'Aha！灵光一现'
+  }, [mode])
+
+  const loadMorePosts = useCallback(() => {
+    if (activeState.loading || activeState.loadingMore || !activeState.hasMore) return
+    loadPosts(activeChannel, activeState.nextPage, true)
+  }, [activeChannel, activeState.hasMore, activeState.loading, activeState.loadingMore, activeState.nextPage, loadPosts])
+
+  useAhaSurfaceInfiniteScroll(!activeState.loading && !activeState.loadingMore && activeState.hasMore, loadMorePosts)
+
+  useEffect(() => {
+    if (mode !== 'home' || activeState.loading) return
+    restoreSurfaceScrollPosition('aha:home-scroll-top')
+  }, [activeState.loading, mode, visiblePosts.length])
+
+  function retryActiveChannel() {
+    loadPosts(activeChannel, 0, false)
+  }
+
+  function handleChannelClick(channel: GalleryChannel) {
+    setActiveChannel(channel)
+    const state = channelStates[channel]
+    if (state?.loaded || state?.loading) return
+    loadPosts(channel, 0, false)
+  }
+
+  if (isFeatured) {
+    return (
+      <section className="aha-page aha-gallery-page">
+        <EmptyState
+          className="aha-featured-empty"
+          icon={<Sparkles size={26} />}
+          title="活动获奖作品将会成为精选作品！"
+        />
+      </section>
+    )
+  }
+
+  return (
+    <section className="aha-page aha-gallery-page">
+      <form
+        className="aha-search"
+        onSubmit={(event) => {
+          event.preventDefault()
+          loadPosts(activeChannel, 0, false)
+        }}
+      >
+        <Search size={20} />
+        <input value={query} onChange={(event) => setQuery(event.currentTarget.value)} placeholder="搜索作品、作者、工具、创意方向" />
+        <button type="submit">搜索</button>
+      </form>
+
+      <nav className="aha-channel-row" aria-label="作品频道">
+        {galleryChannels.map((channel) => (
+          <button
+            className={activeChannel === channel ? 'is-active' : ''}
+            type="button"
+            aria-pressed={activeChannel === channel}
+            onClick={() => handleChannelClick(channel)}
+            key={channel}
+          >
+            {channel}
+          </button>
+        ))}
+      </nav>
+
+      {activeState.loading ? <LoadingState label="正在加载作品" /> : null}
+      {activeState.error ? <ErrorState text={activeState.error} retry={retryActiveChannel} /> : null}
+      {!activeState.loading && !activeState.error && visiblePosts.length === 0 && !activeState.hasMore && !activeState.loadingMore ? (
+        <EmptyState
+          icon={<Compass size={26} />}
+          title={activeChannel === '推荐' ? '还没有找到作品' : '此分类暂时还没有作品哦'}
+          body={activeChannel === '推荐' ? '换个关键词，或者先发布一个自己的网页作品。' : '去创作一个自己的网页作品。'}
+          action={<AhaLink href="/create" className="aha-primary-link aha-empty-create-link">去创作</AhaLink>}
+        />
+      ) : null}
+      <section className="aha-work-grid" aria-label="作品列表">
+        {workColumns.map((column, columnIndex) => (
+          <div className="aha-work-column" aria-label={`作品列表第 ${columnIndex + 1} 列`} key={columnIndex}>
+            {column.map((item) => <WorkCard post={item.post} index={item.index} key={postId(item.post)} />)}
+          </div>
+        ))}
+      </section>
+      {activeState.loadingMore ? <p className="aha-load-more">正在加载更多...</p> : null}
+    </section>
+  )
+}
+
+function WorkCard({ post, index }: { post: ApiPost; index: number }) {
+  const cover = postCover(post)
+  return (
+    <AhaLink href={`/works/${encodeURIComponent(postId(post))}`} className={`aha-work-card tone-${index % 5}`} onClick={rememberHomeScrollPosition}>
+      <div className="aha-work-cover">
+        {cover ? (
+          <img src={cover} alt="" loading="lazy" />
+        ) : (
+          <div className="aha-work-cover-fallback">
+            <Code2 size={34} />
+            <span>Web Work</span>
+          </div>
+        )}
+      </div>
+      <h2>{postTitle(post)}</h2>
+      <footer>
+        <span className="aha-work-author">
+          <Avatar src={postAuthorAvatar(post)} name={postAuthor(post)} className="aha-mini-avatar" />
+          <em>{postAuthor(post)}</em>
+        </span>
+        <span><Heart size={15} /> {numberLabel(post.like_count)}</span>
+        <span><MessageCircle size={15} /> {numberLabel(post.comment_count)}</span>
+      </footer>
+    </AhaLink>
+  )
+}
+
+function WorkDetailPage({
+  postIdValue,
+  highlightedCommentId,
+  currentUser,
+  requireAuth,
+  showNotice,
+}: {
+  postIdValue: string
+  highlightedCommentId?: string | null
+  currentUser: AhaUser | null
+  requireAuth: (message?: string) => boolean
+  showNotice: (text: string, kind?: NoticeState['kind']) => void
+}) {
+  const [post, setPost] = useState<ApiPost | null>(null)
+  const [comments, setComments] = useState<AhaComment[]>([])
+  const [commentText, setCommentText] = useState('')
+  const [loading, setLoading] = useState(true)
+  const [commentsLoading, setCommentsLoading] = useState(false)
+  const [commentsLoadingMore, setCommentsLoadingMore] = useState(false)
+  const [commentsHasMore, setCommentsHasMore] = useState(false)
+  const [commentsNextPage, setCommentsNextPage] = useState(1)
+  const [submittingComment, setSubmittingComment] = useState(false)
+  const [error, setError] = useState('')
+  const [liked, setLiked] = useState(false)
+  const [likeBusy, setLikeBusy] = useState(false)
+  const [commentLikeBusyIds, setCommentLikeBusyIds] = useState<Set<string>>(() => new Set())
+  const [activeReplyId, setActiveReplyId] = useState('')
+  const [replyText, setReplyText] = useState('')
+  const [replySubmittingId, setReplySubmittingId] = useState('')
+  const [activeHighlightCommentId, setActiveHighlightCommentId] = useState(highlightedCommentId ?? '')
+
+  const closeInlineReply = useCallback(() => {
+    setActiveReplyId('')
+    setReplyText('')
+  }, [])
+
+  useDismissInlineReply(activeReplyId, closeInlineReply)
+
+  const loadDetail = useCallback(() => {
+    setLoading(true)
+    setError('')
+    fetchPostDetail(postIdValue)
+      .then((detail) => {
+        setPost(detail)
+        setLiked(Boolean(detail.liked_by_me))
+        document.title = `${postTitle(detail)} - Aha！灵光一现`
+      })
+      .catch((err) => setError(err instanceof Error ? err.message : String(err)))
+      .finally(() => setLoading(false))
+  }, [postIdValue])
+
+  const loadComments = useCallback((page = 0, append = false) => {
+    if (append) {
+      setCommentsLoadingMore(true)
+    } else {
+      setCommentsLoading(true)
+    }
+    fetchPostComments(postIdValue, { sort: 'hot', page, size: COMMENT_PAGE_SIZE })
+      .then((items) => {
+        const mapped = items.map(mapComment)
+        setComments((current) => (append ? appendUniqueComments(current, mapped) : mapped))
+        setCommentsHasMore(items.length >= COMMENT_PAGE_SIZE)
+        setCommentsNextPage(page + 1)
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (append) setCommentsLoadingMore(false)
+        else setCommentsLoading(false)
+      })
+  }, [postIdValue])
+
+  const loadMoreComments = useCallback(() => {
+    if (commentsLoading || commentsLoadingMore || !commentsHasMore) return
+    loadComments(commentsNextPage, true)
+  }, [commentsHasMore, commentsLoading, commentsLoadingMore, commentsNextPage, loadComments])
+
+  useAhaSurfaceInfiniteScroll(!loading && !commentsLoading && !commentsLoadingMore && commentsHasMore, loadMoreComments)
+
+  useEffect(() => {
+    loadDetail()
+    loadComments(0, false)
+  }, [loadComments, loadDetail])
+
+  useEffect(() => {
+    setActiveHighlightCommentId(highlightedCommentId ?? '')
+  }, [highlightedCommentId])
+
+  useEffect(() => {
+    if (!activeHighlightCommentId || commentsLoading || comments.length === 0) return undefined
+    const target = document.getElementById(`comment-${CSS.escape(activeHighlightCommentId)}`)
+    if (!target) return undefined
+    target.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    const timer = window.setTimeout(() => setActiveHighlightCommentId(''), COMMENT_HIGHLIGHT_MS)
+    return () => window.clearTimeout(timer)
+  }, [activeHighlightCommentId, comments, commentsLoading])
+
+  if (loading) return <LoadingState label="正在打开作品" />
+  if (error) return <ErrorState text={error} retry={loadDetail} />
+  if (!post) return <EmptyState icon={<Code2 size={26} />} title="作品不存在" body="这个作品可能已经被删除或还在审核中。" />
+
+  const activePost = post
+  const renderUrl = workRenderUrl(activePost)
+  const author = postAuthor(activePost)
+  const authorAvatar = postAuthorAvatar(activePost)
+  const description = postDescription(activePost)
+
+  async function toggleLike() {
+    if (!requireAuth('登录后才能点赞作品')) return
+    setLikeBusy(true)
+    try {
+      if (liked) {
+        await unlikePost(postId(activePost))
+        setLiked(false)
+        setPost({ ...activePost, like_count: Math.max((activePost.like_count ?? 0) - 1, 0), liked_by_me: false })
+      } else {
+        await likePost(postId(activePost))
+        setLiked(true)
+        setPost({ ...activePost, like_count: (activePost.like_count ?? 0) + 1, liked_by_me: true })
+      }
+    } catch (err) {
+      showNotice(err instanceof Error ? err.message : '点赞失败', 'error')
+    } finally {
+      setLikeBusy(false)
+    }
+  }
+
+  async function submitComment(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!requireAuth('登录后才能评论作品')) return
+    const body = commentText.trim()
+    if (!body) {
+      showNotice('先写一点评论内容')
+      return
+    }
+    setSubmittingComment(true)
+    try {
+      const created = await createPostComment(postId(activePost), { body })
+      if (created) setComments((current) => [mapComment(created), ...current])
+      setCommentText('')
+      setPost({ ...activePost, comment_count: (activePost.comment_count ?? 0) + 1 })
+      showNotice('评论已发布')
+    } catch (err) {
+      showNotice(err instanceof Error ? err.message : '评论失败', 'error')
+    } finally {
+      setSubmittingComment(false)
+    }
+  }
+
+  async function toggleCommentLike(comment: AhaComment) {
+    if (!requireAuth('登录后才能点赞评论')) return
+    if (commentLikeBusyIds.has(comment.id)) return
+
+    const nextLiked = !comment.likedByMe
+    setCommentLikeBusyIds((current) => new Set(current).add(comment.id))
+    setComments((current) => updateCommentTree(current, comment.id, (item) => ({
+      ...item,
+      likedByMe: nextLiked,
+      likes: Math.max(item.likes + (nextLiked ? 1 : -1), 0),
+    })))
+
+    try {
+      if (nextLiked) {
+        await likeComment(postId(activePost), comment.id)
+      } else {
+        await unlikeComment(postId(activePost), comment.id)
+      }
+    } catch (err) {
+      setComments((current) => updateCommentTree(current, comment.id, (item) => ({
+        ...item,
+        likedByMe: comment.likedByMe,
+        likes: comment.likes,
+      })))
+      showNotice(err instanceof Error ? err.message : '评论点赞失败', 'error')
+    } finally {
+      setCommentLikeBusyIds((current) => {
+        const next = new Set(current)
+        next.delete(comment.id)
+        return next
+      })
+    }
+  }
+
+  function openReplyComposer(comment: AhaComment) {
+    if (!requireAuth('登录后才能回复评论')) return
+    setActiveReplyId(comment.id)
+    setReplyText('')
+  }
+
+  async function submitReply(comment: AhaComment) {
+    if (!requireAuth('登录后才能回复评论')) return
+    const body = replyText.trim()
+    if (!body) {
+      showNotice('先写一点回复内容')
+      return
+    }
+
+    setReplySubmittingId(comment.id)
+    try {
+      const created = await createPostComment(postId(activePost), {
+        body,
+        parentId: comment.id,
+        replyToUserId: comment.authorId,
+        replyToNickname: comment.author,
+      })
+      if (created) {
+        setComments((current) => appendReplyToCommentTree(current, comment.id, mapComment(created)))
+      } else {
+        loadComments()
+      }
+      closeInlineReply()
+      setPost({ ...activePost, comment_count: (activePost.comment_count ?? 0) + 1 })
+      showNotice('回复已发布')
+    } catch (err) {
+      showNotice(err instanceof Error ? err.message : '回复失败', 'error')
+    } finally {
+      setReplySubmittingId('')
+    }
+  }
+
+  async function copyShareLink() {
+    const url = `${window.location.origin}/works/${encodeURIComponent(postId(activePost))}`
+    try {
+      await navigator.clipboard.writeText(buildPostShareText(postTitle(activePost), url))
+      showNotice('分享内容已复制')
+    } catch (err) {
+      showNotice(err instanceof Error ? err.message : '复制失败', 'error')
+    }
+  }
+
+  async function openExperienceWindow() {
+    if (!renderUrl) {
+      showNotice('作品暂时无法打开', 'error')
+      return
+    }
+    const popup = window.open(renderUrl, '_blank', 'noopener,noreferrer')
+    if (!popup) {
+      showNotice('浏览器拦截了新窗口，请允许弹窗后再试', 'error')
+      return
+    }
+    popup.opener = null
+  }
+
+  return (
+    <section className="aha-page aha-work-detail-page">
+      <AhaLink href="/" className="aha-detail-return">
+        <ArrowLeft size={17} />
+        <span>返回</span>
+      </AhaLink>
+      <div className="aha-work-detail-layout">
+        <article className="aha-work-watch">
+          <header className="aha-work-titlebar">
+            <div>
+              <p>作品详情</p>
+              <h1>{postTitle(post)}</h1>
+              <span>{dateLabel(post.created_at)}</span>
+            </div>
+            <div className="aha-author-compact">
+              <Avatar src={authorAvatar} name={author} />
+              <span>
+                <strong>{author}</strong>
+                <em>Aha 创作者</em>
+              </span>
+            </div>
+          </header>
+          <div className="aha-work-frame-wrap">
+            <WorkPreviewFrame src={renderUrl} title={`${postTitle(post)} 作品预览`} />
+          </div>
+          <section className="aha-work-actions" aria-label="作品互动">
+            <button className={liked ? 'is-active' : ''} type="button" disabled={likeBusy} onClick={() => void toggleLike()}>
+              <Heart size={20} fill={liked ? 'currentColor' : 'none'} />
+              <span>{numberLabel(post.like_count)}</span>
+            </button>
+            <a href="#comments">
+              <MessageCircle size={20} />
+              <span>{numberLabel(post.comment_count)}</span>
+            </a>
+            <button type="button" onClick={() => void copyShareLink()}>
+              <Share2 size={20} />
+              <span>分享</span>
+            </button>
+            <button className="aha-experience-button" type="button" onClick={openExperienceWindow}>
+              <Maximize2 size={19} />
+              <span>全屏体验</span>
+            </button>
+          </section>
+          {description ? <p className="aha-work-description">{description}</p> : null}
+          <section className="aha-comments" id="comments">
+            <header>
+              <h2>评论</h2>
+              <span>{numberLabel(comments.length)} 条讨论</span>
+            </header>
+            <form className="aha-comment-composer" onSubmit={submitComment}>
+              <Avatar src={currentUser?.avatarUrl} name={currentUser?.name ?? '我'} />
+              <input value={commentText} onChange={(event) => setCommentText(event.currentTarget.value)} placeholder="说说你看到的亮点..." />
+              <button type="submit" disabled={submittingComment}>
+                {submittingComment ? '发送中' : '发送'}
+              </button>
+            </form>
+            {commentsLoading ? <p className="aha-comments-hint">正在加载评论...</p> : null}
+            {comments.map((comment) => (
+              <CommentItem
+                activeReplyId={activeReplyId}
+                comment={comment}
+                commentLikeBusyIds={commentLikeBusyIds}
+                currentUser={currentUser}
+                highlightedCommentId={activeHighlightCommentId}
+                key={comment.id}
+                replySubmittingId={replySubmittingId}
+                replyText={replyText}
+                onOpenReply={openReplyComposer}
+                onReplyTextChange={setReplyText}
+                onSubmitReply={submitReply}
+                onToggleLike={toggleCommentLike}
+              />
+            ))}
+            {commentsLoadingMore ? <p className="aha-comments-hint">正在加载更多评论...</p> : null}
+            {!commentsLoading && comments.length === 0 ? <p className="aha-comments-hint">还没有评论，留下一句反馈。</p> : null}
+          </section>
+        </article>
+      </div>
+    </section>
+  )
+}
+
+function CommentItem({
+  comment,
+  activeReplyId = '',
+  commentLikeBusyIds,
+  currentUser,
+  depth = 0,
+  highlightedCommentId = '',
+  replySubmittingId = '',
+  replyText = '',
+  onOpenReply,
+  onReplyTextChange,
+  onSubmitReply,
+  onToggleLike,
+}: {
+  comment: AhaComment
+  activeReplyId?: string
+  commentLikeBusyIds?: Set<string>
+  currentUser?: AhaUser | null
+  depth?: number
+  highlightedCommentId?: string
+  replySubmittingId?: string
+  replyText?: string
+  onOpenReply?: (comment: AhaComment) => void
+  onReplyTextChange?: (value: string) => void
+  onSubmitReply?: (comment: AhaComment) => void
+  onToggleLike?: (comment: AhaComment) => void
+}) {
+  const targetReplyIndex = comment.replies.findIndex((reply) => reply.id === highlightedCommentId)
+  const visibleReplyCount = Math.max(3, targetReplyIndex + 1)
+  const visibleReplies = depth >= 2 ? [] : comment.replies.slice(0, visibleReplyCount)
+  const replyActive = activeReplyId === comment.id
+  const replySubmitting = replySubmittingId === comment.id
+  const likeBusy = commentLikeBusyIds?.has(comment.id) ?? false
+  const isHighlighted = comment.id === highlightedCommentId
+
+  return (
+    <article id={`comment-${comment.id}`} className={`aha-comment${depth ? ' is-reply' : ''}${isHighlighted ? ' is-highlighted' : ''}`}>
+      <Avatar src={comment.authorAvatarUrl} name={comment.author} />
+      <div>
+        <header>
+          <strong>{comment.author}</strong>
+        </header>
+        <p>{comment.body}</p>
+        <footer className="aha-comment-actions">
+          <span>{comment.date}</span>
+          <button
+            className={comment.likedByMe ? 'is-active' : ''}
+            type="button"
+            aria-label="点赞"
+            disabled={likeBusy}
+            onClick={() => onToggleLike?.(comment)}
+          >
+            <ThumbsUp size={14} />
+            <span>{numberLabel(comment.likes)}</span>
+          </button>
+          <button className="aha-reply-trigger" type="button" onClick={() => onOpenReply?.(comment)}>回复</button>
+        </footer>
+        {replyActive ? (
+          <form
+            className="aha-comment-composer aha-inline-reply"
+            onSubmit={(event) => {
+              event.preventDefault()
+              onSubmitReply?.(comment)
+            }}
+          >
+            <Avatar src={currentUser?.avatarUrl} name={currentUser?.name ?? '我'} />
+            <input
+              autoFocus
+              value={replyText}
+              onChange={(event) => onReplyTextChange?.(event.currentTarget.value)}
+              placeholder={`回复 ${comment.author}`}
+            />
+            <button type="submit" disabled={replySubmitting}>{replySubmitting ? '发送中' : '发送'}</button>
+          </form>
+        ) : null}
+        {visibleReplies.length ? (
+          <div className="aha-replies">
+            {visibleReplies.map((reply) => (
+              <CommentItem
+                activeReplyId={activeReplyId}
+                comment={reply}
+                commentLikeBusyIds={commentLikeBusyIds}
+                currentUser={currentUser}
+                depth={depth + 1}
+                highlightedCommentId={highlightedCommentId}
+                key={reply.id}
+                replySubmittingId={replySubmittingId}
+                replyText={replyText}
+                onOpenReply={onOpenReply}
+                onReplyTextChange={onReplyTextChange}
+                onSubmitReply={onSubmitReply}
+                onToggleLike={onToggleLike}
+              />
+            ))}
+            {comment.replies.length > visibleReplies.length ? (
+              <button className="aha-replies-more" type="button">
+                共{comment.replies.length}条回复，点击查看
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+    </article>
+  )
+}
+
+function BrainstormPage({
+  detailId,
+  compose = false,
+  currentUser,
+  highlightedCommentId,
+  refreshKey = '',
+  requireAuth,
+  showNotice,
+}: {
+  detailId?: string
+  compose?: boolean
+  currentUser: AhaUser | null
+  highlightedCommentId?: string | null
+  refreshKey?: string
+  requireAuth: (message?: string) => boolean
+  showNotice: (text: string, kind?: NoticeState['kind']) => void
+}) {
+  const [query, setQuery] = useState('')
+  const [posts, setPosts] = useState<ApiPost[]>([])
+  const [loading, setLoading] = useState(true)
+  const [loadingMore, setLoadingMore] = useState(false)
+  const [hasMore, setHasMore] = useState(false)
+  const [nextPage, setNextPage] = useState(1)
+  const [error, setError] = useState('')
+
+  const loadIdeas = useCallback((page = 0, append = false) => {
+    if (append) {
+      setLoadingMore(true)
+    } else {
+      setLoading(true)
+    }
+    setError('')
+    fetchPosts({ sort: 'latest', page, size: 50 })
+      .then((result) => {
+        const items = result.items.filter(isBrainstormPost)
+        setPosts((current) => (append ? appendUniquePosts(current, items) : items))
+        setHasMore(result.has_next)
+        setNextPage(page + 1)
+      })
+      .catch((err) => setError(err instanceof Error ? err.message : String(err)))
+      .finally(() => {
+        if (append) {
+          setLoadingMore(false)
+        } else {
+          setLoading(false)
+        }
+      })
+  }, [])
+
+  useEffect(() => {
+    if (detailId || compose) return
+    document.title = '头脑风暴 - Aha！灵光一现'
+    loadIdeas(0, false)
+  }, [compose, detailId, loadIdeas, refreshKey])
+
+  const visiblePosts = useMemo(() => {
+    const keyword = query.trim().toLowerCase()
+    if (!keyword) return posts
+    return posts.filter((post) => {
+      const text = `${postTitle(post)} ${postDescription(post)} ${postAuthor(post)}`.toLowerCase()
+      return text.includes(keyword)
+    })
+  }, [posts, query])
+
+  const loadMoreIdeas = useCallback(() => {
+    if (loading || loadingMore || !hasMore) return
+    loadIdeas(nextPage, true)
+  }, [hasMore, loadIdeas, loading, loadingMore, nextPage])
+
+  useAhaSurfaceInfiniteScroll(!detailId && !compose && !loading && !loadingMore && hasMore, loadMoreIdeas)
+
+  useEffect(() => {
+    if (detailId || compose || loading) return
+    restoreSurfaceScrollPosition('aha:brainstorm-scroll-top')
+  }, [compose, detailId, loading, visiblePosts.length])
+
+  if (compose) return <BrainstormComposePage currentUser={currentUser} requireAuth={requireAuth} showNotice={showNotice} />
+  if (detailId) {
+    return (
+      <BrainstormDetail
+        currentUser={currentUser}
+        highlightedCommentId={highlightedCommentId}
+        ideaId={detailId}
+        requireAuth={requireAuth}
+        showNotice={showNotice}
+      />
+    )
+  }
+
+  return (
+    <section className="aha-page aha-brainstorm-page">
+      <form
+        className="aha-search"
+        onSubmit={(event) => {
+          event.preventDefault()
+        }}
+      >
+        <Search size={20} />
+        <input value={query} onChange={(event) => setQuery(event.currentTarget.value)} placeholder="搜索想法、作者、讨论方向" />
+        <button type="submit">搜索</button>
+      </form>
+      {loading ? <LoadingState label="正在加载创意" /> : null}
+      {error ? <ErrorState text={error} retry={loadIdeas} /> : null}
+      {!loading && !error && !visiblePosts.length && !hasMore && !loadingMore ? (
+        <EmptyState icon={<Lightbulb size={26} />} title="还没有创意帖子" body="后续会接入发布入口。现在可以先去创作中心直接做作品。" />
+      ) : null}
+      <section className="aha-idea-list">
+        {visiblePosts.map((post) => <IdeaCard post={post} key={postId(post)} />)}
+      </section>
+      {loadingMore ? <p className="aha-load-more">正在加载更多...</p> : null}
+    </section>
+  )
+}
+
+function brainstormDraftTitle(body: string, hasImages: boolean) {
+  return compact(body, 34) || (hasImages ? '图片想法' : '新的想法')
+}
+
+type BrainstormPendingImage = {
+  id: string
+  file: File
+  previewUrl: string
+}
+
+type BrainstormComposeImage =
+  | { kind: 'remote'; id: string; src: string; url: string }
+  | { kind: 'pending'; id: string; src: string }
+
+const brainstormGeneratedTitles = new Set(['随口一说', '图片想法', '新的想法'])
+
+function brainstormEditableDraftBody(draft: { body: string; title: string }) {
+  if (draft.body.trim()) return draft.body
+  const title = draft.title.trim()
+  return title && !brainstormGeneratedTitles.has(title) ? title : ''
+}
+
+function isPostImageAlreadyAttachedError(error: unknown) {
+  const message = error instanceof Error ? error.message : String(error)
+  return message.includes('POST_IMAGE_ALREADY_ATTACHED')
+}
+
+let brainstormDefaultPlaceIdPromise: Promise<string> | null = null
+
+function resolveBrainstormDefaultPlaceId() {
+  if (!brainstormDefaultPlaceIdPromise) {
+    brainstormDefaultPlaceIdPromise = fetchPosts({
+      campusId: AHA_DEFAULT_CAMPUS_ID,
+      category: 'OTHER',
+      sort: 'latest',
+      page: 0,
+      size: 20,
+    })
+      .then((page) => page.items.find((post) => post.place_id)?.place_id ?? AHA_DEFAULT_PLACE_ID)
+      .catch(() => AHA_DEFAULT_PLACE_ID)
+  }
+  return brainstormDefaultPlaceIdPromise
+}
+
+function BrainstormComposePage({
+  currentUser,
+  requireAuth,
+  showNotice,
+}: {
+  currentUser: AhaUser | null
+  requireAuth: (message?: string) => boolean
+  showNotice: (text: string, kind?: NoticeState['kind']) => void
+}) {
+  const imageInputRef = useRef<HTMLInputElement | null>(null)
+  const pendingImagesRef = useRef<BrainstormPendingImage[]>([])
+  const [body, setBody] = useState('')
+  const [imageUrls, setImageUrls] = useState<string[]>([])
+  const [pendingImages, setPendingImages] = useState<BrainstormPendingImage[]>([])
+  const [loading, setLoading] = useState(true)
+  const [uploading, setUploading] = useState(false)
+  const [publishing, setPublishing] = useState(false)
+  const [dragActive, setDragActive] = useState(false)
+  const [error, setError] = useState('')
+  const totalImageCount = imageUrls.length + pendingImages.length
+  const composeImages = useMemo<BrainstormComposeImage[]>(() => [
+    ...imageUrls.map((url) => ({ kind: 'remote' as const, id: `remote-${url}`, src: url, url })),
+    ...pendingImages.map((image) => ({ kind: 'pending' as const, id: image.id, src: image.previewUrl })),
+  ], [imageUrls, pendingImages])
+
+  const persistDraft = useCallback(async (nextBody: string, nextImageUrls: string[]) => {
+    const placeId = await resolveBrainstormDefaultPlaceId()
+    return savePostDraft({
+      title: brainstormDraftTitle(nextBody, nextImageUrls.length > 0),
+      body: nextBody,
+      campusId: AHA_DEFAULT_CAMPUS_ID,
+      place: AHA_PUBLISH_CONTEXT,
+      placeId,
+      category: 'OTHER',
+      imageUrls: nextImageUrls,
+    })
+  }, [])
+
+  useEffect(() => {
+    pendingImagesRef.current = pendingImages
+  }, [pendingImages])
+
+  useEffect(() => () => {
+    pendingImagesRef.current.forEach((image) => URL.revokeObjectURL(image.previewUrl))
+    pendingImagesRef.current = []
+  }, [])
+
+  useEffect(() => {
+    document.title = '发布头脑风暴 - Aha！灵光一现'
+    if (!currentUser) {
+      setLoading(false)
+      requireAuth('登录后才能发布')
+      return
+    }
+    let alive = true
+    setLoading(true)
+    setError('')
+    fetchPostDraft()
+      .then((draft) => {
+        if (!alive) return
+        setBody(brainstormEditableDraftBody(draft))
+        setImageUrls(draft.imageUrls)
+        setPendingImages([])
+      })
+      .catch((err) => {
+        if (alive) setError(err instanceof Error ? err.message : String(err))
+      })
+      .finally(() => {
+        if (alive) setLoading(false)
+      })
+    return () => {
+      alive = false
+    }
+  }, [currentUser, requireAuth])
+
+  function hasFileTransfer(dataTransfer: DataTransfer | null | undefined) {
+    return Array.from(dataTransfer?.types ?? []).includes('Files')
+  }
+
+  function imageFilesFromItems(items: DataTransferItemList | null | undefined) {
+    if (!items) return []
+    return Array.from(items)
+      .filter((item) => item.kind === 'file')
+      .map((item) => item.getAsFile())
+      .filter((file): file is File => file !== null && file.type.startsWith('image/'))
+  }
+
+  const handleImageSelect = useCallback((files: FileList | File[] | null) => {
+    if (!files?.length) return
+    if (uploading || publishing) {
+      showNotice('正在发布，稍后再添加图片')
+      if (imageInputRef.current) imageInputRef.current.value = ''
+      return
+    }
+    if (!requireAuth('登录后才能发布')) return
+    const selected = Array.from(files).filter((file) => file.type.startsWith('image/'))
+    if (!selected.length) {
+      showNotice('请选择图片文件', 'error')
+      if (imageInputRef.current) imageInputRef.current.value = ''
+      return
+    }
+    const slots = Math.max(0, 9 - totalImageCount)
+    if (!slots) {
+      showNotice('最多添加 9 张图片', 'error')
+      if (imageInputRef.current) imageInputRef.current.value = ''
+      return
+    }
+    const nextImages = selected.slice(0, slots).map((file) => ({
+      id: `local-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      file,
+      previewUrl: URL.createObjectURL(file),
+    }))
+    if (selected.length > nextImages.length) showNotice('最多添加 9 张图片')
+    else showNotice('图片已添加，发布时上传')
+    setError('')
+    setPendingImages((current) => [...current, ...nextImages].slice(0, 9))
+    if (imageInputRef.current) imageInputRef.current.value = ''
+  }, [publishing, requireAuth, showNotice, totalImageCount, uploading])
+
+  useEffect(() => {
+    function handleWindowPaste(event: globalThis.ClipboardEvent) {
+      const imageFiles = imageFilesFromItems(event.clipboardData?.items)
+      if (!imageFiles.length) return
+      event.preventDefault()
+      handleImageSelect(imageFiles)
+    }
+
+    function handleWindowDragEnter(event: globalThis.DragEvent) {
+      if (!hasFileTransfer(event.dataTransfer)) return
+      event.preventDefault()
+      setDragActive(true)
+    }
+
+    function handleWindowDragOver(event: globalThis.DragEvent) {
+      if (!hasFileTransfer(event.dataTransfer)) return
+      event.preventDefault()
+      if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy'
+      setDragActive(true)
+    }
+
+    function handleWindowDragLeave(event: globalThis.DragEvent) {
+      if (
+        event.clientX <= 0 ||
+        event.clientY <= 0 ||
+        event.clientX >= window.innerWidth ||
+        event.clientY >= window.innerHeight
+      ) {
+        setDragActive(false)
+      }
+    }
+
+    function handleWindowDrop(event: globalThis.DragEvent) {
+      if (!hasFileTransfer(event.dataTransfer)) return
+      event.preventDefault()
+      setDragActive(false)
+      handleImageSelect(event.dataTransfer?.files ?? null)
+    }
+
+    window.addEventListener('paste', handleWindowPaste)
+    window.addEventListener('dragenter', handleWindowDragEnter)
+    window.addEventListener('dragover', handleWindowDragOver)
+    window.addEventListener('dragleave', handleWindowDragLeave)
+    window.addEventListener('drop', handleWindowDrop)
+    return () => {
+      window.removeEventListener('paste', handleWindowPaste)
+      window.removeEventListener('dragenter', handleWindowDragEnter)
+      window.removeEventListener('dragover', handleWindowDragOver)
+      window.removeEventListener('dragleave', handleWindowDragLeave)
+      window.removeEventListener('drop', handleWindowDrop)
+    }
+  }, [handleImageSelect])
+
+  async function removeRemoteImage(url: string) {
+    const nextImageUrls = imageUrls.filter((item) => item !== url)
+    setImageUrls(nextImageUrls)
+    try {
+      await persistDraft(body, nextImageUrls)
+    } catch (err) {
+      showNotice(err instanceof Error ? err.message : '草稿保存失败', 'error')
+    }
+  }
+
+  function removePendingImage(imageId: string) {
+    setPendingImages((current) => {
+      const target = current.find((image) => image.id === imageId)
+      if (target) URL.revokeObjectURL(target.previewUrl)
+      return current.filter((image) => image.id !== imageId)
+    })
+  }
+
+  async function submitPost(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!requireAuth('登录后才能发布')) return
+    const nextBody = body.trim()
+    const pendingImagesForPublish = pendingImages
+    if (!nextBody && imageUrls.length === 0 && pendingImagesForPublish.length === 0) {
+      showNotice('先写点内容或添加图片', 'error')
+      return
+    }
+    setPublishing(true)
+    setUploading(pendingImagesForPublish.length > 0)
+    setError('')
+    try {
+      let nextImageUrls = imageUrls
+      if (pendingImagesForPublish.length) {
+        const uploaded = (await uploadPostImages(pendingImagesForPublish.map((image) => image.file), { bypassCache: true }))
+          .map((url) => normalizeBackendDocumentUrl(url) ?? url)
+          .filter(Boolean)
+        nextImageUrls = Array.from(new Set([...imageUrls, ...uploaded])).slice(0, 9)
+        const publishedLocalIds = new Set(pendingImagesForPublish.map((image) => image.id))
+        pendingImagesForPublish.forEach((image) => URL.revokeObjectURL(image.previewUrl))
+        setPendingImages((current) => current.filter((image) => !publishedLocalIds.has(image.id)))
+        setImageUrls(nextImageUrls)
+      }
+      await persistDraft(nextBody, nextImageUrls)
+      await publishPostDraft()
+      showNotice('已提交审核')
+      navigate(`/brainstorm?refresh=${Date.now()}`)
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err)
+      if (isPostImageAlreadyAttachedError(err)) {
+        const hint = '这张图片链接已被旧帖子占用，请重新选择图片后发布。'
+        setImageUrls([])
+        setError(hint)
+        try {
+          await persistDraft(nextBody, [])
+        } catch {
+          /* keep original image ownership hint */
+        }
+        showNotice(hint, 'error')
+        return
+      }
+      setError(message)
+      showNotice(message || '发布失败', 'error')
+    } finally {
+      setUploading(false)
+      setPublishing(false)
+    }
+  }
+
+  if (loading) return <LoadingState label="正在打开发布页" />
+
+  return (
+    <section className={`aha-page aha-brainstorm-compose-page ${dragActive ? 'is-drag-active' : ''}`}>
+      <AhaLink href="/brainstorm" className="aha-back-link">
+        <ArrowLeft size={18} />
+        <span>返回</span>
+      </AhaLink>
+      <form
+        className={`aha-brainstorm-compose ${dragActive ? 'is-drag-active' : ''}`}
+        onSubmit={submitPost}
+      >
+        <textarea
+          value={body}
+          onChange={(event) => setBody(event.currentTarget.value)}
+          placeholder="说说你的脑洞、创意或想法..."
+          rows={8}
+          maxLength={2000}
+        />
+        {composeImages.length ? (
+          <div className="aha-compose-image-grid" aria-label="已添加图片">
+            {composeImages.map((image) => (
+              <figure key={image.id}>
+                <img src={image.src} alt="" />
+                <button
+                  type="button"
+                  aria-label="删除图片"
+                  disabled={uploading || publishing}
+                  onClick={() => {
+                    if (image.kind === 'remote') void removeRemoteImage(image.url)
+                    else removePendingImage(image.id)
+                  }}
+                >
+                  <X size={15} />
+                </button>
+              </figure>
+            ))}
+          </div>
+        ) : null}
+        {error ? <p className="aha-compose-error">{error}</p> : null}
+        <footer className="aha-compose-actions">
+          <button
+            className="aha-compose-image-button"
+            type="button"
+            disabled={uploading || publishing || totalImageCount >= 9}
+            onClick={() => imageInputRef.current?.click()}
+          >
+            <ImagePlus size={18} />
+            <span>{uploading ? '上传中' : '图片'}</span>
+          </button>
+          <input
+            ref={imageInputRef}
+            type="file"
+            accept="image/*"
+            multiple
+            onChange={(event) => void handleImageSelect(event.currentTarget.files)}
+          />
+          <span>{body.trim().length}/2000</span>
+          <button className="aha-primary-link" type="submit" disabled={uploading || publishing}>
+            {publishing ? '发布中' : '发布'}
+          </button>
+        </footer>
+      </form>
+    </section>
+  )
+}
+
+function IdeaCard({ post }: { post: ApiPost }) {
+  const cover = postCover(post)
+  return (
+    <AhaLink href={`/brainstorm/${encodeURIComponent(postId(post))}`} className="aha-idea-card" onClick={rememberBrainstormScrollPosition}>
+      {cover ? <img src={cover} alt="" /> : <span><Lightbulb size={22} /></span>}
+      <div>
+        <h2>{postTitle(post)}</h2>
+        <p>{postDescription(post) || '一个等待大家一起完善的创意想法。'}</p>
+        <footer>
+          <span><Avatar src={postAuthorAvatar(post)} name={postAuthor(post)} className="aha-mini-avatar" /> {postAuthor(post)}</span>
+          <span><Heart size={15} /> {numberLabel(post.like_count)}</span>
+          <span><MessageCircle size={15} /> {numberLabel(post.comment_count)}</span>
+        </footer>
+      </div>
+    </AhaLink>
+  )
+}
+
+function BrainstormDetail({
+  currentUser,
+  ideaId,
+  highlightedCommentId,
+  requireAuth,
+  showNotice,
+}: {
+  currentUser: AhaUser | null
+  ideaId: string
+  highlightedCommentId?: string | null
+  requireAuth: (message?: string) => boolean
+  showNotice: (text: string, kind?: NoticeState['kind']) => void
+}) {
+  const [post, setPost] = useState<ApiPost | null>(null)
+  const [comments, setComments] = useState<AhaComment[]>([])
+  const [commentText, setCommentText] = useState('')
+  const [commentLikeBusyIds, setCommentLikeBusyIds] = useState<Set<string>>(() => new Set())
+  const [activeReplyId, setActiveReplyId] = useState('')
+  const [replyText, setReplyText] = useState('')
+  const [replySubmittingId, setReplySubmittingId] = useState('')
+  const [commentsLoadingMore, setCommentsLoadingMore] = useState(false)
+  const [commentsHasMore, setCommentsHasMore] = useState(false)
+  const [commentsNextPage, setCommentsNextPage] = useState(1)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [liked, setLiked] = useState(false)
+  const [likeBusy, setLikeBusy] = useState(false)
+  const [activeHighlightCommentId, setActiveHighlightCommentId] = useState(highlightedCommentId ?? '')
+  const [previewImage, setPreviewImage] = useState<ImagePreviewState | null>(null)
+  const [previewOpen, setPreviewOpen] = useState(false)
+  const previewCloseTimer = useRef<number | null>(null)
+
+  const closeInlineReply = useCallback(() => {
+    setActiveReplyId('')
+    setReplyText('')
+  }, [])
+
+  useDismissInlineReply(activeReplyId, closeInlineReply)
+
+  const closeImagePreview = useCallback(() => {
+    setPreviewOpen(false)
+    if (previewCloseTimer.current) window.clearTimeout(previewCloseTimer.current)
+    previewCloseTimer.current = window.setTimeout(() => {
+      setPreviewImage(null)
+      previewCloseTimer.current = null
+    }, 260)
+  }, [])
+
+  useEffect(() => () => {
+    if (previewCloseTimer.current) window.clearTimeout(previewCloseTimer.current)
+  }, [])
+
+  useEffect(() => {
+    if (!previewImage) return undefined
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') closeImagePreview()
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [closeImagePreview, previewImage])
+
+  useEffect(() => {
+    let alive = true
+    setLoading(true)
+    Promise.all([
+      fetchPostDetail(ideaId),
+      fetchPostComments(ideaId, { sort: 'hot', page: 0, size: COMMENT_PAGE_SIZE }).catch(() => []),
+    ])
+      .then(([detail, commentItems]) => {
+        if (!alive) return
+        setPost(detail)
+        setLiked(Boolean(detail.liked_by_me))
+        setComments(commentItems.map(mapComment))
+        setCommentsHasMore(commentItems.length >= COMMENT_PAGE_SIZE)
+        setCommentsNextPage(1)
+        document.title = `${postTitle(detail)} - 头脑风暴 - Aha！灵光一现`
+      })
+      .catch((err) => {
+        if (alive) setError(err instanceof Error ? err.message : String(err))
+      })
+      .finally(() => {
+        if (alive) setLoading(false)
+      })
+    return () => {
+      alive = false
+    }
+  }, [ideaId])
+
+  useEffect(() => {
+    setActiveHighlightCommentId(highlightedCommentId ?? '')
+  }, [highlightedCommentId])
+
+  useEffect(() => {
+    if (!activeHighlightCommentId || loading || comments.length === 0) return undefined
+    const target = document.getElementById(`comment-${CSS.escape(activeHighlightCommentId)}`)
+    if (!target) return undefined
+    target.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    const timer = window.setTimeout(() => setActiveHighlightCommentId(''), COMMENT_HIGHLIGHT_MS)
+    return () => window.clearTimeout(timer)
+  }, [activeHighlightCommentId, comments, loading])
+
+  const loadMoreComments = useCallback(() => {
+    if (commentsLoadingMore || !commentsHasMore) return
+    setCommentsLoadingMore(true)
+    fetchPostComments(ideaId, { sort: 'hot', page: commentsNextPage, size: COMMENT_PAGE_SIZE })
+      .then((items) => {
+        const mapped = items.map(mapComment)
+        setComments((current) => appendUniqueComments(current, mapped))
+        setCommentsHasMore(items.length >= COMMENT_PAGE_SIZE)
+        setCommentsNextPage((current) => current + 1)
+      })
+      .catch(() => undefined)
+      .finally(() => setCommentsLoadingMore(false))
+  }, [commentsHasMore, commentsLoadingMore, commentsNextPage, ideaId])
+
+  useAhaSurfaceInfiniteScroll(!loading && !commentsLoadingMore && commentsHasMore, loadMoreComments)
+
+  if (loading) return <LoadingState label="正在打开创意" />
+  if (error) return <ErrorState text={error} />
+  if (!post) return <EmptyState icon={<Lightbulb size={26} />} title="创意不存在" body="这个创意可能已经被删除。" />
+
+  const activePost = post
+
+  function openImagePreview(image: string, event: MouseEvent<HTMLButtonElement>) {
+    if (previewCloseTimer.current) {
+      window.clearTimeout(previewCloseTimer.current)
+      previewCloseTimer.current = null
+    }
+    const rect = event.currentTarget.getBoundingClientRect()
+    const imageElement = event.currentTarget.querySelector('img')
+    const naturalWidth = imageElement?.naturalWidth || rect.width
+    const naturalHeight = imageElement?.naturalHeight || rect.height
+    setPreviewImage({
+      src: image,
+      rect: {
+        left: rect.left,
+        top: rect.top,
+        width: rect.width,
+        height: rect.height,
+      },
+      targetRect: fitImagePreviewRect(naturalWidth, naturalHeight),
+    })
+    setPreviewOpen(false)
+    window.requestAnimationFrame(() => setPreviewOpen(true))
+  }
+
+  async function toggleLike() {
+    if (!requireAuth('登录后才能点赞创意')) return
+    setLikeBusy(true)
+    try {
+      if (liked) {
+        await unlikePost(postId(activePost))
+        setLiked(false)
+        setPost({ ...activePost, like_count: Math.max((activePost.like_count ?? 0) - 1, 0), liked_by_me: false })
+      } else {
+        await likePost(postId(activePost))
+        setLiked(true)
+        setPost({ ...activePost, like_count: (activePost.like_count ?? 0) + 1, liked_by_me: true })
+      }
+    } catch (err) {
+      showNotice(err instanceof Error ? err.message : '点赞失败', 'error')
+    } finally {
+      setLikeBusy(false)
+    }
+  }
+
+  async function submitComment(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!requireAuth('登录后才能参与讨论')) return
+    const body = commentText.trim()
+    if (!body) return
+    try {
+      const created = await createPostComment(postId(activePost), { body })
+      if (created) setComments((current) => [mapComment(created), ...current])
+      setCommentText('')
+      setPost({ ...activePost, comment_count: (activePost.comment_count ?? 0) + 1 })
+      showNotice('讨论已发布')
+    } catch (err) {
+      showNotice(err instanceof Error ? err.message : '发布失败', 'error')
+    }
+  }
+
+  async function toggleCommentLike(comment: AhaComment) {
+    if (!requireAuth('登录后才能点赞评论')) return
+    if (commentLikeBusyIds.has(comment.id)) return
+
+    const nextLiked = !comment.likedByMe
+    setCommentLikeBusyIds((current) => new Set(current).add(comment.id))
+    setComments((current) => updateCommentTree(current, comment.id, (item) => ({
+      ...item,
+      likedByMe: nextLiked,
+      likes: Math.max(item.likes + (nextLiked ? 1 : -1), 0),
+    })))
+
+    try {
+      if (nextLiked) {
+        await likeComment(postId(activePost), comment.id)
+      } else {
+        await unlikeComment(postId(activePost), comment.id)
+      }
+    } catch (err) {
+      setComments((current) => updateCommentTree(current, comment.id, (item) => ({
+        ...item,
+        likedByMe: comment.likedByMe,
+        likes: comment.likes,
+      })))
+      showNotice(err instanceof Error ? err.message : '评论点赞失败', 'error')
+    } finally {
+      setCommentLikeBusyIds((current) => {
+        const next = new Set(current)
+        next.delete(comment.id)
+        return next
+      })
+    }
+  }
+
+  function openReplyComposer(comment: AhaComment) {
+    if (!requireAuth('登录后才能回复评论')) return
+    setActiveReplyId(comment.id)
+    setReplyText('')
+  }
+
+  async function submitReply(comment: AhaComment) {
+    if (!requireAuth('登录后才能回复评论')) return
+    const body = replyText.trim()
+    if (!body) {
+      showNotice('先写一点回复内容')
+      return
+    }
+
+    setReplySubmittingId(comment.id)
+    try {
+      const created = await createPostComment(postId(activePost), {
+        body,
+        parentId: comment.id,
+        replyToUserId: comment.authorId,
+        replyToNickname: comment.author,
+      })
+      if (created) setComments((current) => appendReplyToCommentTree(current, comment.id, mapComment(created)))
+      closeInlineReply()
+      setPost({ ...activePost, comment_count: (activePost.comment_count ?? 0) + 1 })
+      showNotice('回复已发布')
+    } catch (err) {
+      showNotice(err instanceof Error ? err.message : '回复失败', 'error')
+    } finally {
+      setReplySubmittingId('')
+    }
+  }
+
+  async function copyShareLink() {
+    const url = `${window.location.origin}/brainstorm/${encodeURIComponent(postId(activePost))}`
+    try {
+      await navigator.clipboard.writeText(buildPostShareText(postTitle(activePost), url))
+      showNotice('分享内容已复制')
+    } catch (err) {
+      showNotice(err instanceof Error ? err.message : '复制失败', 'error')
+    }
+  }
+
+  const previewStyle = previewImage ? {
+    '--aha-preview-left': `${previewImage.rect.left}px`,
+    '--aha-preview-top': `${previewImage.rect.top}px`,
+    '--aha-preview-width': `${previewImage.rect.width}px`,
+    '--aha-preview-height': `${previewImage.rect.height}px`,
+    '--aha-preview-target-left': `${previewImage.targetRect.left}px`,
+    '--aha-preview-target-top': `${previewImage.targetRect.top}px`,
+    '--aha-preview-target-width': `${previewImage.targetRect.width}px`,
+    '--aha-preview-target-height': `${previewImage.targetRect.height}px`,
+  } as CSSProperties : undefined
+
+  return (
+    <section className="aha-page aha-idea-detail-page">
+      <AhaLink href="/brainstorm" className="aha-back-link">
+        <ArrowLeft size={18} />
+        <span>返回</span>
+      </AhaLink>
+      <article className="aha-idea-detail">
+        <header>
+          <h1>{postTitle(post)}</h1>
+          <div>
+            <Avatar src={postAuthorAvatar(post)} name={postAuthor(post)} className="aha-mini-avatar" />
+            <span>{postAuthor(post)}</span>
+            <span>{dateLabel(post.created_at)}</span>
+          </div>
+        </header>
+        {getPostOriginalImageUrls(post).length ? (
+          <div className="aha-idea-images">
+            {getPostOriginalImageUrls(post).map((image) => (
+              <button className="aha-idea-image-thumb" type="button" key={image} onClick={(event) => openImagePreview(image, event)}>
+                <img src={image} alt="" />
+              </button>
+            ))}
+          </div>
+        ) : null}
+        <p className="aha-idea-body">{postDescription(post) || stripHtml(post.body || post.plain_body || '') || '这个创意还在等待补充。'}</p>
+        <section className="aha-work-actions aha-idea-actions" aria-label="创意互动">
+          <button className={liked ? 'is-active' : ''} type="button" disabled={likeBusy} onClick={() => void toggleLike()}>
+            <Heart size={20} fill={liked ? 'currentColor' : 'none'} />
+            <span>{numberLabel(post.like_count)}</span>
+          </button>
+          <a href="#brainstorm-comments">
+            <MessageCircle size={20} />
+            <span>{numberLabel(post.comment_count)}</span>
+          </a>
+          <button type="button" onClick={() => void copyShareLink()}>
+            <Share2 size={20} />
+            <span>分享</span>
+          </button>
+        </section>
+      </article>
+      <section className="aha-comments" id="brainstorm-comments">
+        <header>
+          <h2>讨论</h2>
+          <span>{comments.length} 条</span>
+        </header>
+        <form className="aha-comment-composer" onSubmit={submitComment}>
+          <Avatar src={currentUser?.avatarUrl} name={currentUser?.name ?? '我'} />
+          <input value={commentText} onChange={(event) => setCommentText(event.currentTarget.value)} placeholder="补充一个方向..." />
+          <button type="submit">发送</button>
+        </form>
+        {comments.map((comment) => (
+          <CommentItem
+            activeReplyId={activeReplyId}
+            comment={comment}
+            commentLikeBusyIds={commentLikeBusyIds}
+            currentUser={currentUser}
+            highlightedCommentId={activeHighlightCommentId}
+            key={comment.id}
+            replySubmittingId={replySubmittingId}
+            replyText={replyText}
+            onOpenReply={openReplyComposer}
+            onReplyTextChange={setReplyText}
+            onSubmitReply={submitReply}
+            onToggleLike={toggleCommentLike}
+          />
+        ))}
+        {commentsLoadingMore ? <p className="aha-comments-hint">正在加载更多评论...</p> : null}
+      </section>
+      {previewImage ? (
+        <div
+          className={`aha-image-lightbox ${previewOpen ? 'is-open' : ''}`}
+          role="dialog"
+          aria-modal="true"
+          aria-label="图片预览"
+          style={previewStyle}
+          onClick={closeImagePreview}
+        >
+          <figure className="aha-image-lightbox-figure" onClick={(event) => event.stopPropagation()}>
+            <img src={previewImage.src} alt="" />
+          </figure>
+          <button className="aha-image-lightbox-close" type="button" aria-label="关闭图片预览" onClick={closeImagePreview}>
+            <X size={20} />
+          </button>
+        </div>
+      ) : null}
+    </section>
+  )
+}
+
+function CreatePage({ currentUser, authReady }: { currentUser: AhaUser | null; authReady: boolean }) {
+  useEffect(() => {
+    document.title = '创作中心 - Aha！灵光一现'
+  }, [])
+
+  return (
+    <CreationCenterPage
+      authReady={authReady}
+      currentUser={currentUser ? { name: currentUser.name, avatarUrl: currentUser.avatarUrl } : null}
+    />
+  )
+}
+
+function NotFoundPage() {
+  return (
+    <section className="aha-page">
+      <EmptyState
+        icon={<Compass size={26} />}
+        title="页面不存在"
+        body="这个入口暂时没有开放。"
+        action={<AhaLink href="/" className="aha-primary-link">回到首页</AhaLink>}
+      />
+    </section>
+  )
+}
+
+function RouteLoadingFallback() {
+  return (
+    <section className="aha-page">
+      <LoadingState label="正在加载页面" />
+    </section>
+  )
+}
+
+export function AhaApp() {
+  const route = useRoute()
+  const [currentUser, setCurrentUser] = useState<AhaUser | null>(null)
+  const [authReady, setAuthReady] = useState(false)
+  const [unreadCount, setUnreadCount] = useState(0)
+  const [notice, setNotice] = useState<NoticeState | null>(null)
+  const [notificationOpen, setNotificationOpen] = useState(false)
+
+  const showNotice = useCallback((text: string, kind: NoticeState['kind'] = 'status') => {
+    setNotice({ text, kind })
+    window.setTimeout(() => setNotice(null), 2600)
+  }, [])
+
+  const refreshUnread = useCallback(() => {
+    fetchUnreadNotificationCount()
+      .then(setUnreadCount)
+      .catch(() => setUnreadCount(0))
+  }, [])
+
+  useEffect(() => {
+    let alive = true
+    async function loadSession() {
+      try {
+        const user = await fetchMe({ force: true }).catch(() => null)
+        if (!alive) return
+        setCurrentUser(userFromApi(user))
+        setAuthReady(true)
+        if (!user) {
+          setUnreadCount(0)
+          return
+        }
+        const unread = await fetchUnreadNotificationCount().catch(() => 0)
+        if (alive) setUnreadCount(unread)
+      } catch {
+        if (!alive) return
+        setCurrentUser(null)
+        setUnreadCount(0)
+        setAuthReady(true)
+      }
+    }
+    void loadSession()
+    return () => {
+      alive = false
+    }
+  }, [])
+
+  useEffect(() => {
+    function handleAuthExpired() {
+      setCurrentUser(null)
+      setUnreadCount(0)
+      setAuthReady(true)
+    }
+    window.addEventListener(AUTH_SESSION_EXPIRED_EVENT, handleAuthExpired)
+    return () => window.removeEventListener(AUTH_SESSION_EXPIRED_EVENT, handleAuthExpired)
+  }, [])
+
+  useEffect(() => {
+    if (route.pathname === '/memory/edit/page') navigate('/create', { replace: true })
+    if (route.pathname === '/aha') navigate('/activity', { replace: true })
+  }, [route.pathname])
+
+  const requireAuth = useCallback((message = '登录后才能继续') => {
+    if (currentUser) return true
+    showNotice(message)
+    sessionStorage.setItem('aha:auth-return-to', `${window.location.pathname}${window.location.search}`)
+    navigate('/login')
+    return false
+  }, [currentUser, showNotice])
+
+  const workMatch = route.pathname.match(/^\/works\/([^/]+)$/)
+  const legacyWorkMatch = route.pathname.match(/^\/memory\/page\/([^/]+)$/)
+  const aiProjectEditorMatch = route.pathname.match(/^\/create\/projects\/([^/]+)\/editor$/)
+  const isBrainstormCompose = route.pathname === '/brainstorm/new' || (route.pathname === '/brainstorm' && new URLSearchParams(route.search).get('compose') === '1')
+  const brainstormMatch = isBrainstormCompose ? null : route.pathname.match(/^\/brainstorm\/([^/]+)$/)
+
+  let content: ReactNode
+  if (route.pathname === '/') content = <GalleryPage mode="home" />
+  else if (route.pathname === '/featured') content = <GalleryPage mode="featured" />
+  else if (workMatch || legacyWorkMatch) {
+    const highlightedCommentId = new URLSearchParams(route.search).get(HIGHLIGHT_COMMENT_PARAM)
+    content = (
+      <WorkDetailPage
+        postIdValue={decodeURIComponent((workMatch ?? legacyWorkMatch)?.[1] ?? '')}
+        highlightedCommentId={highlightedCommentId}
+        currentUser={currentUser}
+        requireAuth={requireAuth}
+        showNotice={showNotice}
+      />
+    )
+  } else if (aiProjectEditorMatch) {
+    content = (
+      <AiProjectEditorPage
+        projectId={decodeURIComponent(aiProjectEditorMatch[1])}
+        authReady={authReady}
+        canUseWorkspace={Boolean(currentUser)}
+        requireAuth={requireAuth}
+        showNotice={showNotice}
+      />
+    )
+  } else if (route.pathname === '/create' || route.pathname === '/memory/edit/page') {
+    content = <CreatePage currentUser={currentUser} authReady={authReady} />
+  } else if (route.pathname === '/brainstorm' || route.pathname === '/brainstorm/new' || brainstormMatch) {
+    const highlightedCommentId = new URLSearchParams(route.search).get(HIGHLIGHT_COMMENT_PARAM)
+    content = (
+      <BrainstormPage
+        currentUser={currentUser}
+        detailId={brainstormMatch ? decodeURIComponent(brainstormMatch[1]) : undefined}
+        compose={isBrainstormCompose}
+        highlightedCommentId={highlightedCommentId}
+        refreshKey={route.search}
+        requireAuth={requireAuth}
+        showNotice={showNotice}
+      />
+    )
+  } else if (route.pathname === '/activity' || route.pathname === '/aha') content = <AhaPage showNotice={showNotice} />
+  else if (route.pathname === '/feedback') content = <FeedbackPage />
+  else if (route.pathname === '/subscription') content = <SubscriptionPage />
+  else if (route.pathname === '/login' || route.pathname === '/register' || route.pathname.startsWith('/profile')) {
+    content = <AccountRoutes key={route.pathname} />
+  } else if (route.pathname.startsWith('/legal/') || route.pathname === '/terms' || route.pathname === '/privacy') {
+    content = <LegalPage />
+  } else content = <NotFoundPage />
+
+  const fullBleed = Boolean(aiProjectEditorMatch)
+    || route.pathname === '/login'
+    || route.pathname === '/register'
+    || route.pathname === '/feedback'
+    || route.pathname.startsWith('/legal/')
+    || route.pathname === '/terms'
+    || route.pathname === '/privacy'
+
+  if (fullBleed) {
+    return (
+      <>
+        {notice ? <div className={`aha-toast is-${notice.kind}`}>{notice.text}</div> : null}
+        <Suspense fallback={<RouteLoadingFallback />}>
+          {content}
+        </Suspense>
+      </>
+    )
+  }
+
+  return (
+    <AhaAppShell
+      route={route}
+      currentUser={currentUser}
+      unreadCount={unreadCount}
+      notice={notice}
+      openNotifications={() => {
+        if (!requireAuth('登录后才能查看通知')) return
+        setNotificationOpen(true)
+      }}
+    >
+      <Suspense fallback={<RouteLoadingFallback />}>
+        {content}
+      </Suspense>
+      <NotificationPanel open={notificationOpen} close={() => setNotificationOpen(false)} refreshUnread={refreshUnread} />
+    </AhaAppShell>
+  )
+}
+
+export default AhaApp

@@ -1,0 +1,13 @@
+@import './styles/fonts.css';
+@import '/src/styles/subscription.css';
+@import './styles/editor-pages.css';
+@import './styles/activity.css';
+@import './styles/aha.css';
+@import './styles/account.css';
+@import './styles/create-center.css';
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}

@@ -1,0 +1,557 @@
+import { apiFetch, apiRawFetch, type PageResponse } from './api'
+
+export type AiWorkspaceStatus =
+  | 'IDLE'
+  | 'RUNNING'
+  | 'COMPLETED'
+  | 'FAILED'
+  | 'STOPPED'
+  | 'DELETED'
+  | (string & {})
+
+export type AiToolVisibility = 'PRIVATE' | 'UNLISTED' | 'PUBLIC' | (string & {})
+export type AiToolCategory = 'ARTWORK' | 'PROFILE' | 'UTILITY' | 'GAME' | 'EXPERIMENT' | (string & {})
+export type AiToolGalleryTag = 'AI_TOOL' | 'PROFILE' | 'WEB_GAME' | 'ARTWORK' | 'EXPERIMENT' | (string & {})
+export type AiWorkspaceModelTier = 'FAST' | 'MEDIUM' | 'HIGH' | 'ULTRA' | (string & {})
+export type AiWorkspaceSort = 'updated_desc' | 'updated_asc' | 'created_desc' | 'created_asc' | 'title_asc' | 'title_desc'
+
+export type AiWorkspaceProject = {
+  workspace_id: string
+  title: string
+  description?: string | null
+  status: AiWorkspaceStatus
+  codex_thread_id: string | null
+  codex_resume_mode: string | null
+  last_message: string | null
+  created_at: string
+  updated_at: string
+}
+
+export type AiWorkspaceEvent = {
+  id: string
+  workspace_id: string
+  at: string
+  type: string
+  label: string
+  text: string | null
+  raw_type: string | null
+  payload: unknown
+}
+
+export type AiWorkspaceFile = {
+  path: string
+  type: 'file' | 'dir' | (string & {})
+  size: number
+  updated_at: string
+}
+
+export type AiWorkspaceDetail = {
+  project: AiWorkspaceProject
+  events: AiWorkspaceEvent[]
+  files: AiWorkspaceFile[]
+  running: boolean
+}
+
+export type CreateAiWorkspaceInput = {
+  title?: string
+  description?: string
+}
+
+export type AiWorkspaceModelOption = {
+  tier: AiWorkspaceModelTier
+  label: string
+  default?: boolean
+}
+
+export type AiWorkspaceModelOptionsResponse = {
+  options: AiWorkspaceModelOption[]
+  default_tier: AiWorkspaceModelTier
+  min_charge_lychee: number
+  billing_text: string
+}
+
+export type SendAiWorkspaceMessageInput = {
+  prompt: string
+  model_tier?: AiWorkspaceModelTier
+  mode?: string
+  instructions?: string
+  constraints?: string
+}
+
+export type SendAiWorkspaceMessageResponse = {
+  ok: boolean
+  run_id: string
+  model_tier?: AiWorkspaceModelTier
+  model_label?: string
+  mode?: string
+  resume_mode?: string
+  instructions?: string
+  constraints?: string
+  reserved_lychee?: number
+  remaining_lychee_count?: number
+}
+
+export type StopAiWorkspaceResponse = {
+  stopped: boolean
+}
+
+export type UploadAiWorkspaceFilesInput = {
+  files: File[]
+  paths?: string[]
+  target_path?: string
+  extract_zip?: boolean
+}
+
+export type UploadAiWorkspaceFilesResponse = {
+  file_count: number
+  total_bytes: number
+  files: AiWorkspaceFile[]
+}
+
+export type GenerateAiWorkspaceImageInput = {
+  request_id?: string
+  prompt: string
+  size?: string
+  quality?: string
+  style?: string
+  target_path?: string
+  filename?: string
+}
+
+export type GenerateAiWorkspaceImageResponse = {
+  file: AiWorkspaceFile
+  optimized_prompt?: string
+  prompt_cost_lychee?: number
+  image_cost_lychee?: number
+  total_cost_lychee?: number
+  remaining_lychee_count?: number
+  message?: string
+}
+
+export type PublishAiWorkspaceInput = {
+  title?: string
+  description?: string
+  gallery_tag?: AiToolGalleryTag
+  galleryTag?: AiToolGalleryTag
+  category?: AiToolCategory
+  visibility?: AiToolVisibility
+  entry_path?: string
+  source_dir?: string
+  cover_path?: string
+}
+
+export type PublishAiWorkspaceResponse = {
+  post_id?: number
+  tool_id: string
+  version_id: string
+  render_url: string
+  gallery_tag?: AiToolGalleryTag | null
+  galleryTag?: AiToolGalleryTag | null
+  file_count: number
+  total_bytes: number
+  status: string
+}
+
+export type AiWorkspaceListParams = {
+  keyword?: string
+  status?: AiWorkspaceStatus
+  page?: number
+  size?: number
+  sort?: AiWorkspaceSort
+}
+
+export type AiToolListParams = {
+  gallery_tag?: AiToolGalleryTag
+  galleryTag?: AiToolGalleryTag
+  category?: AiToolCategory
+  page?: number
+  size?: number
+}
+
+export type AiToolSummary = {
+  tool_id: string
+  post_id: number
+  user_id: number
+  title: string
+  description: string | null
+  category: AiToolCategory
+  gallery_tag?: AiToolGalleryTag | null
+  galleryTag?: AiToolGalleryTag | null
+  cover_url: string | null
+  visibility: AiToolVisibility
+  active_version_id: string
+  latest_version_no: number
+  render_url: string
+  created_at: string
+  updated_at: string
+}
+
+export type AiToolDetail = AiToolSummary & {
+  versions?: Array<{
+    version_id: string
+    version_no: number
+    entry_path: string
+    source_dir: string
+    file_count: number
+    total_bytes: number
+    created_at: string
+  }>
+}
+
+export type AiWorkspaceDownload = {
+  blob: Blob
+  filename: string
+}
+
+export type AiWorkspacePreviewToken = {
+  preview_token: string
+  preview_url: string
+  expires_in_seconds: number
+  expires_at: string
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value))
+}
+
+function normalizePageResponse<T>(payload: unknown, page: number, size: number): PageResponse<T> {
+  if (isRecord(payload) && Array.isArray(payload.items)) {
+    return {
+      items: payload.items as T[],
+      page: typeof payload.page === 'number' ? payload.page : page,
+      size: typeof payload.size === 'number' ? payload.size : size,
+      total_elements: typeof payload.total_elements === 'number' ? payload.total_elements : payload.items.length,
+      total_pages: typeof payload.total_pages === 'number' ? payload.total_pages : 1,
+      has_next: Boolean(payload.has_next),
+    }
+  }
+  if (Array.isArray(payload)) {
+    return {
+      items: payload as T[],
+      page,
+      size,
+      total_elements: payload.length,
+      total_pages: 1,
+      has_next: false,
+    }
+  }
+  return { items: [], page, size, total_elements: 0, total_pages: 0, has_next: false }
+}
+
+function workspacePath(workspaceId: string, suffix = '') {
+  return `/api/ai-workspaces/${encodeURIComponent(workspaceId)}${suffix}`
+}
+
+function buildQuery(params: Record<string, string | number | boolean | null | undefined>) {
+  const query = new URLSearchParams()
+  Object.entries(params).forEach(([key, value]) => {
+    if (value !== undefined && value !== null && value !== '') query.set(key, String(value))
+  })
+  return query.toString()
+}
+
+function encodeWorkspaceRelativePath(path: string) {
+  return path
+    .replace(/\\/g, '/')
+    .replace(/^\/+/, '')
+    .split('/')
+    .filter(Boolean)
+    .map(encodeURIComponent)
+    .join('/')
+}
+
+function readContentDispositionFilename(header: string | null, fallback: string) {
+  if (!header) return fallback
+  const utf8Match = header.match(/filename\*=UTF-8''([^;]+)/i)
+  if (utf8Match?.[1]) {
+    try {
+      return decodeURIComponent(utf8Match[1].replace(/"/g, ''))
+    } catch {
+      return utf8Match[1].replace(/"/g, '')
+    }
+  }
+  const match = header.match(/filename="?([^"]+)"?/i)
+  return match?.[1]?.trim() || fallback
+}
+
+function normalizeWorkspaceEvent(value: unknown, typeHint = 'message'): AiWorkspaceEvent | null {
+  if (!isRecord(value)) return null
+  const type = typeof value.type === 'string' && value.type ? value.type : typeHint
+  return {
+    id: typeof value.id === 'string' && value.id ? value.id : `${type}-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+    workspace_id: typeof value.workspace_id === 'string' ? value.workspace_id : '',
+    at: typeof value.at === 'string' ? value.at : new Date().toISOString(),
+    type,
+    label: typeof value.label === 'string' ? value.label : type,
+    text: typeof value.text === 'string' ? value.text : null,
+    raw_type: typeof value.raw_type === 'string' ? value.raw_type : null,
+    payload: value.payload ?? null,
+  }
+}
+
+function readSseBlock(block: string): { eventName: string; data: string } | null {
+  let eventName = 'message'
+  const data: string[] = []
+  block.split(/\r?\n/).forEach((line) => {
+    if (line.startsWith('event:')) eventName = line.slice(6).trim() || eventName
+    if (line.startsWith('data:')) data.push(line.slice(5).trimStart())
+  })
+  const text = data.join('\n').trim()
+  if (!text || text === '[DONE]') return null
+  return { eventName, data: text }
+}
+
+function parseSseEvent(block: string) {
+  const parsed = readSseBlock(block)
+  if (!parsed) return null
+  try {
+    return normalizeWorkspaceEvent(JSON.parse(parsed.data), parsed.eventName)
+  } catch {
+    return normalizeWorkspaceEvent({
+      type: parsed.eventName,
+      label: parsed.eventName,
+      text: parsed.data,
+    }, parsed.eventName)
+  }
+}
+
+export async function fetchAiWorkspaces(params: AiWorkspaceListParams = {}): Promise<PageResponse<AiWorkspaceProject>> {
+  const page = params.page ?? 0
+  const size = Math.max(1, Math.min(params.size ?? 20, 50))
+  const query = buildQuery({
+    keyword: params.keyword?.trim(),
+    status: params.status,
+    page,
+    size,
+    sort: params.sort,
+  })
+  const payload = await apiFetch(`/api/ai-workspaces?${query}`)
+  return normalizePageResponse<AiWorkspaceProject>(payload, page, size)
+}
+
+export async function createAiWorkspace(input: CreateAiWorkspaceInput = {}): Promise<AiWorkspaceProject> {
+  return (await apiFetch('/api/ai-workspaces', {
+    method: 'POST',
+    body: JSON.stringify({
+      title: input.title?.trim() || undefined,
+      description: input.description?.trim() || undefined,
+    }),
+  })) as AiWorkspaceProject
+}
+
+export async function updateAiWorkspaceTitle(workspaceId: string, title: string): Promise<AiWorkspaceProject> {
+  return (await apiFetch(workspacePath(workspaceId), {
+    method: 'PATCH',
+    body: JSON.stringify({ title: title.trim() }),
+  })) as AiWorkspaceProject
+}
+
+export async function updateAiWorkspaceDescription(workspaceId: string, description: string): Promise<AiWorkspaceProject> {
+  return (await apiFetch(workspacePath(workspaceId, '/description'), {
+    method: 'PATCH',
+    body: JSON.stringify({ description: description.trim() }),
+  })) as AiWorkspaceProject
+}
+
+export async function deleteAiWorkspace(workspaceId: string): Promise<void> {
+  await apiFetch(workspacePath(workspaceId), { method: 'DELETE' })
+}
+
+export async function fetchAiWorkspaceModelOptions(): Promise<AiWorkspaceModelOptionsResponse> {
+  const payload = (await apiFetch('/api/ai-workspaces/model-options')) as Partial<AiWorkspaceModelOptionsResponse>
+  const options = Array.isArray(payload.options) ? payload.options : []
+  return {
+    options,
+    default_tier: payload.default_tier || options.find((item) => item.default)?.tier || 'FAST',
+    min_charge_lychee: typeof payload.min_charge_lychee === 'number' ? payload.min_charge_lychee : 1,
+    billing_text: typeof payload.billing_text === 'string' ? payload.billing_text : '',
+  }
+}
+
+export async function fetchAiWorkspace(workspaceId: string): Promise<AiWorkspaceDetail> {
+  const payload = (await apiFetch(workspacePath(workspaceId))) as AiWorkspaceDetail
+  return {
+    project: payload.project,
+    events: Array.isArray(payload.events) ? payload.events : [],
+    files: Array.isArray(payload.files) ? payload.files : [],
+    running: Boolean(payload.running),
+  }
+}
+
+export async function sendAiWorkspaceMessage(
+  workspaceId: string,
+  input: string | SendAiWorkspaceMessageInput,
+): Promise<SendAiWorkspaceMessageResponse> {
+  const payload: SendAiWorkspaceMessageInput = typeof input === 'string' ? { prompt: input } : input
+  return (await apiFetch(workspacePath(workspaceId, '/messages'), {
+    method: 'POST',
+    body: JSON.stringify({
+      prompt: payload.prompt,
+      model_tier: payload.model_tier || undefined,
+      mode: payload.mode?.trim() || undefined,
+      instructions: payload.instructions?.trim() || undefined,
+      constraints: payload.constraints?.trim() || undefined,
+    }),
+  })) as SendAiWorkspaceMessageResponse
+}
+
+export async function stopAiWorkspace(workspaceId: string): Promise<StopAiWorkspaceResponse> {
+  return (await apiFetch(workspacePath(workspaceId, '/stop'), { method: 'POST' })) as StopAiWorkspaceResponse
+}
+
+export async function uploadAiWorkspaceFiles(
+  workspaceId: string,
+  input: UploadAiWorkspaceFilesInput,
+): Promise<UploadAiWorkspaceFilesResponse> {
+  const data = new FormData()
+  input.files.forEach((file) => data.append('files', file))
+  input.paths?.forEach((path) => data.append('paths', path))
+  if (input.target_path !== undefined) data.append('target_path', input.target_path)
+  if (input.extract_zip !== undefined) data.append('extract_zip', String(input.extract_zip))
+  return (await apiFetch(workspacePath(workspaceId, '/uploads'), {
+    method: 'POST',
+    body: data,
+  })) as UploadAiWorkspaceFilesResponse
+}
+
+export async function generateAiWorkspaceImage(
+  workspaceId: string,
+  input: GenerateAiWorkspaceImageInput,
+): Promise<GenerateAiWorkspaceImageResponse> {
+  return (await apiFetch(workspacePath(workspaceId, '/images/generate'), {
+    method: 'POST',
+    body: JSON.stringify({
+      request_id: input.request_id?.trim() || undefined,
+      prompt: input.prompt.trim(),
+      size: input.size?.trim() || undefined,
+      quality: input.quality?.trim() || undefined,
+      style: input.style?.trim() || undefined,
+      target_path: input.target_path?.trim() || undefined,
+      filename: input.filename?.trim() || undefined,
+    }),
+  })) as GenerateAiWorkspaceImageResponse
+}
+
+export async function fetchAiWorkspaceFiles(
+  workspaceId: string,
+  options: { hidden?: boolean } = {},
+): Promise<AiWorkspaceFile[]> {
+  const query = buildQuery({ hidden: options.hidden ?? false })
+  const payload = await apiFetch(workspacePath(workspaceId, `/files?${query}`))
+  return Array.isArray(payload) ? payload as AiWorkspaceFile[] : []
+}
+
+export async function fetchAiWorkspaceFile(workspaceId: string, path: string): Promise<string> {
+  const query = buildQuery({ path })
+  const res = await apiRawFetch(workspacePath(workspaceId, `/file?${query}`))
+  return res.text()
+}
+
+export function aiWorkspacePreviewPath(workspaceId: string, path = '') {
+  const cleanPath = encodeWorkspaceRelativePath(path)
+  return workspacePath(workspaceId, cleanPath ? `/preview/${cleanPath}` : '/preview')
+}
+
+export async function createAiWorkspacePreviewToken(workspaceId: string): Promise<AiWorkspacePreviewToken> {
+  return (await apiFetch(workspacePath(workspaceId, '/preview-token'), {
+    method: 'POST',
+  })) as AiWorkspacePreviewToken
+}
+
+export async function fetchAiWorkspaceDownload(
+  workspaceId: string,
+  path: string,
+): Promise<AiWorkspaceDownload> {
+  const query = buildQuery({ path })
+  const res = await apiRawFetch(workspacePath(workspaceId, `/download?${query}`))
+  const blob = await res.blob()
+  return {
+    blob,
+    filename: readContentDispositionFilename(res.headers.get('content-disposition'), path.split('/').pop() || 'download'),
+  }
+}
+
+export async function fetchAiWorkspaceArchive(workspaceId: string): Promise<AiWorkspaceDownload> {
+  const res = await apiRawFetch(workspacePath(workspaceId, '/archive.zip'))
+  const blob = await res.blob()
+  return {
+    blob,
+    filename: readContentDispositionFilename(res.headers.get('content-disposition'), `${workspaceId}.zip`),
+  }
+}
+
+export async function publishAiWorkspace(
+  workspaceId: string,
+  input: PublishAiWorkspaceInput,
+): Promise<PublishAiWorkspaceResponse> {
+  return (await apiFetch(workspacePath(workspaceId, '/publish'), {
+    method: 'POST',
+    body: JSON.stringify({
+      title: input.title?.trim() || undefined,
+      description: input.description?.trim() || undefined,
+      gallery_tag: input.gallery_tag || input.galleryTag || undefined,
+      category: input.category || undefined,
+      visibility: input.visibility || undefined,
+      entry_path: input.entry_path?.trim() || undefined,
+      source_dir: input.source_dir?.trim() ?? undefined,
+      cover_path: input.cover_path?.trim() || undefined,
+    }),
+  })) as PublishAiWorkspaceResponse
+}
+
+export async function fetchAiTools(params: AiToolListParams = {}): Promise<PageResponse<AiToolSummary>> {
+  const page = params.page ?? 0
+  const size = Math.max(1, Math.min(params.size ?? 20, 50))
+  const query = buildQuery({
+    gallery_tag: params.gallery_tag ?? params.galleryTag,
+    category: params.category,
+    page,
+    size,
+  })
+  const payload = await apiFetch(`/api/ai-tools?${query}`, { auth: 'optional' })
+  return normalizePageResponse<AiToolSummary>(payload, page, size)
+}
+
+export async function fetchAiToolDetail(toolId: string): Promise<AiToolDetail> {
+  return (await apiFetch(`/api/ai-tools/${encodeURIComponent(toolId)}`, { auth: 'optional' })) as AiToolDetail
+}
+
+export function aiToolAssetPath(toolId: string, versionId: string, path: string) {
+  const cleanPath = encodeWorkspaceRelativePath(path)
+  return `/api/ai-tools/${encodeURIComponent(toolId)}/versions/${encodeURIComponent(versionId)}/assets/${cleanPath}`
+}
+
+export async function streamAiWorkspace(
+  workspaceId: string,
+  onEvent: (event: AiWorkspaceEvent) => void,
+  signal?: AbortSignal,
+): Promise<void> {
+  const res = await apiRawFetch(workspacePath(workspaceId, '/stream'), {
+    headers: { Accept: 'text/event-stream' },
+    signal,
+  })
+  if (!res.body) throw new Error('浏览器不支持读取工作区事件流')
+  const reader = res.body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      buffer += decoder.decode(value, { stream: true })
+      const blocks = buffer.split(/\r?\n\r?\n/)
+      buffer = blocks.pop() ?? ''
+      blocks.forEach((block) => {
+        const event = parseSseEvent(block)
+        if (event) onEvent(event)
+      })
+    }
+    buffer += decoder.decode()
+    if (buffer.trim()) {
+      const event = parseSseEvent(buffer)
+      if (event) onEvent(event)
+    }
+  } finally {
+    reader.releaseLock()
+  }
+}

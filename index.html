@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <script>
+      (() => {
+        const root = document.documentElement
+        let stableHeight = 0
+        const setViewportVars = () => {
+          const viewport = window.visualViewport
+          const width = viewport && viewport.width ? viewport.width : window.innerWidth
+          const heightCandidate = Math.max(window.innerHeight, root.clientHeight, viewport && viewport.height ? viewport.height : 0)
+          const height = Math.max(stableHeight, heightCandidate)
+          stableHeight = height
+          root.style.setProperty('--app-width', `${width}px`)
+          root.style.setProperty('--app-height', `${height}px`)
+          root.style.setProperty('--app-vw', `${width * 0.01}px`)
+          root.style.setProperty('--app-vh', `${height * 0.01}px`)
+        }
+        const scheduleViewportVars = () => window.requestAnimationFrame(setViewportVars)
+        const resetViewportVars = () => {
+          stableHeight = 0
+          scheduleViewportVars()
+        }
+        setViewportVars()
+        window.addEventListener('resize', scheduleViewportVars, { passive: true })
+        window.addEventListener('orientationchange', resetViewportVars, { passive: true })
+        window.addEventListener('pageshow', scheduleViewportVars, { passive: true })
+        if (window.visualViewport) {
+          window.visualViewport.addEventListener('resize', scheduleViewportVars, { passive: true })
+        }
+      })()
+    </script>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" data-app-favicon />
+    <title>Aha！灵光一现</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

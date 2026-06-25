@@ -1,0 +1,1216 @@
+.activity-page,
+.activity-modal-backdrop {
+  --activity-card-bg: #fff;
+  --activity-card-border: rgba(25, 26, 31, 0.1);
+  --activity-card-shadow: 0 18px 50px rgba(20, 20, 20, 0.07);
+  --activity-text: #4f5159;
+  --activity-soft-text: #62656f;
+  --activity-tile-bg: #fafafa;
+  --activity-divider: rgba(25, 26, 31, 0.09);
+  --activity-input-bg: #fff;
+  --activity-progress-bg: var(--aha-red-soft);
+
+  color: var(--aha-ink);
+}
+
+.activity-page {
+  width: min(1120px, 100%);
+  height: 100%;
+  min-height: 0;
+  display: grid;
+  overflow: hidden;
+  margin-inline: auto;
+  padding: clamp(30px, 4vw, 56px);
+}
+
+.aha-main-surface:has(.activity-page) {
+  overflow: hidden;
+}
+
+.activity-state {
+  min-height: min(560px, calc(100dvh - 120px));
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: var(--aha-muted);
+  font-weight: 760;
+}
+
+.activity-state svg {
+  animation: activity-spin 1s linear infinite;
+}
+
+.activity-page-empty {
+  place-items: center;
+}
+
+.activity-empty-state {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  color: var(--activity-soft-text);
+  text-align: center;
+}
+
+.activity-empty-state svg {
+  color: var(--aha-red);
+}
+
+.activity-empty-state h1 {
+  margin: 6px 0 0;
+  font-size: 24px;
+  line-height: 1.2;
+  color: var(--aha-ink);
+}
+
+.activity-empty-state p {
+  max-width: 360px;
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+@keyframes activity-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.activity-layout {
+  min-height: 0;
+  height: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 348px;
+  gap: clamp(28px, 4vw, 48px);
+  align-items: start;
+}
+
+.activity-main {
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  display: grid;
+  gap: 34px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 6px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(25, 26, 31, 0.22) transparent;
+}
+
+.activity-main::-webkit-scrollbar {
+  width: 6px;
+}
+
+.activity-main::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: rgba(25, 26, 31, 0.18);
+}
+
+.activity-poster {
+  margin: 0;
+}
+
+.activity-poster img {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.activity-rich-text {
+  max-width: 720px;
+  color: var(--activity-text);
+  font-size: 16px;
+  line-height: 1.95;
+}
+
+.activity-rich-text > *:first-child {
+  margin-top: 0;
+}
+
+.activity-rich-text > *:last-child {
+  margin-bottom: 0;
+}
+
+.activity-rich-text h2,
+.activity-rich-text h3,
+.activity-rich-text h4 {
+  margin: 34px 0 12px;
+  color: var(--aha-ink);
+  letter-spacing: 0;
+  line-height: 1.28;
+}
+
+.activity-rich-text h2 {
+  font-size: 25px;
+}
+
+.activity-rich-text h3 {
+  font-size: 20px;
+}
+
+.activity-rich-text p,
+.activity-rich-text ul,
+.activity-rich-text ol,
+.activity-rich-text blockquote {
+  margin: 14px 0;
+}
+
+.activity-rich-text ul,
+.activity-rich-text ol {
+  padding-left: 1.25em;
+}
+
+.activity-rich-text li + li {
+  margin-top: 8px;
+}
+
+.activity-rich-text a {
+  color: var(--aha-red);
+  font-weight: 760;
+  text-decoration: none;
+}
+
+.activity-rich-text a:hover,
+.activity-rich-text a:focus-visible {
+  text-decoration: underline;
+}
+
+.activity-rich-text blockquote {
+  border-left: 3px solid rgba(255, 59, 48, 0.4);
+  padding-left: 16px;
+  color: var(--activity-soft-text);
+}
+
+.activity-action-card,
+.activity-dialog {
+  border: 1px solid var(--activity-card-border);
+  border-radius: 22px;
+  background: var(--activity-card-bg);
+  box-shadow: var(--activity-card-shadow);
+}
+
+.activity-action-card {
+  position: sticky;
+  top: 28px;
+  display: grid;
+  align-content: start;
+  overflow: hidden;
+}
+
+.activity-card-header {
+  display: grid;
+  gap: 12px;
+  padding: 24px 24px 22px;
+}
+
+.activity-card-kicker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.activity-card-kicker span {
+  min-height: 28px;
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  background: var(--aha-red-soft);
+  padding: 0 10px;
+  color: var(--aha-red);
+  font-size: 13px;
+  font-weight: 850;
+}
+
+.activity-card-header h1,
+.activity-card-section-head h2,
+.activity-dialog h2 {
+  margin: 0;
+  color: var(--aha-ink);
+  letter-spacing: 0;
+}
+
+.activity-card-header h1 {
+  font-size: 38px;
+  line-height: 1.05;
+}
+
+.activity-card-header p {
+  margin: 0;
+  color: var(--aha-red);
+  font-size: 16px;
+  font-weight: 850;
+  line-height: 1.45;
+}
+
+.activity-card-section {
+  display: grid;
+  gap: 16px;
+  border-top: 1px solid var(--activity-divider);
+  padding: 20px 24px 24px;
+}
+
+.activity-status-head,
+.activity-registration-note,
+.activity-card-section-head,
+.activity-prize-row {
+  display: flex;
+  align-items: center;
+}
+
+.activity-status-head {
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.activity-status-head span,
+.activity-stat-grid span,
+.activity-prize-row em,
+.activity-dialog header p,
+.activity-group-dialog > p {
+  color: var(--aha-muted);
+  font-size: 13px;
+}
+
+.activity-status-head strong {
+  color: var(--aha-ink);
+  font-size: 24px;
+  line-height: 1;
+}
+
+.activity-progress {
+  height: 9px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--activity-progress-bg);
+}
+
+.activity-progress span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--aha-red);
+}
+
+.activity-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.activity-stat-grid div {
+  min-width: 0;
+  display: grid;
+  gap: 8px;
+  border: 1px solid var(--activity-card-border);
+  border-radius: 16px;
+  background: var(--activity-tile-bg);
+  padding: 13px;
+}
+
+.activity-stat-grid strong {
+  min-width: 0;
+  color: var(--aha-ink);
+  font-size: 17px;
+  line-height: 1.15;
+}
+
+.activity-registration-note,
+.activity-notice,
+.activity-error {
+  margin: 0;
+  border-radius: 16px;
+  padding: 12px 13px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.activity-registration-note {
+  gap: 8px;
+  background: var(--aha-red-soft);
+  color: var(--aha-red);
+  font-weight: 760;
+}
+
+.activity-notice {
+  background: var(--aha-red-soft);
+  color: var(--aha-red);
+  font-weight: 760;
+}
+
+.activity-error {
+  background: rgba(198, 47, 39, 0.09);
+  color: #c62f27;
+}
+
+.activity-primary-action {
+  width: 100%;
+  min-height: 48px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 1px solid #191a1f;
+  border-radius: 999px;
+  background: #191a1f;
+  color: #fff;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 850;
+  box-shadow: none;
+}
+
+.activity-primary-action:hover,
+.activity-primary-action:focus-visible {
+  border-color: #000;
+  background: #000;
+}
+
+.activity-primary-action:disabled {
+  cursor: not-allowed;
+  background: rgba(25, 26, 31, 0.18);
+  color: rgba(255, 255, 255, 0.82);
+}
+
+.activity-action-card .activity-primary-action {
+  background: #191a1f;
+  color: #fff;
+}
+
+.activity-action-card .activity-primary-action:hover,
+.activity-action-card .activity-primary-action:focus-visible {
+  border-color: #000;
+  background: #000;
+}
+
+.activity-action-card .activity-primary-action:disabled {
+  background: rgba(25, 26, 31, 0.08);
+  color: var(--aha-muted);
+}
+
+.activity-card-section-head {
+  gap: 9px;
+}
+
+.activity-card-section-head svg {
+  color: var(--aha-ink);
+}
+
+.activity-card-section-head h2 {
+  font-size: 20px;
+}
+
+.activity-prize-list {
+  display: grid;
+}
+
+.activity-prize-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 5px 12px;
+  border-top: 1px solid var(--activity-divider);
+  padding: 14px 0;
+}
+
+.activity-prize-row:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.activity-prize-row:last-child {
+  padding-bottom: 0;
+}
+
+.activity-prize-row span {
+  color: var(--aha-ink);
+  font-weight: 800;
+}
+
+.activity-prize-row strong {
+  color: #c7921f;
+}
+
+.activity-prize-row em {
+  grid-column: 1 / -1;
+  font-style: normal;
+}
+
+.activity-modal-backdrop {
+  z-index: 120;
+}
+
+.activity-dialog {
+  width: min(500px, calc(100vw - 32px));
+  max-height: min(760px, calc(100dvh - 32px));
+  display: grid;
+  gap: 16px;
+  overflow: auto;
+  padding: 22px;
+}
+
+.activity-registration-dialog,
+.activity-submission-dialog {
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 0;
+  overflow: hidden;
+  padding: 0;
+}
+
+.activity-submission-dialog {
+  width: min(520px, calc(100vw - 32px));
+  max-height: min(860px, calc(100dvh - 24px));
+}
+
+.activity-registration-dialog header,
+.activity-submission-dialog header {
+  margin: 0;
+  padding: 20px 22px 14px;
+}
+
+.activity-dialog-scroll {
+  min-height: 0;
+  display: grid;
+  gap: 14px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 22px 16px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(25, 26, 31, 0.22) transparent;
+}
+
+.activity-dialog-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+
+.activity-dialog-scroll::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: rgba(25, 26, 31, 0.18);
+}
+
+.activity-dialog-footer {
+  border-top: 1px solid var(--activity-divider);
+  padding: 16px 22px 22px;
+}
+
+.activity-dialog header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 4px;
+}
+
+.activity-dialog header p,
+.activity-dialog h2,
+.activity-dialog label,
+.activity-dialog fieldset,
+.activity-dialog legend,
+.activity-dialog > p {
+  margin: 0;
+}
+
+.activity-dialog header p {
+  color: var(--aha-red);
+  font-weight: 850;
+}
+
+.activity-dialog h2 {
+  margin-top: 4px;
+  font-size: 26px;
+  line-height: 1.15;
+}
+
+.activity-icon-button {
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  border: 1px solid var(--activity-card-border);
+  border-radius: 999px;
+  background: var(--activity-input-bg);
+  color: var(--aha-ink);
+  cursor: pointer;
+}
+
+.activity-dialog label,
+.activity-dialog fieldset {
+  display: grid;
+  gap: 8px;
+  padding: 0;
+  border: 0;
+}
+
+.activity-dialog label span,
+.activity-dialog legend {
+  color: var(--aha-ink);
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.activity-dialog input,
+.activity-dialog textarea {
+  width: 100%;
+  border: 1px solid var(--activity-card-border);
+  border-radius: 16px;
+  background: var(--activity-input-bg);
+  color: var(--aha-ink);
+  font: inherit;
+  font-size: 15px;
+  outline: 0;
+}
+
+.activity-dialog input {
+  height: 46px;
+  padding: 0 14px;
+}
+
+.activity-dialog textarea {
+  min-height: 112px;
+  resize: vertical;
+  padding: 12px 14px;
+  line-height: 1.6;
+}
+
+.activity-registration-dialog textarea {
+  min-height: 88px;
+}
+
+.activity-submission-dialog textarea {
+  min-height: 96px;
+}
+
+.activity-dialog input:focus,
+.activity-dialog textarea:focus {
+  border-color: rgba(255, 59, 48, 0.5);
+  box-shadow: 0 0 0 3px rgba(255, 59, 48, 0.12);
+}
+
+.activity-mode-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.activity-mode-options button {
+  min-height: 40px;
+  border: 1px solid var(--activity-card-border);
+  border-radius: 999px;
+  background: var(--activity-input-bg);
+  color: var(--aha-ink);
+  cursor: pointer;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.activity-mode-options button.is-selected {
+  border-color: rgba(255, 59, 48, 0.38);
+  background: var(--aha-red-soft);
+  color: var(--aha-red);
+}
+
+.activity-field-help {
+  margin: 0;
+  color: var(--activity-soft-text);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.activity-card-qa {
+  display: grid;
+  justify-items: center;
+  gap: 7px;
+  padding: 2px 0 0;
+}
+
+.activity-card-qa span {
+  color: var(--aha-ink);
+  font-size: 14px;
+  font-weight: 850;
+  line-height: 1.35;
+  text-align: center;
+}
+
+.activity-card-qa img {
+  width: 96px;
+  height: 96px;
+  display: block;
+  object-fit: contain;
+  border-radius: 12px;
+}
+
+.activity-group-dialog {
+  justify-items: center;
+  text-align: center;
+}
+
+.activity-group-dialog header {
+  width: 100%;
+  text-align: left;
+}
+
+.activity-group-qr {
+  position: relative;
+  width: min(250px, 72vw);
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--activity-card-border);
+  border-radius: 24px;
+  background: var(--activity-tile-bg);
+}
+
+.activity-group-qr svg {
+  position: absolute;
+  left: 16px;
+  top: 16px;
+  color: var(--aha-red);
+}
+
+.activity-group-qr img {
+  width: 62%;
+  height: 62%;
+  display: block;
+  object-fit: contain;
+}
+
+.activity-submission-panel {
+  display: grid;
+  gap: 12px;
+  border: 1px solid var(--activity-card-border);
+  border-radius: 18px;
+  background: var(--activity-tile-bg);
+  padding: 14px;
+}
+
+.activity-submission-panel > div {
+  display: grid;
+  gap: 6px;
+}
+
+.activity-submission-panel span,
+.activity-submission-panel em,
+.activity-submission-panel p,
+.activity-file-picker p {
+  margin: 0;
+  color: var(--activity-soft-text);
+  font-size: 13px;
+  line-height: 1.55;
+  font-style: normal;
+}
+
+.activity-submission-panel strong {
+  color: var(--aha-ink);
+  font-size: 17px;
+  line-height: 1.35;
+}
+
+.activity-submission-panel > span,
+.activity-submission-panel.status-approved span,
+.activity-submission-panel.status-pending_review span {
+  color: var(--aha-red);
+  font-weight: 820;
+}
+
+.activity-submission-panel.status-rejected {
+  border-color: rgba(198, 47, 39, 0.2);
+  background: rgba(198, 47, 39, 0.07);
+}
+
+.activity-submission-panel a {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--aha-red);
+  font-size: 13px;
+  font-weight: 820;
+  text-decoration: none;
+}
+
+.activity-upload-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.activity-upload-options button,
+.activity-project-list button,
+.activity-file-picker button {
+  min-width: 0;
+  border: 1px solid var(--activity-card-border);
+  background: var(--activity-input-bg);
+  color: var(--aha-ink);
+  cursor: pointer;
+  font: inherit;
+}
+
+.activity-upload-options button {
+  min-height: 68px;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 7px;
+  border-radius: 18px;
+  padding: 10px 8px;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1.25;
+}
+
+.activity-upload-options button svg {
+  color: var(--aha-red);
+}
+
+.activity-upload-options button.is-selected {
+  border-color: rgba(25, 26, 31, 0.38);
+  background: rgba(25, 26, 31, 0.06);
+}
+
+.activity-hidden-input {
+  display: none;
+}
+
+.activity-project-picker {
+  display: grid;
+  gap: 10px;
+}
+
+.activity-project-search input {
+  height: 40px;
+  border-radius: 14px;
+}
+
+.activity-project-list {
+  max-height: 253px;
+  display: grid;
+  gap: 7px;
+  overflow-y: auto;
+  padding-right: 4px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(25, 26, 31, 0.22) transparent;
+}
+
+.activity-project-list::-webkit-scrollbar {
+  width: 6px;
+}
+
+.activity-project-list::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: rgba(25, 26, 31, 0.18);
+}
+
+.activity-project-list button {
+  min-height: 50px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  border-radius: 12px;
+  padding: 9px 12px;
+  text-align: left;
+}
+
+.activity-project-list button.is-selected {
+  border-color: rgba(255, 59, 48, 0.34);
+  background: var(--aha-red-soft);
+}
+
+.activity-project-list strong {
+  min-width: 0;
+  color: var(--aha-ink);
+  font-size: 14px;
+  font-weight: 840;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.activity-project-list time,
+.activity-project-list p {
+  color: var(--activity-soft-text);
+  font-size: 12px;
+}
+
+.activity-project-list p {
+  margin: 0;
+  border-radius: 14px;
+  background: var(--activity-tile-bg);
+  padding: 12px;
+}
+
+.activity-file-picker {
+  display: grid;
+  gap: 8px;
+}
+
+.activity-file-picker button {
+  min-height: 54px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border-radius: 14px;
+  font-weight: 840;
+}
+
+.activity-file-picker button svg {
+  color: var(--aha-red);
+}
+
+.aha-main-surface:has(.activity-page.activity-page-flow),
+.aha-main-surface:has(.activity-page.activity-page-awards) {
+  overflow: auto;
+}
+
+.activity-page.activity-page-flow,
+.activity-page.activity-page-awards {
+  width: min(1180px, 100%);
+  height: auto;
+  min-height: 100%;
+  display: block;
+  overflow: visible;
+}
+
+.activity-vote-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 360px);
+  gap: 28px;
+  align-items: end;
+  margin-bottom: 24px;
+}
+
+.activity-vote-hero h1 {
+  margin: 16px 0 10px;
+  color: var(--aha-ink);
+  font-size: clamp(38px, 6vw, 64px);
+  line-height: 0.98;
+  letter-spacing: 0;
+}
+
+.activity-vote-hero p {
+  max-width: 620px;
+  margin: 0;
+  color: var(--activity-text);
+  font-size: 16px;
+  line-height: 1.75;
+}
+
+.activity-vote-stats,
+.activity-award-summary {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.activity-vote-stats div,
+.activity-award-summary div,
+.activity-award-card {
+  border: 1px solid var(--activity-card-border);
+  border-radius: 18px;
+  background: var(--activity-card-bg);
+  box-shadow: var(--activity-card-shadow);
+}
+
+.activity-vote-stats div,
+.activity-award-summary div {
+  display: grid;
+  gap: 8px;
+  padding: 18px;
+}
+
+.activity-vote-stats span,
+.activity-award-summary span,
+.activity-award-rank span,
+.activity-award-work footer {
+  color: var(--aha-muted);
+  font-size: 13px;
+}
+
+.activity-vote-stats strong,
+.activity-award-summary strong {
+  color: var(--aha-ink);
+  font-size: 28px;
+  line-height: 1;
+}
+
+.activity-work-grid {
+  padding-bottom: 40px;
+}
+
+.activity-work-card {
+  color: var(--aha-ink);
+  cursor: pointer;
+  outline: 0;
+}
+
+.activity-work-card:focus-visible {
+  border-radius: 18px;
+  box-shadow: 0 0 0 3px rgba(255, 59, 48, 0.18);
+}
+
+.activity-work-link {
+  display: block;
+  color: inherit;
+  text-decoration: none;
+}
+
+.activity-work-card footer {
+  flex-wrap: wrap;
+}
+
+.activity-work-action {
+  min-height: 24px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: var(--aha-muted);
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+}
+
+.activity-work-action.is-active {
+  color: var(--aha-red);
+}
+
+.activity-work-action:disabled {
+  cursor: wait;
+  opacity: 0.72;
+}
+
+.activity-award-summary {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-bottom: 24px;
+}
+
+.activity-award-grid {
+  display: grid;
+  gap: 14px;
+  padding-bottom: 28px;
+}
+
+.activity-award-card {
+  display: grid;
+  grid-template-columns: 168px minmax(260px, 360px);
+  gap: 28px;
+  align-items: start;
+  padding: 20px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.activity-award-rank {
+  display: grid;
+  gap: 12px;
+  align-content: start;
+  padding-top: 6px;
+}
+
+.activity-award-rank-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--activity-soft-text);
+  font-size: 14px;
+  font-weight: 760;
+}
+
+.activity-award-rank-title svg {
+  color: var(--aha-ink);
+}
+
+.activity-award-rank strong {
+  color: #c7921f;
+  font-size: 32px;
+  line-height: 1;
+}
+
+.activity-award-work {
+  min-width: 0;
+  width: 100%;
+}
+
+.activity-award-cover {
+  width: 100%;
+  border-radius: 16px;
+}
+
+.activity-award-work h2 {
+  margin: 10px 2px 8px;
+  color: var(--aha-ink);
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+.activity-award-work footer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.activity-award-work footer span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.activity-award-claim-footer {
+  min-width: 0;
+  display: grid;
+  justify-items: center;
+  padding: 6px 0 44px;
+}
+
+.activity-award-claim-footer .activity-primary-action {
+  width: min(320px, 100%);
+}
+
+:root[data-theme="night"] .activity-page,
+:root[data-theme="night"] .activity-modal-backdrop {
+  --activity-card-bg: #18191d;
+  --activity-card-border: rgba(255, 255, 255, 0.1);
+  --activity-card-shadow: 0 22px 60px rgba(0, 0, 0, 0.34);
+  --activity-text: rgba(235, 236, 240, 0.72);
+  --activity-soft-text: rgba(235, 236, 240, 0.64);
+  --activity-tile-bg: #22242a;
+  --activity-divider: rgba(255, 255, 255, 0.08);
+  --activity-input-bg: #202229;
+  --activity-progress-bg: rgba(255, 59, 48, 0.2);
+}
+
+:root[data-theme="night"] .activity-card-kicker span,
+:root[data-theme="night"] .activity-registration-note,
+:root[data-theme="night"] .activity-notice,
+:root[data-theme="night"] .activity-mode-options button.is-selected {
+  background: rgba(255, 59, 48, 0.16);
+  color: #ff766e;
+}
+
+:root[data-theme="night"] .activity-error {
+  background: rgba(255, 87, 79, 0.14);
+  color: #ff8a84;
+}
+
+:root[data-theme="night"] .activity-primary-action {
+  border-color: #f5f5f7;
+  background: #f5f5f7;
+  color: #101114;
+  box-shadow: none;
+}
+
+:root[data-theme="night"] .activity-primary-action:hover,
+:root[data-theme="night"] .activity-primary-action:focus-visible {
+  border-color: #fff;
+  background: #fff;
+  color: #101114;
+}
+
+:root[data-theme="night"] .activity-primary-action:disabled {
+  background: rgba(255, 255, 255, 0.12);
+  color: rgba(255, 255, 255, 0.48);
+  box-shadow: none;
+}
+
+:root[data-theme="night"] .activity-action-card .activity-primary-action {
+  border-color: #f5f5f7;
+  background: #f5f5f7;
+  color: #101114;
+  box-shadow: none;
+}
+
+:root[data-theme="night"] .activity-action-card .activity-primary-action:hover,
+:root[data-theme="night"] .activity-action-card .activity-primary-action:focus-visible {
+  border-color: #fff;
+  background: #fff;
+  color: #101114;
+}
+
+:root[data-theme="night"] .activity-action-card .activity-primary-action:disabled {
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(255, 255, 255, 0.42);
+}
+
+:root[data-theme="night"] .activity-upload-options button,
+:root[data-theme="night"] .activity-project-list button,
+:root[data-theme="night"] .activity-file-picker button {
+  background: rgba(255, 255, 255, 0.055);
+  color: #f5f2ec;
+}
+
+:root[data-theme="night"] .activity-upload-options button.is-selected,
+:root[data-theme="night"] .activity-project-list button.is-selected {
+  border-color: rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.1);
+}
+
+:root[data-theme="night"] .activity-card-section-head svg {
+  color: #f5f2ec;
+}
+
+:root[data-theme="night"] .activity-prize-row strong {
+  color: #d7a83a;
+}
+
+:root[data-theme="night"] .activity-work-card {
+  background: #16181d;
+}
+
+:root[data-theme="night"] .activity-work-card .aha-work-cover,
+:root[data-theme="night"] .activity-work-card .aha-work-cover-fallback {
+  background: #22242a;
+}
+
+:root[data-theme="night"] .activity-work-action.is-active {
+  color: #ff766e;
+}
+
+:root[data-theme="night"] .activity-award-rank-title svg {
+  color: #f5f2ec;
+}
+
+:root[data-theme="night"] .activity-award-rank strong {
+  color: #d7a83a;
+}
+
+:root[data-theme="night"] .activity-submission-panel.status-rejected {
+  border-color: rgba(255, 87, 79, 0.22);
+  background: rgba(255, 87, 79, 0.12);
+}
+
+:root[data-theme="night"] .activity-dialog input::placeholder,
+:root[data-theme="night"] .activity-dialog textarea::placeholder {
+  color: rgba(235, 236, 240, 0.42);
+}
+
+:root[data-theme="night"] .activity-main {
+  scrollbar-color: rgba(255, 255, 255, 0.22) transparent;
+}
+
+:root[data-theme="night"] .activity-main::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+@media (max-width: 980px) {
+  .activity-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .aha-main-surface:has(.activity-page),
+  .activity-page,
+  .activity-main {
+    height: auto;
+    overflow: visible;
+  }
+
+  .activity-action-card {
+    position: static;
+  }
+}

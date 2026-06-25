@@ -1,0 +1,529 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import {
+  Code2,
+  FileText,
+  FolderOpen,
+  Loader2,
+  Pencil,
+  Plus,
+  Search,
+  Trash2,
+  X,
+} from 'lucide-react'
+import {
+  createAiWorkspace,
+  deleteAiWorkspace,
+  fetchAiWorkspaces,
+  updateAiWorkspaceTitle,
+  type AiWorkspaceProject,
+  type AiWorkspaceStatus,
+} from '../../lib/aiWorkspaceApi'
+
+type CreateCenterUser = {
+  name: string
+  avatarUrl?: string | null
+} | null
+
+function projectEditorHref(workspaceId: string) {
+  return `/create/projects/${encodeURIComponent(workspaceId)}/editor`
+}
+
+function compact(value: string | null | undefined, max: number) {
+  const text = (value ?? '').replace(/\s+/g, ' ').trim()
+  return text.length > max ? `${text.slice(0, max)}...` : text
+}
+
+function dateLabel(value: string | null | undefined) {
+  if (!value) return '刚刚'
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return '刚刚'
+  return date.toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit' })
+}
+
+function dateSortValue(value: string | null | undefined) {
+  if (!value) return 0
+  const time = new Date(value).getTime()
+  return Number.isNaN(time) ? 0 : time
+}
+
+function statusLabel(status: AiWorkspaceStatus) {
+  const normalized = status.trim().toUpperCase()
+  if (normalized === 'IDLE') return '待开始'
+  if (normalized === 'RUNNING') return '运行中'
+  if (normalized === 'COMPLETED') return '已完成'
+  if (normalized === 'FAILED') return '失败'
+  if (normalized === 'STOPPED') return '已停止'
+  if (normalized === 'DELETED') return '已删除'
+  return status || '未知'
+}
+
+function statusGroup(status: AiWorkspaceStatus) {
+  const normalized = status.trim().toUpperCase()
+  if (normalized === 'RUNNING') return 'running'
+  if (normalized === 'COMPLETED') return 'completed'
+  if (normalized === 'FAILED') return 'failed'
+  if (normalized === 'STOPPED') return 'stopped'
+  if (normalized === 'DELETED') return 'deleted'
+  return 'idle'
+}
+
+function friendlyError(error: unknown) {
+  const raw = error instanceof Error ? error.message : String(error)
+  if (raw.includes('AI_WORKSPACE_DISABLED')) return 'AI 工作区暂未开放，后端开关打开后才能使用。'
+  if (raw.includes('UNAUTHORIZED')) return '登录状态已失效，请重新登录。'
+  return raw.replace(/^.* 返回 \d+:\s*/, '')
+}
+
+function redirectToLogin() {
+  sessionStorage.setItem('aha:auth-return-to', `${window.location.pathname}${window.location.search}`)
+  window.location.href = '/login'
+}
+
+function Avatar({ src, name }: { src?: string | null; name: string }) {
+  const initial = name.trim().slice(0, 1).toUpperCase() || 'A'
+  return src ? <img className="create-work-avatar" src={src} alt="" /> : <span className="create-work-avatar">{initial}</span>
+}
+
+function NewWorkspaceCard({
+  disabled,
+  creating,
+  onCreate,
+}: {
+  disabled?: boolean
+  creating: boolean
+  onCreate: () => void
+}) {
+  return (
+    <button className="create-new-web-card" type="button" onClick={onCreate} disabled={creating || disabled}>
+      <div className="aha-work-cover">
+        <div className="aha-work-cover-fallback">
+          {creating ? <Loader2 size={34} strokeWidth={1.9} /> : <Plus size={34} strokeWidth={1.9} />}
+          <span>{creating ? '正在新建工作区' : '新建 AI 工作区'}</span>
+        </div>
+      </div>
+      <strong>{creating ? '正在新建工作区' : '新建 AI 工作区'}</strong>
+      <p>第一步：编辑工作区的昵称和简介。</p>
+    </button>
+  )
+}
+
+function WorkspaceCard({
+  project,
+  currentUser,
+  opening,
+  onOpen,
+  onRename,
+  onDelete,
+}: {
+  project: AiWorkspaceProject
+  currentUser: CreateCenterUser
+  opening: boolean
+  onOpen: (project: AiWorkspaceProject) => void
+  onRename: (project: AiWorkspaceProject) => void
+  onDelete: (project: AiWorkspaceProject) => void
+}) {
+  const group = statusGroup(project.status)
+  const excerpt = compact(project.description || project.last_message, 100)
+  const handleOpenKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (opening || (event.key !== 'Enter' && event.key !== ' ')) return
+    event.preventDefault()
+    onOpen(project)
+  }
+
+  return (
+    <article className={`create-work-card is-${group}`} aria-busy={opening}>
+      <div
+        className="create-work-open"
+        role="button"
+        tabIndex={opening ? -1 : 0}
+        aria-disabled={opening}
+        onClick={() => {
+          if (!opening) onOpen(project)
+        }}
+        onKeyDown={handleOpenKeyDown}
+      >
+        <div className="aha-work-cover">
+          <div className="aha-work-cover-fallback">
+            {group === 'running' ? <Code2 size={34} /> : <FileText size={34} />}
+            <span>AI 工作区</span>
+          </div>
+        </div>
+        <h2>
+          <span>{compact(project.title, 34) || '未命名工作区'}</span>
+          <button
+            className="create-work-title-edit"
+            type="button"
+            aria-label="重命名工作区"
+            title="重命名"
+            onClick={(event) => {
+              event.stopPropagation()
+              onRename(project)
+            }}
+          >
+            <Pencil size={15} />
+          </button>
+        </h2>
+        {excerpt ? <p>{excerpt}</p> : <p>进入工作区后，可以向 AI 发送第一条需求。</p>}
+      </div>
+
+      <footer className="create-work-footer">
+        <span className="create-work-left">
+          <span className="aha-work-author">
+            <Avatar src={currentUser?.avatarUrl} name={currentUser?.name || '我'} />
+            <em>{currentUser?.name || '我'}</em>
+          </span>
+        </span>
+        <span className="create-work-right">
+          <time dateTime={project.updated_at}>{dateLabel(project.updated_at)}</time>
+          <button type="button" aria-label="归档工作区" title="归档" onClick={() => onDelete(project)}>
+            <Trash2 size={15} />
+          </button>
+        </span>
+      </footer>
+    </article>
+  )
+}
+
+export function CreationCenterPage({
+  authReady = true,
+  currentUser,
+}: {
+  authReady?: boolean
+  currentUser: CreateCenterUser
+}) {
+  const [query, setQuery] = useState('')
+  const [debouncedQuery, setDebouncedQuery] = useState('')
+  const [workspaces, setWorkspaces] = useState<AiWorkspaceProject[]>([])
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+  const [createDialogOpen, setCreateDialogOpen] = useState(false)
+  const [createTitle, setCreateTitle] = useState('新建 AI 工作区')
+  const [createDescription, setCreateDescription] = useState('')
+  const [creating, setCreating] = useState(false)
+  const [openingWorkspaceId, setOpeningWorkspaceId] = useState('')
+  const [renameTarget, setRenameTarget] = useState<AiWorkspaceProject | null>(null)
+  const [renameTitle, setRenameTitle] = useState('')
+  const [renaming, setRenaming] = useState(false)
+  const [deleteTarget, setDeleteTarget] = useState<AiWorkspaceProject | null>(null)
+  const [deleting, setDeleting] = useState(false)
+
+  const loadProjects = useCallback(() => {
+    if (!authReady) {
+      setLoading(true)
+      return
+    }
+    if (!currentUser) {
+      setWorkspaces([])
+      setLoading(false)
+      return
+    }
+    setLoading(true)
+    setError('')
+    fetchAiWorkspaces({
+      keyword: debouncedQuery,
+      sort: 'updated_desc',
+      size: 50,
+    })
+      .then((page) => setWorkspaces(page.items.filter((item) => statusGroup(item.status) !== 'deleted')))
+      .catch((err) => {
+        setWorkspaces([])
+        setError(friendlyError(err))
+      })
+      .finally(() => setLoading(false))
+  }, [authReady, currentUser, debouncedQuery])
+
+  useEffect(() => {
+    loadProjects()
+  }, [loadProjects])
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedQuery(query.trim()), 260)
+    return () => window.clearTimeout(timer)
+  }, [query])
+
+  const visibleProjects = useMemo(() => {
+    const keyword = query.trim().toLowerCase()
+    return workspaces
+      .filter((project) => {
+        if (!keyword) return true
+        const haystack = [
+          project.title,
+          project.description,
+          project.last_message,
+          statusLabel(project.status),
+          dateLabel(project.updated_at),
+        ].join(' ').toLowerCase()
+        return haystack.includes(keyword)
+      })
+      .sort((left, right) => dateSortValue(right.updated_at) - dateSortValue(left.updated_at))
+  }, [query, workspaces])
+
+  function openCreateDialog() {
+    if (!authReady) return
+    if (!currentUser) {
+      redirectToLogin()
+      return
+    }
+    if (creating) return
+    setCreateTitle('新建 AI 工作区')
+    setCreateDescription('')
+    setCreateDialogOpen(true)
+    setError('')
+  }
+
+  async function createWorkspace() {
+    if (!authReady) return
+    if (!currentUser) {
+      redirectToLogin()
+      return
+    }
+    const title = createTitle.trim()
+    if (creating) return
+    setCreating(true)
+    setError('')
+    const nextWindow = window.open('', '_blank')
+    try {
+      const workspace = await createAiWorkspace({
+        title: title || '新建 AI 工作区',
+        description: createDescription,
+      })
+      setWorkspaces((current) => [workspace, ...current.filter((item) => item.workspace_id !== workspace.workspace_id)])
+      setCreateDialogOpen(false)
+      setCreateTitle('新建 AI 工作区')
+      setCreateDescription('')
+      const href = projectEditorHref(workspace.workspace_id)
+      if (nextWindow) nextWindow.location.href = href
+      else window.location.href = href
+    } catch (err) {
+      nextWindow?.close()
+      setError(friendlyError(err))
+    } finally {
+      setCreating(false)
+    }
+  }
+
+  async function openWorkspace(project: AiWorkspaceProject) {
+    setOpeningWorkspaceId(project.workspace_id)
+    const href = projectEditorHref(project.workspace_id)
+    window.open(href, '_blank', 'noopener,noreferrer')
+    window.setTimeout(() => setOpeningWorkspaceId(''), 260)
+  }
+
+  function openRenameDialog(project: AiWorkspaceProject) {
+    setRenameTarget(project)
+    setRenameTitle(project.title || '')
+    setError('')
+  }
+
+  async function submitRename() {
+    const target = renameTarget
+    const title = renameTitle.trim()
+    if (!target || !title || renaming) return
+    setRenaming(true)
+    setError('')
+    try {
+      const updated = await updateAiWorkspaceTitle(target.workspace_id, title)
+      setWorkspaces((current) => current.map((item) => item.workspace_id === updated.workspace_id ? updated : item))
+      setRenameTarget(null)
+      setRenameTitle('')
+    } catch (err) {
+      setError(friendlyError(err))
+    } finally {
+      setRenaming(false)
+    }
+  }
+
+  function openDeleteDialog(project: AiWorkspaceProject) {
+    setDeleteTarget(project)
+    setError('')
+  }
+
+  async function submitDelete() {
+    const target = deleteTarget
+    if (!target || deleting) return
+    setDeleting(true)
+    setError('')
+    try {
+      await deleteAiWorkspace(target.workspace_id)
+      setWorkspaces((current) => current.filter((item) => item.workspace_id !== target.workspace_id))
+      setDeleteTarget(null)
+    } catch (err) {
+      setError(friendlyError(err))
+    } finally {
+      setDeleting(false)
+    }
+  }
+
+  const emptyTitle = query.trim() ? '没有匹配的工作区' : '还没有 AI 工作区'
+  const emptyBody = query.trim() ? '换一个关键词试试。' : '可以先新建一个工作区。'
+
+  return (
+    <section className="create-center-page" aria-label="创作中心">
+      <div className="create-center-toolbar">
+        <div className="create-center-search-shell">
+          <label className="create-center-search">
+            <Search size={18} />
+            <input
+              value={query}
+              onChange={(event) => setQuery(event.currentTarget.value)}
+              placeholder="搜索工作区"
+            />
+          </label>
+        </div>
+      </div>
+
+      {authReady && !currentUser ? (
+        <section className="create-center-auth-note" aria-label="登录提示">
+          <Code2 size={18} />
+          <span>登录后会显示当前账号的 AI 工作区。</span>
+          <a href="/login">登录 / 注册</a>
+        </section>
+      ) : null}
+
+      {error ? (
+        <section className="create-center-error" role="alert">
+          <span>{error}</span>
+          {currentUser ? <button type="button" onClick={loadProjects}>重试</button> : null}
+        </section>
+      ) : null}
+
+      <div className="create-project-grid" aria-label="工作区列表">
+        <NewWorkspaceCard disabled={!authReady} creating={creating} onCreate={openCreateDialog} />
+        {visibleProjects.map((project) => (
+          <WorkspaceCard
+            project={project}
+            currentUser={currentUser}
+            opening={openingWorkspaceId === project.workspace_id}
+            onOpen={(item) => void openWorkspace(item)}
+            onRename={openRenameDialog}
+            onDelete={openDeleteDialog}
+            key={project.workspace_id}
+          />
+        ))}
+      </div>
+
+      {!authReady ? (
+        <section className="create-center-empty" role="status">
+          <Loader2 size={24} />
+          <strong>正在确认登录状态</strong>
+        </section>
+      ) : loading ? (
+        <section className="create-center-empty" role="status">
+          <Loader2 size={24} />
+          <strong>正在读取工作区</strong>
+        </section>
+      ) : null}
+
+      {authReady && currentUser && !loading && !visibleProjects.length ? (
+        <section className="create-center-empty">
+          <FolderOpen size={24} />
+          <strong>{emptyTitle}</strong>
+          <span>{emptyBody}</span>
+        </section>
+      ) : null}
+
+      {createDialogOpen ? (
+        <div className="create-delete-overlay" role="presentation" onMouseDown={() => !creating && setCreateDialogOpen(false)}>
+          <section
+            className="create-delete-dialog create-workspace-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="create-workspace-title"
+            onMouseDown={(event) => event.stopPropagation()}
+          >
+            <button type="button" aria-label="关闭" onClick={() => setCreateDialogOpen(false)} disabled={creating}>
+              <X size={18} />
+            </button>
+            <h2 id="create-workspace-title">新建 AI 工作区</h2>
+            <label>
+              <span>昵称</span>
+              <input
+                value={createTitle}
+                maxLength={120}
+                autoFocus
+                onChange={(event) => setCreateTitle(event.currentTarget.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') void createWorkspace()
+                }}
+              />
+            </label>
+            <label>
+              <span>简介</span>
+              <textarea
+                value={createDescription}
+                maxLength={1000}
+                rows={4}
+                placeholder="脑洞、创意、想法..."
+                onChange={(event) => setCreateDescription(event.currentTarget.value)}
+              />
+            </label>
+            <footer>
+              <button type="button" onClick={() => setCreateDialogOpen(false)} disabled={creating}>取消</button>
+              <button type="button" onClick={() => void createWorkspace()} disabled={creating || !createTitle.trim()}>
+                {creating ? '创建中' : '开始创建'}
+              </button>
+            </footer>
+          </section>
+        </div>
+      ) : null}
+
+      {renameTarget ? (
+        <div className="create-delete-overlay" role="presentation" onMouseDown={() => !renaming && setRenameTarget(null)}>
+          <section
+            className="create-delete-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="create-rename-title"
+            onMouseDown={(event) => event.stopPropagation()}
+          >
+            <button type="button" aria-label="关闭" onClick={() => setRenameTarget(null)} disabled={renaming}>
+              <X size={18} />
+            </button>
+            <h2 id="create-rename-title">重命名工作区</h2>
+            <input
+              value={renameTitle}
+              maxLength={120}
+              autoFocus
+              onChange={(event) => setRenameTitle(event.currentTarget.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') void submitRename()
+              }}
+            />
+            <footer>
+              <button type="button" onClick={() => setRenameTarget(null)} disabled={renaming}>取消</button>
+              <button type="button" onClick={() => void submitRename()} disabled={renaming || !renameTitle.trim()}>
+                {renaming ? '保存中' : '保存'}
+              </button>
+            </footer>
+          </section>
+        </div>
+      ) : null}
+
+      {deleteTarget ? (
+        <div className="create-delete-overlay" role="presentation" onMouseDown={() => !deleting && setDeleteTarget(null)}>
+          <section
+            className="create-delete-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="create-delete-title"
+            onMouseDown={(event) => event.stopPropagation()}
+          >
+            <button type="button" aria-label="关闭" onClick={() => setDeleteTarget(null)} disabled={deleting}>
+              <X size={18} />
+            </button>
+            <h2 id="create-delete-title">归档工作区</h2>
+            <p>归档后，这个工作区会从创作中心列表里隐藏。</p>
+            <footer>
+              <button type="button" onClick={() => setDeleteTarget(null)} disabled={deleting}>取消</button>
+              <button type="button" onClick={() => void submitDelete()} disabled={deleting}>
+                {deleting ? '归档中' : '归档'}
+              </button>
+            </footer>
+          </section>
+        </div>
+      ) : null}
+    </section>
+  )
+}
+
+export default CreationCenterPage
