@@ -27,6 +27,7 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [react()],
     optimizeDeps: {
+      include: ['qrcode'],
       exclude: ['html2canvas'],
     },
     server: {

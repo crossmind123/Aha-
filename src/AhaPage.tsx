@@ -697,7 +697,7 @@ export function AhaPage({ showNotice }: { showNotice?: (text: string, kind?: Act
   const shareSubmission = async (submission: ActivitySubmission) => {
     const id = postId(submission.post)
     const url = `${window.location.origin}/works/${encodeURIComponent(id)}`
-    const text = `${postTitle(submission.post)} [Aha！用AI心想事成] ${url}`
+    const text = `${postTitle(submission.post)} [Aha！用AI心想事成]点击体验朋友的AI作品！ ${url}`
     try {
       await navigator.clipboard.writeText(text)
       showActivityNotice('分享内容已复制')

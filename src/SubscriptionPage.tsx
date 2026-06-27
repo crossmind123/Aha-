@@ -1,9 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import QRCode from 'qrcode'
 import { CalendarCheck, Check, ChevronLeft, ChevronRight, Crown, Gem, Gift, Leaf, Rocket, Sprout, Wallet, X, Zap } from 'lucide-react'
 import {
   ACCOUNT_BALANCE_CHANGED_EVENT,
-  closePaymentOrder,
   createLycheePaymentOrder,
   createMembershipPaymentOrder,
   fetchLycheeProducts,
@@ -35,7 +33,6 @@ const PLAN_PILE_COUNTS: Record<string, number> = {
   FLAGSHIP: 10,
 }
 const RECOMMENDED_PLAN_ID = 'PRO'
-const PENDING_PAYMENT_ORDER_KEY = 'aha:pending-payment-order'
 const CUSTOM_LYCHEE_MIN = 100
 
 function formatNumber(value: number) {
@@ -91,10 +88,6 @@ function isTerminalPaymentStatus(status: PaymentOrderStatus | null | undefined) 
   return ['PAID', 'CLOSED', 'FAILED', 'ABNORMAL'].includes(normalizeStatus(status))
 }
 
-function isClosablePaymentStatus(status: PaymentOrderStatus | null | undefined) {
-  return ['CREATED', 'PREPAY'].includes(normalizeStatus(status))
-}
-
 function paymentStatusText(status: PaymentOrderStatus | null | undefined) {
   const normalized = normalizeStatus(status)
   if (normalized === 'CREATED') return '订单已创建'
@@ -137,6 +130,13 @@ function paymentSelectionGrantLychee(selection: PaymentSelection) {
 
 function paymentErrorMessage(error: unknown) {
   const message = error instanceof Error ? error.message : String(error)
+  if (
+    message.includes('Failed to fetch dynamically imported module')
+    || message.includes('Outdated Optimize Dep')
+    || message.includes('/qrcode.js')
+  ) {
+    return '二维码生成失败：本地开发服务的二维码依赖缓存已过期，请重启开发服务后重试'
+  }
   const known: Record<string, string> = {
     WECHAT_PAY_NOT_CONFIGURED: '支付暂不可用，请稍后再试',
     PAYMENT_PLAN_NOT_FOUND: '套餐不存在，请刷新后重试',
@@ -161,35 +161,6 @@ function redirectToLogin() {
     // ignore
   }
   window.location.href = '/login'
-}
-
-function readPendingPaymentOrderId() {
-  try {
-    const raw = sessionStorage.getItem(PENDING_PAYMENT_ORDER_KEY)
-    if (!raw) return ''
-    const parsed = JSON.parse(raw) as { orderId?: string }
-    return parsed.orderId || ''
-  } catch {
-    return ''
-  }
-}
-
-function writePendingPaymentOrder(orderId: string) {
-  try {
-    sessionStorage.setItem(PENDING_PAYMENT_ORDER_KEY, JSON.stringify({ orderId, savedAt: Date.now() }))
-  } catch {
-    // ignore
-  }
-}
-
-function clearPendingPaymentOrder(orderId?: string) {
-  try {
-    if (!orderId || readPendingPaymentOrderId() === orderId) {
-      sessionStorage.removeItem(PENDING_PAYMENT_ORDER_KEY)
-    }
-  } catch {
-    // ignore
-  }
 }
 
 function clampLycheeAmount(value: number, products: LycheeProductsResponse | null) {
@@ -281,9 +252,7 @@ export function SubscriptionPage() {
   const [paymentStep, setPaymentStep] = useState<PaymentStep>('confirm')
   const [activeOrder, setActiveOrder] = useState<PaymentOrder | null>(null)
   const [creatingOrder, setCreatingOrder] = useState(false)
-  const [closingOrder, setClosingOrder] = useState(false)
   const [paymentError, setPaymentError] = useState('')
-  const [paymentNotice, setPaymentNotice] = useState('')
   const [toast, setToast] = useState<{ text: string; kind: 'status' | 'error' } | null>(null)
   const [qrDataUrl, setQrDataUrl] = useState('')
 
@@ -387,7 +356,6 @@ export function SubscriptionPage() {
       ? clampCustomLycheeAmount(rawAmount, lycheeProducts)
       : clampLycheeAmount(rawAmount, lycheeProducts)
     setPaymentError('')
-    setPaymentNotice('')
     setActiveOrder(null)
     setQrDataUrl('')
     setPaymentStep('confirm')
@@ -395,7 +363,6 @@ export function SubscriptionPage() {
   }
 
   async function refreshAfterPaid(order: PaymentOrder) {
-    clearPendingPaymentOrder(order.order_id)
     await loadAccountAndPaymentData({ silent: true, forceUser: true })
     window.dispatchEvent(new Event(ACCOUNT_BALANCE_CHANGED_EVENT))
   }
@@ -419,7 +386,6 @@ export function SubscriptionPage() {
         ? await createMembershipPaymentOrder(selection.plan.plan_id, payChannel)
         : await createLycheePaymentOrder(selection.lycheeAmount, payChannel)
       setActiveOrder(created)
-      writePendingPaymentOrder(created.order_id)
 
       if (normalizeStatus(created.status) === 'PAID') {
         await refreshAfterPaid(created)
@@ -443,25 +409,12 @@ export function SubscriptionPage() {
     }
   }
 
-  async function closeDialog() {
-    if (closingOrder) return
-    const order = activeOrder
-    setClosingOrder(true)
-    try {
-      if (order && isClosablePaymentStatus(order.status) && paymentStep !== 'success') {
-        await closePaymentOrder(order.order_id)
-        clearPendingPaymentOrder(order.order_id)
-      }
-    } catch {
-      // Closing is best-effort; the next status poll still uses the backend state.
-    } finally {
-      setClosingOrder(false)
-      setSelection(null)
-      setPaymentStep('confirm')
-      setActiveOrder(null)
-      setPaymentError('')
-      setQrDataUrl('')
-    }
+  function closeDialog() {
+    setSelection(null)
+    setPaymentStep('confirm')
+    setActiveOrder(null)
+    setPaymentError('')
+    setQrDataUrl('')
   }
 
   useEffect(() => {
@@ -482,67 +435,28 @@ export function SubscriptionPage() {
   }, [loadAccountAndPaymentData])
 
   useEffect(() => {
-    const orderId = readPendingPaymentOrderId()
-    if (!orderId || !getToken()) return undefined
-
-    let alive = true
-    let timeoutId: number | null = null
-    const deadline = Date.now() + 5 * 60 * 1000
-
-    async function tick() {
-      if (!alive) return
-      setPaymentNotice('正在确认上一笔支付结果')
-      try {
-        const order = await fetchPaymentOrder(orderId)
-        if (!alive) return
-        const status = normalizeStatus(order.status)
-        if (status === 'PAID') {
-          await refreshAfterPaid(order)
-          if (alive) setPaymentNotice('支付成功，权益已更新')
-          return
-        }
-        if (isTerminalPaymentStatus(order.status)) {
-          clearPendingPaymentOrder(order.order_id)
-          if (alive) setPaymentNotice(paymentStatusText(order.status))
-          return
-        }
-        if (Date.now() < deadline) {
-          timeoutId = window.setTimeout(tick, 2500)
-        } else {
-          setPaymentNotice('支付结果仍在确认中，请稍后刷新页面查看')
-        }
-      } catch (error) {
-        if (alive) setPaymentNotice(paymentErrorMessage(error))
-      }
-    }
-
-    tick()
-    return () => {
-      alive = false
-      if (timeoutId) window.clearTimeout(timeoutId)
-    }
-  }, [loadAccountAndPaymentData])
-
-  useEffect(() => {
     if (paymentStep !== 'qr' || !activeOrder?.code_url) {
       setQrDataUrl('')
       return undefined
     }
     let alive = true
-    QRCode.toDataURL(activeOrder.code_url, {
-      width: 360,
-      margin: 0,
-      color: {
-        dark: '#252823',
-        light: '#ffffff',
-      },
-    })
-      .then((url) => {
+    async function createQrDataUrl() {
+      try {
+        const QRCode = (await import('qrcode')).default
+        const url = await QRCode.toDataURL(activeOrder?.code_url ?? '', {
+          width: 360,
+          margin: 0,
+          color: {
+            dark: '#252823',
+            light: '#ffffff',
+          },
+        })
         if (alive) setQrDataUrl(url)
-      })
-      .catch((error) => {
+      } catch (error) {
         if (alive) setPaymentError(paymentErrorMessage(error))
-      })
+      }
+    }
+    void createQrDataUrl()
     return () => {
       alive = false
     }
@@ -570,7 +484,6 @@ export function SubscriptionPage() {
           return
         }
         if (isTerminalPaymentStatus(latest.status)) {
-          clearPendingPaymentOrder(latest.order_id)
           setPaymentStep('failed')
           setPaymentError(paymentStatusText(latest.status))
           return
@@ -618,7 +531,6 @@ export function SubscriptionPage() {
         </header>
 
         {loadError ? <p className="subscription-alert is-error">{loadError}</p> : null}
-        {paymentNotice ? <p className="subscription-alert">{paymentNotice}</p> : null}
         {plansData && !payConfigured ? <p className="subscription-alert is-error">支付暂不可用</p> : null}
 
         <section className="subscription-overview-card" aria-label="当前订阅">
@@ -979,7 +891,6 @@ export function SubscriptionPage() {
         <PaymentDialog
           activeOrder={activeOrder}
           close={closeDialog}
-          closing={closingOrder}
           creating={creatingOrder}
           errorMessage={paymentError}
           qrDataUrl={qrDataUrl}
@@ -995,7 +906,6 @@ export function SubscriptionPage() {
 function PaymentDialog({
   activeOrder,
   close,
-  closing,
   creating,
   errorMessage,
   qrDataUrl,
@@ -1005,7 +915,6 @@ function PaymentDialog({
 }: {
   activeOrder: PaymentOrder | null
   close: () => void
-  closing: boolean
   creating: boolean
   errorMessage: string
   qrDataUrl: string
@@ -1026,7 +935,7 @@ function PaymentDialog({
             <span>微信支付</span>
             <h2>{step === 'success' ? '购买成功' : step === 'failed' ? '支付未完成' : '确认订单'}</h2>
           </div>
-          <button type="button" onClick={close} aria-label="关闭支付弹窗" disabled={closing}><X size={20} /></button>
+          <button type="button" onClick={close} aria-label="关闭支付弹窗"><X size={20} /></button>
         </header>
 
         {step === 'success' ? (

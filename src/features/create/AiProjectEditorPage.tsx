@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent as ReactDragEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ClipboardEvent as ReactClipboardEvent, type CSSProperties, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import {
   ArrowLeft,
   ArrowUp,
@@ -18,6 +18,7 @@ import {
   Loader2,
   Lock,
   Maximize2,
+  Minimize2,
   Plus,
   RefreshCw,
   Sparkles,
@@ -33,6 +34,7 @@ import {
   aiWorkspacePreviewPath,
   createAiWorkspacePreviewToken,
   createAiWorkspace,
+  deleteAiWorkspaceFile,
   fetchAiWorkspace,
   fetchAiWorkspaceArchive,
   fetchAiWorkspaceDownload,
@@ -53,6 +55,7 @@ import {
   type AiWorkspaceModelTier,
   type AiWorkspaceEvent,
   type AiWorkspaceFile,
+  type AiWorkspacePreviewToken,
   type AiWorkspaceProject,
   type PublishAiWorkspaceResponse,
 } from '../../lib/aiWorkspaceApi'
@@ -77,11 +80,46 @@ type FileEditDisplay = {
   lineCount: number | null
 }
 
+type ImageResultDisplay = {
+  path: string
+  size: number | null
+  updatedAt: string
+}
+
+type ImagePreviewState = {
+  src: string
+  image: ImageResultDisplay
+  rect: {
+    left: number
+    top: number
+    width: number
+    height: number
+  }
+  targetRect: {
+    left: number
+    top: number
+    width: number
+    height: number
+  }
+}
+
+type ImagePreviewAnchor = {
+  rect: ImagePreviewState['rect']
+  naturalWidth: number
+  naturalHeight: number
+}
+
 type MessageThreadItem = {
   kind: 'message'
   id: string
   role: MessageRole
   body: string
+  at: string
+  eventType?: string
+  completed?: boolean
+  processingDurationMs?: number
+  processingRunning?: boolean
+  attachments?: ImageResultDisplay[]
 }
 
 type CommandThreadItem = {
@@ -98,6 +136,29 @@ type FileThreadItem = {
   files: FileEditDisplay[]
 }
 
+type ImageThreadItem = {
+  kind: 'images'
+  id: string
+  images: ImageResultDisplay[]
+}
+
+type RunningStatusThreadItem = {
+  kind: 'running-status'
+  id: string
+  mode: 'thinking' | 'image' | 'file'
+  label: string
+}
+
+type CurrentFileActivity = {
+  id: string
+  text: string
+  action: string
+  paths: string[]
+  total: number
+  at: string
+  receivedAtMs?: number
+}
+
 type ProcessThreadItem = MessageThreadItem | CommandThreadItem | FileThreadItem
 
 type SummaryThreadItem = {
@@ -109,7 +170,7 @@ type SummaryThreadItem = {
   fileCount: number
 }
 
-type ThreadItem = ProcessThreadItem | SummaryThreadItem
+type ThreadItem = ProcessThreadItem | SummaryThreadItem | ImageThreadItem | RunningStatusThreadItem
 
 type LogMessageItem = {
   kind: 'message'
@@ -137,8 +198,8 @@ type PublishForm = {
   description: string
   galleryTag: AiToolGalleryTag
   visibility: AiToolVisibility
-  sourceDir: string
-  entryPath: string
+  sourceDir?: string
+  entryPath?: string
 }
 
 type ImageGenerateForm = {
@@ -153,10 +214,30 @@ type PublishCoverDraft = {
   previewUrl: string
 }
 
+type ComposeImageDraft = {
+  id: string
+  file: File
+  previewUrl: string
+}
+
+type FileDeleteMenuState = {
+  path: string
+  confirming: boolean
+}
+
 type WorkspaceDownloadCacheEntry = {
   blob: Blob
   filename: string
   previewUrl?: string
+}
+
+type ImagePreviewLocalCacheEntry = {
+  savedAt: number
+  workspaceId: string
+  path: string
+  size: number | null
+  updatedAt: string
+  dataUrl: string
 }
 
 type FileTreeRow = {
@@ -176,7 +257,7 @@ type FileTreeNode = {
 type PreviewRefreshMode = 'immediate' | 'queued'
 
 const terminalEventTypes = new Set(['run_complete', 'run_failed', 'stopped', 'error'])
-const visibleMessageTypes = new Set(['system', 'user', 'codex', 'run_start', 'run_complete', 'run_failed', 'image_start', 'image_complete', 'error', 'stopped'])
+const visibleMessageTypes = new Set(['system', 'user', 'codex', 'run_start', 'run_complete', 'run_failed', 'error', 'stopped'])
 const textFilePattern = /\.(html?|css|m?js|json|txt|csv|svg|md|xml|yml|yaml)$/i
 const imageFilePattern = /\.(png|jpe?g|webp|gif|avif|svg)$/i
 const staticToolMode = 'static-tool'
@@ -184,9 +265,26 @@ const staticToolConstraints = '只生成静态前端文件，不要创建后端�
 const defaultImageUploadTargetPath = 'assets/uploads'
 const defaultImageGenerateTargetPath = 'assets/generated'
 const defaultCoverUploadTargetPath = 'assets/covers'
+const composeImageMaxCount = 9
+const modelTierLocalStoragePrefix = 'aha:ai-workspace-model-tier:'
+const workspaceLastEventIdLocalStoragePrefix = 'aha:ai-workspace-last-event-id:'
+const imagePreviewLocalStoragePrefix = 'aha:ai-workspace-image-preview:'
+const imagePreviewCacheMaxAgeMs = 7 * 24 * 60 * 60 * 1000
+const imagePreviewCacheMaxEntries = 24
+const imagePreviewCacheMaxChars = 8_000_000
+const fileActivityStatusMaxAgeMs = 45_000
+const fileActivityClearEventTypes = new Set(['codex', 'command_start'])
+const assistantOutputStatusMaxAgeMs = 1_800
+const imagePreviewInflight = new Map<string, Promise<string>>()
+const imagePreviewLoadTimeoutMs = 12_000
+const previewTokenInflight = new Map<string, Promise<AiWorkspacePreviewToken>>()
+const previewTokenCache = new Map<string, { token: string; expiresAtMs: number }>()
+const previewTokenRenewBeforeMs = 5 * 60 * 1000
+const previewTokenRenewRetryMs = 60 * 1000
+const previewInvalidReloadCooldownMs = 15_000
 
 const modelTierHints: Record<string, string> = {
-  FAST: '适合简单任务',
+  FAST: '适合简单任务，无法识图',
   MEDIUM: '日常任务推荐',
   HIGH: '适合中等任务的智能',
   ULTRA: '最智能，最昂贵',
@@ -217,8 +315,8 @@ function publishFormSignature(workspaceId: string, form: PublishForm, coverFile?
     description: form.description.trim(),
     galleryTag: form.galleryTag,
     visibility: form.visibility,
-    sourceDir: form.sourceDir.trim(),
-    entryPath: form.entryPath.trim(),
+    sourceDir: form.sourceDir?.trim() ?? '',
+    entryPath: form.entryPath?.trim() ?? '',
     coverFile: coverFile ? `${coverFile.name}:${coverFile.size}:${coverFile.lastModified}` : '',
   })
 }
@@ -253,16 +351,6 @@ function preserveText(value: string | null | undefined, max: number) {
   return text.length > max ? `${text.slice(0, max)}...` : text
 }
 
-function statusLabel(status: string | null | undefined) {
-  const normalized = (status ?? '').trim().toUpperCase()
-  if (normalized === 'IDLE') return '待开始'
-  if (normalized === 'RUNNING') return '运行中'
-  if (normalized === 'COMPLETED') return '已完成'
-  if (normalized === 'FAILED') return '失败'
-  if (normalized === 'STOPPED') return '已停止'
-  return status || '未知'
-}
-
 function isRunningStatus(status: string | null | undefined) {
   return (status ?? '').trim().toUpperCase() === 'RUNNING'
 }
@@ -281,12 +369,87 @@ function formatFileSize(size: number | null | undefined) {
   return `${(value / 1024 / 1024).toFixed(1)} MB`
 }
 
+function fitImagePreviewRect(naturalWidth: number, naturalHeight: number) {
+  const maxWidth = Math.min(window.innerWidth * 0.92, 1120)
+  const maxHeight = Math.min(window.innerHeight * 0.86, 860)
+  const ratio = naturalWidth > 0 && naturalHeight > 0 ? naturalWidth / naturalHeight : 1
+  let width = maxWidth
+  let height = width / ratio
+  if (height > maxHeight) {
+    height = maxHeight
+    width = height * ratio
+  }
+  return {
+    left: (window.innerWidth - width) / 2,
+    top: (window.innerHeight - height) / 2,
+    width,
+    height,
+  }
+}
+
 function isImageFile(file: File) {
   return file.type.startsWith('image/') || imageFilePattern.test(file.name)
 }
 
 function isLikelyImagePath(path: string) {
   return imageFilePattern.test(cleanProjectPath(path))
+}
+
+function uploadImageExtension(file: File) {
+  const name = file.name.split(/[\\/]/).pop() || ''
+  const rawExtension = name.includes('.') ? name.split('.').pop() ?? '' : ''
+  const extension = rawExtension.toLowerCase().replace(/[^a-z0-9]/g, '')
+  if (extension) return extension.slice(0, 12)
+  if (file.type === 'image/jpeg') return 'jpg'
+  if (file.type === 'image/webp') return 'webp'
+  if (file.type === 'image/gif') return 'gif'
+  if (file.type === 'image/svg+xml') return 'svg'
+  return 'png'
+}
+
+function uploadImageStem(file: File) {
+  const name = file.name.split(/[\\/]/).pop() || 'image'
+  const dotIndex = name.lastIndexOf('.')
+  const rawStem = dotIndex > 0 ? name.slice(0, dotIndex) : name
+  const stem = rawStem
+    .normalize('NFKD')
+    .replace(/[^A-Za-z0-9_-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 48)
+  return stem || 'image'
+}
+
+function uniqueWorkspaceImageUploadPaths(files: File[]) {
+  const stamp = new Date().toISOString().replace(/\D/g, '').slice(0, 14)
+  return files.map((file, index) => {
+    const id = createWorkspaceRequestId().replace(/[^A-Za-z0-9-]/g, '').slice(0, 12)
+    const filename = `${uploadImageStem(file)}-${stamp}-${index + 1}-${id}.${uploadImageExtension(file)}`
+    return `${defaultImageUploadTargetPath}/${filename}`
+  })
+}
+
+function composePromptWithImagePaths(prompt: string, paths: string[]) {
+  if (!paths.length) return prompt
+  const imageList = paths.map((path, index) => `${index + 1}. ${cleanWorkspaceFilePath(path)}`).join('\n')
+  const imageText = `我上传了图片：\n${imageList}`
+  return [prompt.trim(), imageText].filter(Boolean).join('\n\n')
+}
+
+function userMessageDisplayParts(body: string, attachmentUpdatedAt = '') {
+  const markers = ['我上传了图片：', '本次随消息上传的参考图片：']
+  const match = markers
+    .map((marker) => ({ marker, index: body.indexOf(marker) }))
+    .filter((item) => item.index >= 0)
+    .sort((left, right) => left.index - right.index)[0]
+  if (!match) return { body, attachments: [] as ImageResultDisplay[] }
+  const visibleBody = body.slice(0, match.index).trim()
+  const attachmentText = body.slice(match.index + match.marker.length)
+  const attachments = attachmentText
+    .split(/\r?\n/)
+    .map((line) => cleanWorkspaceFilePath(line.replace(/^\s*\d+[.)、]?\s*/, '').trim()))
+    .filter((path) => path && isLikelyImagePath(path))
+    .map((path) => ({ path, size: null, updatedAt: attachmentUpdatedAt }))
+  return { body: visibleBody, attachments: uniqueImageResults(attachments) }
 }
 
 function workspaceDownloadCachePrefix(workspaceId: string, path: string) {
@@ -309,6 +472,26 @@ function dateTimeLabel(value: string | null | undefined) {
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return ''
   return date.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+}
+
+function messageActionTimeLabel(value: string | null | undefined) {
+  if (!value) return ''
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return ''
+  const now = new Date()
+  const sameDay = date.getFullYear() === now.getFullYear()
+    && date.getMonth() === now.getMonth()
+    && date.getDate() === now.getDate()
+  return date.toLocaleString('zh-CN', sameDay
+    ? { hour: '2-digit', minute: '2-digit' }
+    : { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+}
+
+function compactDurationLabel(durationMs: number) {
+  const totalSeconds = Math.max(0, Math.floor(durationMs / 1000))
+  const minutes = Math.floor(totalSeconds / 60)
+  const seconds = totalSeconds % 60
+  return minutes > 0 ? `${minutes}m${seconds}s` : `${seconds}s`
 }
 
 function cleanProjectPath(value: string | null | undefined) {
@@ -345,24 +528,14 @@ function isHiddenPathPart(part: string) {
   return part.startsWith('.') && part.length > 1
 }
 
+function isHiddenWorkspacePath(path: string) {
+  return cleanProjectPath(path).split('/').some(isHiddenPathPart)
+}
+
 function parentPathFromPath(path: string) {
   const parts = cleanProjectPath(path).split('/').filter(Boolean)
   if (parts.length <= 1) return ''
   return parts.slice(0, -1).join('/')
-}
-
-function hiddenDirectoryCollapseSet(files: AiWorkspaceFile[]) {
-  const collapsed = new Set<string>()
-  files.forEach((file) => {
-    const cleanPath = cleanProjectPath(file.path)
-    if (!cleanPath) return
-    const parts = cleanPath.split('/')
-    parts.forEach((part, index) => {
-      if (!isHiddenPathPart(part)) return
-      collapsed.add(parts.slice(0, index + 1).join('/'))
-    })
-  })
-  return collapsed
 }
 
 function buildFileTreeRows(files: AiWorkspaceFile[], collapsedDirs: Set<string>): FileTreeRow[] {
@@ -451,6 +624,13 @@ function fileTreeSignature(files: AiWorkspaceFile[]) {
     .join('|')
 }
 
+function pickPublishEntry(files: AiWorkspaceFile[]) {
+  const hasFile = (path: string) => files.some((file) => file.type === 'file' && cleanProjectPath(file.path) === path)
+  if (hasFile('dist/index.html')) return { sourceDir: 'dist', entryPath: 'index.html' }
+  if (hasFile('build/index.html')) return { sourceDir: 'build', entryPath: 'index.html' }
+  return { sourceDir: undefined, entryPath: undefined }
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value && typeof value === 'object' && !Array.isArray(value))
 }
@@ -535,8 +715,422 @@ function shortCommandLabel(command: string) {
   return compact(normalized, 90)
 }
 
+function cleanWorkspaceFilePath(path: string) {
+  return cleanProjectPath(path.replace(/^\/?workspace\/?/, ''))
+}
+
 function displayWorkspacePath(path: string) {
-  return cleanProjectPath(path.replace(/^\/workspace\/?/, '')) || path
+  return cleanWorkspaceFilePath(path) || path
+}
+
+function imageResultFromFile(file: AiWorkspaceFile): ImageResultDisplay | null {
+  const path = cleanWorkspaceFilePath(file.path)
+  if (!path || !isLikelyImagePath(path)) return null
+  return {
+    path,
+    size: typeof file.size === 'number' && Number.isFinite(file.size) ? file.size : null,
+    updatedAt: file.updated_at || '',
+  }
+}
+
+function imageResultFromRecord(value: Record<string, unknown>): ImageResultDisplay | null {
+  const rawPath = [
+    value.path,
+    value.file_path,
+    value.filePath,
+    value.output_path,
+    value.outputPath,
+    value.image_path,
+    value.imagePath,
+    value.workspace_path,
+    value.workspacePath,
+    value.relative_path,
+    value.relativePath,
+    value.asset_path,
+    value.assetPath,
+    value.generated_path,
+    value.generatedPath,
+  ].find((item): item is string => typeof item === 'string' && Boolean(item.trim()))
+  if (!rawPath) return null
+  const path = cleanWorkspaceFilePath(rawPath)
+  if (!path || !isLikelyImagePath(path)) return null
+  const rawSize = value.size ?? value.bytes ?? value.total_bytes ?? value.totalBytes
+  return {
+    path,
+    size: typeof rawSize === 'number' && Number.isFinite(rawSize) ? rawSize : null,
+    updatedAt: typeof value.updated_at === 'string'
+      ? value.updated_at
+      : typeof value.updatedAt === 'string'
+        ? value.updatedAt
+        : '',
+  }
+}
+
+function uniqueImageResults(images: ImageResultDisplay[]) {
+  const map = new Map<string, ImageResultDisplay>()
+  images.forEach((image) => {
+    if (!image.path) return
+    const current = map.get(image.path)
+    map.set(image.path, {
+      path: image.path,
+      size: image.size ?? current?.size ?? null,
+      updatedAt: image.updatedAt || current?.updatedAt || '',
+    })
+  })
+  return Array.from(map.values())
+}
+
+function imageResultsFromUnknown(value: unknown, depth = 0): ImageResultDisplay[] {
+  if (depth > 3) return []
+  if (Array.isArray(value)) {
+    return uniqueImageResults(value.flatMap((item) => imageResultsFromUnknown(item, depth + 1)))
+  }
+  if (typeof value === 'string') return imagePathsFromText(value)
+  if (!isRecord(value)) return []
+  const direct = imageResultFromRecord(value)
+  const nestedKeys = ['file', 'image', 'item', 'result', 'response', 'data', 'payload']
+  const listKeys = ['files', 'images', 'image_files', 'imageFiles']
+  const nested = nestedKeys.flatMap((key) => imageResultsFromUnknown(value[key], depth + 1))
+  const listed = listKeys.flatMap((key) => imageResultsFromUnknown(value[key], depth + 1))
+  return uniqueImageResults([direct, ...nested, ...listed].filter((item): item is ImageResultDisplay => Boolean(item)))
+}
+
+function imagePathsFromText(text: string | null | undefined) {
+  const value = text ?? ''
+  const paths: ImageResultDisplay[] = []
+  const pattern = /(?:\/?workspace\/)?(?:assets|images|img|public|static|output|dist|src)\/[A-Za-z0-9._/-]+\.(?:png|jpe?g|webp|gif|avif|svg)/gi
+  let match = pattern.exec(value)
+  while (match) {
+    const path = cleanWorkspaceFilePath(match[0])
+    if (path && isLikelyImagePath(path)) {
+      paths.push({ path, size: null, updatedAt: '' })
+    }
+    match = pattern.exec(value)
+  }
+  return uniqueImageResults(paths)
+}
+
+function imageResultsFromEvent(event: AiWorkspaceEvent) {
+  const payloadImages = imageResultsFromUnknown(event.payload)
+  const textImages = imagePathsFromText([event.text, event.label].filter(Boolean).join('\n'))
+    .map((image) => ({ ...image, updatedAt: event.at }))
+  return uniqueImageResults([...payloadImages, ...textImages])
+}
+function changedImageResultsFromSnapshot(
+  previous: Map<string, AiWorkspaceFile> | null,
+  next: Map<string, AiWorkspaceFile>,
+) {
+  if (!previous) return []
+  const images: ImageResultDisplay[] = []
+  next.forEach((file, path) => {
+    const oldFile = previous.get(path)
+    const changedFile = !oldFile || oldFile.size !== file.size || oldFile.updated_at !== file.updated_at
+    const image = changedFile ? imageResultFromFile(file) : null
+    if (image) images.push(image)
+  })
+  return uniqueImageResults(images)
+}
+
+function imageThreadItemFromImages(id: string, images: ImageResultDisplay[]): ImageThreadItem | null {
+  const unique = uniqueImageResults(images).sort((left, right) => left.path.localeCompare(right.path, 'zh-CN'))
+  return unique.length ? { kind: 'images', id, images: unique } : null
+}
+
+function canUseLocalStorage() {
+  try {
+    return typeof window !== 'undefined' && typeof window.localStorage !== 'undefined'
+  } catch {
+    return false
+  }
+}
+
+function modelTierLocalStorageKey(workspaceId: string) {
+  return `${modelTierLocalStoragePrefix}${encodeURIComponent(workspaceId)}`
+}
+
+function workspaceLastEventIdLocalStorageKey(workspaceId: string) {
+  return `${workspaceLastEventIdLocalStoragePrefix}${encodeURIComponent(workspaceId)}`
+}
+
+function readWorkspaceLastEventId(workspaceId: string) {
+  if (!workspaceId || !canUseLocalStorage()) return ''
+  try {
+    return window.localStorage.getItem(workspaceLastEventIdLocalStorageKey(workspaceId)) || ''
+  } catch {
+    return ''
+  }
+}
+
+function writeWorkspaceLastEventId(workspaceId: string, eventId: string) {
+  if (!workspaceId || !eventId || !canUseLocalStorage()) return
+  try {
+    window.localStorage.setItem(workspaceLastEventIdLocalStorageKey(workspaceId), eventId)
+  } catch {
+    // SSE resume state is best-effort.
+  }
+}
+
+function readWorkspaceModelTier(workspaceId: string, options: AiWorkspaceModelOption[]) {
+  if (!workspaceId || !canUseLocalStorage()) return ''
+  try {
+    const tier = window.localStorage.getItem(modelTierLocalStorageKey(workspaceId))
+    if (!tier || !options.some((option) => option.tier === tier)) return ''
+    return tier as AiWorkspaceModelTier
+  } catch {
+    return ''
+  }
+}
+
+function writeWorkspaceModelTier(workspaceId: string, tier: AiWorkspaceModelTier | '') {
+  if (!workspaceId || !tier || !canUseLocalStorage()) return
+  try {
+    window.localStorage.setItem(modelTierLocalStorageKey(workspaceId), tier)
+  } catch {
+    // Model selection persistence is best-effort.
+  }
+}
+
+function modelTierFromWorkspaceEvents(events: AiWorkspaceEvent[], options: AiWorkspaceModelOption[]) {
+  for (let index = events.length - 1; index >= 0; index -= 1) {
+    const payload = events[index].payload
+    if (!isRecord(payload)) continue
+    const tier = [payload.model_tier, payload.modelTier, payload.tier].find((value): value is string => (
+      typeof value === 'string' && options.some((option) => option.tier === value)
+    ))
+    if (tier) return tier as AiWorkspaceModelTier
+  }
+  return ''
+}
+
+function modelTierFromWorkspaceMessages(events: AiWorkspaceEvent[], options: AiWorkspaceModelOption[]) {
+  for (let index = events.length - 1; index >= 0; index -= 1) {
+    if (events[index].type !== 'user') continue
+    return modelTierFromWorkspaceEvents(events.slice(index), options)
+  }
+  return ''
+}
+
+function preferredDefaultModelTier(
+  options: AiWorkspaceModelOption[],
+  defaultTier: AiWorkspaceModelTier | '',
+  preferMedium: boolean,
+) {
+  if (preferMedium) {
+    const medium = options.find((option) => option.tier === 'MEDIUM')?.tier
+    if (medium) return medium
+  }
+  return defaultTier || options.find((option) => option.default)?.tier || ''
+}
+
+function imagePreviewLocalCacheKey(workspaceId: string, image: ImageResultDisplay) {
+  return [
+    imagePreviewLocalStoragePrefix,
+    encodeURIComponent(workspaceId),
+    encodeURIComponent(image.path),
+    encodeURIComponent(image.updatedAt || ''),
+    image.size ?? '',
+  ].join(':')
+}
+
+function imagePreviewRequestKey(workspaceId: string, image: ImageResultDisplay) {
+  return [
+    encodeURIComponent(workspaceId),
+    encodeURIComponent(image.path),
+    image.size ?? '',
+    image.updatedAt ?? '',
+  ].join(':')
+}
+
+function previewUrlVersionForImage(image: ImageResultDisplay) {
+  return [image.updatedAt, image.size ?? ''].filter(Boolean).join(':')
+}
+
+function previewUrlFromToken(workspaceId: string, path: string, token: string, version = '') {
+  const nextUrl = new URL(aiWorkspacePreviewPath(workspaceId, path), window.location.origin)
+  nextUrl.searchParams.set('preview_token', token)
+  if (version) nextUrl.searchParams.set('v', version)
+  return nextUrl.href
+}
+
+function previewEntryUrlFromToken(preview: AiWorkspacePreviewToken, workspaceId: string) {
+  const previewPath = new URL(preview.preview_url, window.location.origin).pathname
+  const workspacePreviewPrefix = `/api/ai-workspaces/${encodeURIComponent(workspaceId)}/preview`
+  const stablePath = previewPath.startsWith(workspacePreviewPrefix) ? previewPath : aiWorkspacePreviewPath(workspaceId)
+  return new URL(stablePath, window.location.origin).href
+}
+
+function rememberPreviewToken(workspaceId: string, token: string, expiresInSeconds: number) {
+  if (!workspaceId || !token) return
+  previewTokenCache.set(workspaceId, {
+    token,
+    expiresAtMs: Date.now() + Math.max(0, expiresInSeconds) * 1000,
+  })
+}
+
+async function getAiWorkspacePreviewToken(workspaceId: string) {
+  const cached = previewTokenCache.get(workspaceId)
+  if (cached && cached.expiresAtMs - Date.now() > 30_000) return cached.token
+  const preview = await getAiWorkspacePreviewTokenDetail(workspaceId)
+  return preview.preview_token
+}
+
+async function getAiWorkspacePreviewTokenDetail(workspaceId: string, options: { force?: boolean } = {}) {
+  const cached = previewTokenCache.get(workspaceId)
+  if (!options.force && cached && cached.expiresAtMs > Date.now()) {
+    return {
+      preview_token: cached.token,
+      preview_url: previewUrlFromToken(workspaceId, '', cached.token),
+      expires_in_seconds: Math.max(1, Math.floor((cached.expiresAtMs - Date.now()) / 1000)),
+      expires_at: new Date(cached.expiresAtMs).toISOString(),
+    } satisfies AiWorkspacePreviewToken
+  }
+  const current = previewTokenInflight.get(workspaceId)
+  if (current) return current
+  const request = createAiWorkspacePreviewToken(workspaceId)
+    .then((preview) => {
+      rememberPreviewToken(workspaceId, preview.preview_token, preview.expires_in_seconds)
+      return preview
+    })
+    .finally(() => {
+      previewTokenInflight.delete(workspaceId)
+    })
+  previewTokenInflight.set(workspaceId, request)
+  return request
+}
+
+async function createAiWorkspaceImagePreviewUrl(workspaceId: string, image: ImageResultDisplay) {
+  const token = await getAiWorkspacePreviewToken(workspaceId)
+  return previewUrlFromToken(workspaceId, image.path, token, previewUrlVersionForImage(image))
+}
+
+function withTimeout<T>(promise: Promise<T>, timeoutMs: number, message: string) {
+  return new Promise<T>((resolve, reject) => {
+    const timer = window.setTimeout(() => reject(new Error(message)), timeoutMs)
+    promise
+      .then(resolve, reject)
+      .finally(() => window.clearTimeout(timer))
+  })
+}
+
+function isUsableImagePreviewCacheEntry(
+  entry: Partial<ImagePreviewLocalCacheEntry>,
+  workspaceId: string,
+  image: ImageResultDisplay,
+) {
+  const fresh = typeof entry.savedAt === 'number' && Date.now() - entry.savedAt <= imagePreviewCacheMaxAgeMs
+  const pathMatches = entry.workspaceId === workspaceId && entry.path === image.path
+  const sizeMatches = image.size === null || entry.size === image.size
+  const updatedAtMatches = Boolean(image.updatedAt && entry.updatedAt === image.updatedAt)
+  return Boolean(
+    fresh
+    && pathMatches
+    && sizeMatches
+    && updatedAtMatches
+    && typeof entry.dataUrl === 'string'
+    && entry.dataUrl.startsWith('data:image/')
+  )
+}
+
+function readImagePreviewLocalCache(workspaceId: string, image: ImageResultDisplay) {
+  if (!canUseLocalStorage()) return ''
+  try {
+    const exactKey = imagePreviewLocalCacheKey(workspaceId, image)
+    const readEntry = (key: string) => {
+      const raw = window.localStorage.getItem(key)
+      if (!raw) return null
+      const parsed = JSON.parse(raw) as Partial<ImagePreviewLocalCacheEntry>
+      if (!isUsableImagePreviewCacheEntry(parsed, workspaceId, image)) {
+        window.localStorage.removeItem(key)
+        return null
+      }
+      return {
+        key,
+        savedAt: parsed.savedAt ?? 0,
+        dataUrl: parsed.dataUrl ?? '',
+      }
+    }
+
+    const exact = readEntry(exactKey)
+    if (exact) return exact.dataUrl
+
+  } catch {
+    // Local preview cache is best-effort.
+  }
+  return ''
+}
+
+function pruneImagePreviewLocalCache(extraKey = '') {
+  if (!canUseLocalStorage()) return
+  try {
+    const entries: Array<{ key: string; savedAt: number; length: number }> = []
+    for (let index = 0; index < window.localStorage.length; index += 1) {
+      const key = window.localStorage.key(index)
+      if (!key?.startsWith(imagePreviewLocalStoragePrefix)) continue
+      try {
+        const raw = window.localStorage.getItem(key)
+        const parsed = raw ? JSON.parse(raw) as Partial<ImagePreviewLocalCacheEntry> : null
+        const savedAt = typeof parsed?.savedAt === 'number' ? parsed.savedAt : 0
+        const expired = !savedAt || Date.now() - savedAt > imagePreviewCacheMaxAgeMs
+        if (expired) {
+          window.localStorage.removeItem(key)
+          index -= 1
+          continue
+        }
+        entries.push({ key, savedAt, length: raw?.length ?? 0 })
+      } catch {
+        window.localStorage.removeItem(key)
+        index -= 1
+      }
+    }
+    entries.sort((left, right) => left.savedAt - right.savedAt)
+    let totalLength = entries.reduce((sum, item) => sum + item.length, 0)
+    while (entries.length > imagePreviewCacheMaxEntries || totalLength > imagePreviewCacheMaxChars) {
+      const oldest = entries.shift()
+      if (!oldest) break
+      if (oldest.key === extraKey && entries.length) {
+        entries.push(oldest)
+        continue
+      }
+      window.localStorage.removeItem(oldest.key)
+      totalLength -= oldest.length
+    }
+  } catch {
+    // Local preview cache is best-effort.
+  }
+}
+
+function writeImagePreviewLocalCache(workspaceId: string, image: ImageResultDisplay, dataUrl: string) {
+  if (!canUseLocalStorage() || !dataUrl.startsWith('data:image/')) return
+  if (dataUrl.length > imagePreviewCacheMaxChars / 2) return
+  const key = imagePreviewLocalCacheKey(workspaceId, image)
+  const entry: ImagePreviewLocalCacheEntry = {
+    savedAt: Date.now(),
+    workspaceId,
+    path: image.path,
+    size: image.size,
+    updatedAt: image.updatedAt,
+    dataUrl,
+  }
+  try {
+    window.localStorage.setItem(key, JSON.stringify(entry))
+    pruneImagePreviewLocalCache(key)
+  } catch {
+    pruneImagePreviewLocalCache(key)
+    try {
+      window.localStorage.setItem(key, JSON.stringify(entry))
+    } catch {
+      // Cache write failure should not block the image preview.
+    }
+  }
+}
+
+function blobToDataUrl(blob: Blob) {
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '')
+    reader.onerror = () => reject(reader.error ?? new Error('图片缓存失败'))
+    reader.readAsDataURL(blob)
+  })
 }
 
 function lineEstimateFromCommand(command: string): { path: string; lineCount: number } | null {
@@ -671,9 +1265,163 @@ function eventRole(event: AiWorkspaceEvent): MessageRole {
 
 function messageItemFromEvent(event: AiWorkspaceEvent, events: AiWorkspaceEvent[], index: number): MessageThreadItem | null {
   if (!visibleMessageTypes.has(event.type)) return null
-  const body = displayBodyForEvent(event, events, index)
-  if (!body) return null
-  return { kind: 'message', id: event.id, role: eventRole(event), body }
+  const role = eventRole(event)
+  const rawBody = displayBodyForEvent(event, events, index)
+  if (!rawBody) return null
+  const display = role === 'user' ? userMessageDisplayParts(rawBody, event.at) : { body: rawBody, attachments: [] as ImageResultDisplay[] }
+  if (!display.body && !display.attachments.length) return null
+  return {
+    kind: 'message',
+    id: event.id,
+    role,
+    body: display.body,
+    at: event.at,
+    eventType: event.type,
+    completed: false,
+    attachments: display.attachments,
+  }
+}
+
+function fileActivityFromEvent(event: AiWorkspaceEvent): CurrentFileActivity | null {
+  if (event.type !== 'file_activity') return null
+  const payload = isRecord(event.payload) ? event.payload : {}
+  const rawPaths = Array.isArray(payload.paths) ? payload.paths : []
+  const paths = rawPaths
+    .filter((path): path is string => typeof path === 'string' && Boolean(path.trim()))
+    .map(cleanWorkspaceFilePath)
+    .filter(Boolean)
+  const total = typeof payload.total === 'number' && Number.isFinite(payload.total)
+    ? payload.total
+    : paths.length
+  const action = typeof payload.action === 'string' && payload.action.trim() ? payload.action.trim() : 'mixed'
+  const text = event.text?.trim()
+    || (total > 1 ? `正在更新 ${total} 个文件` : paths[0] ? `正在编辑 ${paths[0]}` : '正在更新工作区文件')
+  return {
+    id: event.id,
+    text,
+    action,
+    paths,
+    total,
+    at: event.at,
+  }
+}
+
+function fileActivityStatusFromActivity(activity: CurrentFileActivity): RunningStatusThreadItem {
+  return {
+    kind: 'running-status',
+    id: `running-file-${activity.id}`,
+    mode: 'file',
+    label: displayCreditText(compact(activity.text, 120)),
+  }
+}
+
+function fileActivityStatusFromEvent(event: AiWorkspaceEvent): RunningStatusThreadItem | null {
+  const activity = fileActivityFromEvent(event)
+  return activity ? fileActivityStatusFromActivity(activity) : null
+}
+
+function hasRunningCommand(items: readonly ThreadItem[]) {
+  return items.some((item) => (
+    item.kind === 'commands' && item.commands.some((command) => command.status === 'running')
+  ))
+}
+
+function runningStatusFromEvent(event: AiWorkspaceEvent, activeItems: ThreadItem[] = []): RunningStatusThreadItem | null {
+  if (terminalEventTypes.has(event.type)) return null
+  const fileActivity = fileActivityStatusFromEvent(event)
+  if (fileActivity) return fileActivity
+  if (
+    (event.type === 'command_start' || event.type === 'stdout' || event.type === 'stderr')
+    && hasRunningCommand(activeItems)
+  ) return null
+  if (event.type === 'image_start') {
+    return {
+      kind: 'running-status',
+      id: `running-${event.id}`,
+      mode: 'image',
+      label: '正在生成图片',
+    }
+  }
+  return {
+    kind: 'running-status',
+    id: `running-${event.id}`,
+    mode: 'thinking',
+    label: '正在思考',
+  }
+}
+
+function defaultRunningStatus(id = 'running-pending'): RunningStatusThreadItem {
+  return {
+    kind: 'running-status',
+    id,
+    mode: 'thinking',
+    label: '正在思考',
+  }
+}
+
+function appendRunningStatusIfNeeded(items: ThreadItem[], events: AiWorkspaceEvent[], running: boolean) {
+  if (!running) return items
+  const lastEvent = latestNonTerminalEvent(events)
+  const status = lastEvent ? runningStatusFromEvent(lastEvent, items) ?? defaultRunningStatus() : defaultRunningStatus()
+  return status ? [...items, status] : items
+}
+
+function visibleThreadItems(items: ThreadItem[]) {
+  return items.filter((item) => item.kind !== 'running-status')
+}
+
+function latestNonTerminalEvent(events: AiWorkspaceEvent[]) {
+  for (let index = events.length - 1; index >= 0; index -= 1) {
+    if (!terminalEventTypes.has(events[index].type)) return events[index]
+  }
+  return null
+}
+
+function latestFreshFileActivity(events: AiWorkspaceEvent[], nowMs: number) {
+  for (let index = events.length - 1; index >= 0; index -= 1) {
+    const event = events[index]
+    if (terminalEventTypes.has(event.type)) break
+    if (event.type !== 'file_activity') continue
+    const eventMs = eventTimeMs(event)
+    if (!eventMs || nowMs - eventMs > fileActivityStatusMaxAgeMs) return null
+    return event
+  }
+  return null
+}
+
+function latestFreshFileActivityState(events: AiWorkspaceEvent[], running: boolean, nowMs: number): CurrentFileActivity | null {
+  if (!running) return null
+  const event = latestFreshFileActivity(events, nowMs)
+  return event ? fileActivityFromEvent(event) : null
+}
+
+function liveRunningStatusFromThread(
+  events: AiWorkspaceEvent[],
+  items: ThreadItem[],
+  running: boolean,
+  nowMs: number,
+  currentFileActivity: CurrentFileActivity | null,
+): RunningStatusThreadItem | null {
+  if (!running) return null
+  if (currentFileActivity) {
+    if (isFreshFileActivity(currentFileActivity, nowMs)) {
+      return fileActivityStatusFromActivity(currentFileActivity)
+    }
+  }
+  if (hasRunningCommand(items)) return null
+  const lastEvent = latestNonTerminalEvent(events)
+  if (!lastEvent) return defaultRunningStatus()
+  if (lastEvent.type === 'codex' && nowMs - eventTimeMs(lastEvent) <= assistantOutputStatusMaxAgeMs) return null
+  if (lastEvent.type === 'file_activity') return defaultRunningStatus(`running-${lastEvent.id}`)
+  return defaultRunningStatus(`running-${lastEvent.id}`)
+}
+
+function markAssistantMessagesComplete(items: ThreadItem[]) {
+  return items.map((item) => (
+    item.kind === 'message' && item.role === 'assistant'
+      ? { ...item, completed: true }
+      : item
+  ))
 }
 
 function collapsedProcessItem(item: ProcessThreadItem): ProcessThreadItem {
@@ -682,7 +1430,71 @@ function collapsedProcessItem(item: ProcessThreadItem): ProcessThreadItem {
   return item
 }
 
-function threadItemsFromEvents(events: AiWorkspaceEvent[]) {
+function messageTimeMs(message: MessageThreadItem) {
+  const value = new Date(message.at).getTime()
+  return Number.isNaN(value) ? 0 : value
+}
+
+function eventTimeMs(event: AiWorkspaceEvent) {
+  const value = new Date(event.at).getTime()
+  return Number.isNaN(value) ? 0 : value
+}
+
+function fileActivityFreshUntilMs(activity: CurrentFileActivity) {
+  const baseMs = activity.receivedAtMs ?? eventTimeMs({ at: activity.at } as AiWorkspaceEvent)
+  return baseMs ? baseMs + fileActivityStatusMaxAgeMs : 0
+}
+
+function isFreshFileActivity(activity: CurrentFileActivity, nowMs: number) {
+  const freshUntilMs = fileActivityFreshUntilMs(activity)
+  return Boolean(freshUntilMs && nowMs <= freshUntilMs)
+}
+
+function applyUserProcessingDurations(items: ThreadItem[], events: AiWorkspaceEvent[], running: boolean, nowMs: number) {
+  const flatMessages: MessageThreadItem[] = []
+  items.forEach((item) => {
+    if (item.kind === 'message') flatMessages.push(item)
+    if (item.kind === 'summary') {
+      item.children.forEach((child) => {
+        if (child.kind === 'message') flatMessages.push(child)
+      })
+    }
+  })
+  const completionTimes = events
+    .filter((event) => terminalEventTypes.has(event.type))
+    .map(eventTimeMs)
+    .filter(Boolean)
+    .sort((left, right) => left - right)
+
+  const applyToMessage = (message: MessageThreadItem): MessageThreadItem => {
+    if (message.role !== 'user') return message
+    const startedAt = messageTimeMs(message)
+    if (!startedAt) return message
+    const completedAt = completionTimes.find((time) => time >= startedAt)
+    const endAt = completedAt ?? (running ? nowMs : 0)
+    if (!endAt || endAt < startedAt) return message
+    return {
+      ...message,
+      processingDurationMs: endAt - startedAt,
+      processingRunning: !completedAt && running,
+    }
+  }
+
+  return items.map((item) => {
+    if (item.kind === 'message') return applyToMessage(item)
+    if (item.kind === 'summary') {
+      return {
+        ...item,
+        children: item.children.map((child) => (
+          child.kind === 'message' ? applyToMessage(child) : child
+        )),
+      }
+    }
+    return item
+  })
+}
+
+function threadItemsFromEvents(events: AiWorkspaceEvent[], running = false, nowMs = Date.now()) {
   type RunBuilder = {
     id: string
     startedAt: string | null
@@ -691,6 +1503,7 @@ function threadItemsFromEvents(events: AiWorkspaceEvent[]) {
     pendingCommands: CommandDisplay[]
     commandIds: Set<string>
     filePaths: Set<string>
+    imageResults: ImageResultDisplay[]
     lineEstimates: Map<string, number>
   }
 
@@ -718,7 +1531,7 @@ function threadItemsFromEvents(events: AiWorkspaceEvent[]) {
     currentRun = null
 
     if (!run.terminal) {
-      result.push(...run.items)
+      result.push(...appendRunningStatusIfNeeded(run.items, events, running))
       return
     }
 
@@ -744,11 +1557,17 @@ function threadItemsFromEvents(events: AiWorkspaceEvent[]) {
       })
     }
 
-    if (finalMessage) result.push(finalMessage)
     if (terminalEvent.type !== 'run_complete') {
       const terminalMessage = messageItemFromEvent(terminalEvent, events, terminalIndex)
       if (terminalMessage) result.push(terminalMessage)
     }
+    if (finalMessage) result.push(
+      finalMessage.kind === 'message' && finalMessage.role === 'assistant'
+        ? { ...finalMessage, completed: true }
+        : finalMessage,
+    )
+    const imageItem = imageThreadItemFromImages(`images-${run.id}-${terminalEvent.id}`, run.imageResults)
+    if (imageItem) result.push(imageItem)
   }
 
   const appendCommand = (run: RunBuilder, event: AiWorkspaceEvent) => {
@@ -791,8 +1610,12 @@ function threadItemsFromEvents(events: AiWorkspaceEvent[]) {
     if (!nextFiles) return
     const lineEstimates = run?.lineEstimates ?? new Map<string, number>()
     const changedFiles = changedFilesFromSnapshot(previousFiles, nextFiles, lineEstimates)
+    const changedImages = run ? changedImageResultsFromSnapshot(previousFiles, nextFiles) : []
     previousFiles = nextFiles
     lineEstimates.clear()
+    if (run && changedImages.length) {
+      run.imageResults = uniqueImageResults([...run.imageResults, ...changedImages])
+    }
     if (!changedFiles.length) return
     const item: FileThreadItem = {
       kind: 'files',
@@ -817,6 +1640,13 @@ function threadItemsFromEvents(events: AiWorkspaceEvent[]) {
     flushCommands(run)
     if (event.type === 'file_snapshot') {
       appendFileSnapshot(run, event)
+      return
+    }
+    if (event.type === 'image_complete') {
+      const images = imageResultsFromEvent(event)
+      if (images.length) run.imageResults = uniqueImageResults([...run.imageResults, ...images])
+      const message = messageItemFromEvent(event, events, index)
+      if (message) run.items.push(message)
       return
     }
     if (terminalEventTypes.has(event.type)) {
@@ -847,6 +1677,7 @@ function threadItemsFromEvents(events: AiWorkspaceEvent[]) {
         pendingCommands: [],
         commandIds: new Set(),
         filePaths: new Set(),
+        imageResults: [],
         lineEstimates: new Map(),
       }
       const message = messageItemFromEvent(event, events, index)
@@ -864,12 +1695,23 @@ function threadItemsFromEvents(events: AiWorkspaceEvent[]) {
       return
     }
 
+    if (event.type === 'image_complete') {
+      const message = messageItemFromEvent(event, events, index)
+      if (message) result.push(message)
+      const imageItem = imageThreadItemFromImages(`images-${event.id}`, imageResultsFromEvent(event))
+      if (imageItem) result.push(imageItem)
+      return
+    }
+
     const message = messageItemFromEvent(event, events, index)
     if (message) result.push(message)
   })
 
   flushRun()
-  return result.slice(-80)
+  const hasRunningStatus = result.some((item) => item.kind === 'running-status')
+  const withRunningStatus = hasRunningStatus ? result : appendRunningStatusIfNeeded(result, events, running)
+  const completedItems = withRunningStatus.some((item) => item.kind === 'running-status') ? withRunningStatus : markAssistantMessagesComplete(withRunningStatus)
+  return applyUserProcessingDurations(completedItems, events, running, nowMs).slice(-80)
 }
 
 function logLabelFromEvent(event: AiWorkspaceEvent, events: AiWorkspaceEvent[], index: number) {
@@ -916,6 +1758,7 @@ function logItemsFromEvents(events: AiWorkspaceEvent[], options: { showDebug?: b
 
   events.forEach((event, index) => {
     if (event.type === 'debug' && !options.showDebug) return
+    if (event.type === 'file_activity') return
 
     if (event.type === 'command_start' || event.type === 'command_complete' || event.type === 'command_failed') {
       const command = commandFromEvent(event)
@@ -972,7 +1815,21 @@ function safeMarkdownHref(value: string) {
   return ''
 }
 
-function renderInlineMarkdown(text: string, keyPrefix: string): ReactNode[] {
+function markdownWorkspaceFilePath(value: string) {
+  const href = value.trim()
+  if (!href || /^(https?:|mailto:|#)/i.test(href)) return ''
+  const path = href.startsWith('/workspace/')
+    ? href.replace(/^\/workspace\/?/, '')
+    : href.startsWith('workspace/')
+      ? href.replace(/^workspace\/?/, '')
+      : href.startsWith('/') && !href.startsWith('//')
+        ? ''
+        : href
+  const cleanPath = cleanWorkspaceFilePath(path)
+  return cleanPath && cleanPath.includes('.') ? cleanPath : ''
+}
+
+function renderInlineMarkdown(text: string, keyPrefix: string, onOpenFile?: (path: string) => void): ReactNode[] {
   const nodes: ReactNode[] = []
   const tokenPattern = /(`[^`]+`|\*\*[^*]+\*\*|__[^_]+__|\[[^\]]+\]\([^)]+\)|\*[^*\s][^*]*\*)/g
   let cursor = 0
@@ -985,15 +1842,29 @@ function renderInlineMarkdown(text: string, keyPrefix: string): ReactNode[] {
     if (token.startsWith('`')) {
       nodes.push(<code key={key}>{token.slice(1, -1)}</code>)
     } else if (token.startsWith('**') || token.startsWith('__')) {
-      nodes.push(<strong key={key}>{renderInlineMarkdown(token.slice(2, -2), key)}</strong>)
+      nodes.push(<strong key={key}>{renderInlineMarkdown(token.slice(2, -2), key, onOpenFile)}</strong>)
     } else if (token.startsWith('[')) {
       const linkMatch = token.match(/^\[([^\]]+)\]\(([^)]+)\)$/)
-      const href = linkMatch ? safeMarkdownHref(linkMatch[2]) : ''
-      nodes.push(href
+      const label = linkMatch?.[1] ?? ''
+      const rawHref = linkMatch?.[2] ?? ''
+      const workspaceFilePath = onOpenFile ? markdownWorkspaceFilePath(rawHref) : ''
+      const href = workspaceFilePath ? '' : safeMarkdownHref(rawHref)
+      nodes.push(workspaceFilePath
+        ? (
+          <button
+            type="button"
+            className="ai-markdown-file-link"
+            key={key}
+            onClick={() => onOpenFile?.(workspaceFilePath)}
+          >
+            {renderInlineMarkdown(label, key, onOpenFile)}
+          </button>
+        )
+        : href
         ? <a key={key} href={href} target={href.startsWith('http') ? '_blank' : undefined} rel={href.startsWith('http') ? 'noreferrer' : undefined}>{renderInlineMarkdown(linkMatch?.[1] ?? '', key)}</a>
         : token)
     } else if (token.startsWith('*')) {
-      nodes.push(<em key={key}>{renderInlineMarkdown(token.slice(1, -1), key)}</em>)
+      nodes.push(<em key={key}>{renderInlineMarkdown(token.slice(1, -1), key, onOpenFile)}</em>)
     } else {
       nodes.push(token)
     }
@@ -1004,7 +1875,7 @@ function renderInlineMarkdown(text: string, keyPrefix: string): ReactNode[] {
   return nodes
 }
 
-function MarkdownMessage({ text }: { text: string }) {
+function MarkdownMessage({ text, onOpenFile }: { text: string; onOpenFile?: (path: string) => void }) {
   const lines = text.split(/\r?\n/)
   const blocks: ReactNode[] = []
   let index = 0
@@ -1036,7 +1907,7 @@ function MarkdownMessage({ text }: { text: string }) {
     const heading = trimmed.match(/^(#{1,3})\s+(.+)$/)
     if (heading) {
       const HeadingTag = `h${heading[1].length + 2}` as 'h3' | 'h4' | 'h5'
-      blocks.push(<HeadingTag key={key}>{renderInlineMarkdown(heading[2], key)}</HeadingTag>)
+      blocks.push(<HeadingTag key={key}>{renderInlineMarkdown(heading[2], key, onOpenFile)}</HeadingTag>)
       index += 1
       continue
     }
@@ -1046,7 +1917,7 @@ function MarkdownMessage({ text }: { text: string }) {
         items.push(lines[index].trim().replace(/^[-*]\s+/, ''))
         index += 1
       }
-      blocks.push(<ul key={key}>{items.map((item, itemIndex) => <li key={itemIndex}>{renderInlineMarkdown(item, `${key}-${itemIndex}`)}</li>)}</ul>)
+      blocks.push(<ul key={key}>{items.map((item, itemIndex) => <li key={itemIndex}>{renderInlineMarkdown(item, `${key}-${itemIndex}`, onOpenFile)}</li>)}</ul>)
       continue
     }
     if (/^\d+[.)]\s+/.test(trimmed)) {
@@ -1055,7 +1926,7 @@ function MarkdownMessage({ text }: { text: string }) {
         items.push(lines[index].trim().replace(/^\d+[.)]\s+/, ''))
         index += 1
       }
-      blocks.push(<ol key={key}>{items.map((item, itemIndex) => <li key={itemIndex}>{renderInlineMarkdown(item, `${key}-${itemIndex}`)}</li>)}</ol>)
+      blocks.push(<ol key={key}>{items.map((item, itemIndex) => <li key={itemIndex}>{renderInlineMarkdown(item, `${key}-${itemIndex}`, onOpenFile)}</li>)}</ol>)
       continue
     }
     if (trimmed.startsWith('>')) {
@@ -1064,7 +1935,7 @@ function MarkdownMessage({ text }: { text: string }) {
         quoteLines.push(lines[index].trim().replace(/^>\s?/, ''))
         index += 1
       }
-      blocks.push(<blockquote key={key}>{quoteLines.map((quote, quoteIndex) => <p key={quoteIndex}>{renderInlineMarkdown(quote, `${key}-${quoteIndex}`)}</p>)}</blockquote>)
+      blocks.push(<blockquote key={key}>{quoteLines.map((quote, quoteIndex) => <p key={quoteIndex}>{renderInlineMarkdown(quote, `${key}-${quoteIndex}`, onOpenFile)}</p>)}</blockquote>)
       continue
     }
     const paragraphLines = [trimmed]
@@ -1081,7 +1952,7 @@ function MarkdownMessage({ text }: { text: string }) {
       paragraphLines.push(lines[index].trim())
       index += 1
     }
-    blocks.push(<p key={key}>{renderInlineMarkdown(paragraphLines.join(' '), key)}</p>)
+    blocks.push(<p key={key}>{renderInlineMarkdown(paragraphLines.join(' '), key, onOpenFile)}</p>)
   }
   return <div className="ai-markdown-message">{blocks}</div>
 }
@@ -1116,11 +1987,302 @@ function fileGroupTitle(item: FileThreadItem) {
   return `编辑了 ${item.files.length} 个文件`
 }
 
-function ThreadMessage({ item, compact: dense = false }: { item: MessageThreadItem; compact?: boolean }) {
-  return (
-    <article className={`ai-editor-message is-${item.role} ${dense ? 'is-compact' : ''}`}>
-      {item.role === 'assistant' ? <MarkdownMessage text={item.body} /> : <p>{item.body}</p>}
+function ThreadMessage({
+  item,
+  compact: dense = false,
+  onOpenFile,
+  onCopy,
+  workspaceId,
+}: {
+  item: MessageThreadItem
+  compact?: boolean
+  onOpenFile?: (path: string) => void
+  onCopy?: (text: string) => void
+  workspaceId: string
+}) {
+  const showActions = item.role === 'assistant' && item.completed && !dense
+  const hasBody = Boolean(item.body.trim())
+  const attachments = item.attachments ?? []
+  const processingLabel = item.role === 'user' && typeof item.processingDurationMs === 'number'
+    ? `已处理 ${compactDurationLabel(item.processingDurationMs)}`
+    : ''
+  const message = (
+    <article className={`ai-editor-message is-${item.role} ${dense ? 'is-compact' : ''} ${!hasBody ? 'has-no-body' : ''}`}>
+      {attachments.length ? <ImageResultsThreadItemView item={{ kind: 'images', id: `attachments-${item.id}`, images: attachments }} workspaceId={workspaceId} /> : null}
+      {hasBody ? (
+        item.role === 'assistant' ? <MarkdownMessage text={item.body} onOpenFile={onOpenFile} /> : <p>{item.body}</p>
+      ) : null}
+      {showActions ? (
+        <footer className="ai-editor-message-actions" aria-label="回答操作">
+          <time dateTime={item.at}>{messageActionTimeLabel(item.at)}</time>
+          <button type="button" aria-label="复制" title="复制" onClick={() => onCopy?.(item.body)}>
+            <Copy size={14} aria-hidden="true" />
+          </button>
+        </footer>
+      ) : null}
     </article>
+  )
+  if (processingLabel) {
+    return (
+      <div className="ai-editor-user-message-wrap">
+        {message}
+        <span className={`ai-editor-user-processing ${item.processingRunning ? 'is-running' : ''}`}>{processingLabel}</span>
+      </div>
+    )
+  }
+  return (
+    message
+  )
+}
+
+function loadImageResultPreviewUrl(workspaceId: string, image: ImageResultDisplay) {
+  const requestKey = imagePreviewRequestKey(workspaceId, image)
+  let request = imagePreviewInflight.get(requestKey)
+  if (!request) {
+    request = createAiWorkspaceImagePreviewUrl(workspaceId, image)
+      .finally(() => {
+        imagePreviewInflight.delete(requestKey)
+      })
+    imagePreviewInflight.set(requestKey, request)
+  }
+  return request
+}
+
+function ImageResultCard({
+  workspaceId,
+  image,
+  onPreview,
+}: {
+  workspaceId: string
+  image: ImageResultDisplay
+  onPreview: (image: ImageResultDisplay, src: string, anchor: ImagePreviewAnchor) => void
+}) {
+  const cardRef = useRef<HTMLDivElement | null>(null)
+  const aliveRef = useRef(true)
+  const [previewUrl, setPreviewUrl] = useState('')
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+  const previewImage = useMemo(() => ({
+    path: image.path,
+    size: image.size,
+    updatedAt: image.updatedAt,
+  }), [image.path, image.size, image.updatedAt])
+  const previewKey = useMemo(() => (
+    workspaceId && previewImage.path ? imagePreviewRequestKey(workspaceId, previewImage) : ''
+  ), [previewImage, workspaceId])
+  const previewKeyRef = useRef(previewKey)
+
+  useEffect(() => () => {
+    aliveRef.current = false
+  }, [])
+
+  useEffect(() => {
+    previewKeyRef.current = previewKey
+    setPreviewUrl('')
+    setError('')
+  }, [previewKey])
+
+  const loadPreviewUrl = useCallback(async () => {
+    if (!workspaceId || !previewImage.path) return ''
+    if (previewUrl) return previewUrl
+    const activeKey = previewKey
+    setLoading(true)
+    setError('')
+    try {
+      const nextUrl = await withTimeout(loadImageResultPreviewUrl(workspaceId, previewImage), imagePreviewLoadTimeoutMs, '图片预览加载超时')
+      if (aliveRef.current && previewKeyRef.current === activeKey) setPreviewUrl(nextUrl)
+      return nextUrl
+    } catch (loadError) {
+      if (aliveRef.current && previewKeyRef.current === activeKey) setError(friendlyError(loadError))
+      return ''
+    } finally {
+      if (aliveRef.current && previewKeyRef.current === activeKey) setLoading(false)
+    }
+  }, [previewImage, previewKey, previewUrl, workspaceId])
+
+  useEffect(() => {
+    if (!workspaceId || !previewImage.path || previewUrl || error) return undefined
+    const node = cardRef.current
+    if (!node) return undefined
+    if (typeof IntersectionObserver === 'undefined') {
+      void loadPreviewUrl()
+      return undefined
+    }
+    let cancelled = false
+    const observer = new IntersectionObserver((entries) => {
+      if (!entries.some((entry) => entry.isIntersecting || entry.intersectionRatio > 0)) return
+      observer.disconnect()
+      if (!cancelled) void loadPreviewUrl()
+    }, { rootMargin: '240px 0px' })
+    observer.observe(node)
+    return () => {
+      cancelled = true
+      observer.disconnect()
+    }
+  }, [error, loadPreviewUrl, previewImage.path, previewUrl, workspaceId])
+
+  async function openPreview(event: ReactMouseEvent<HTMLButtonElement>) {
+    if (!workspaceId || !previewImage.path || (loading && !previewUrl)) return
+    const target = event.currentTarget
+    const rect = target.getBoundingClientRect()
+    const imageElement = target.querySelector('img')
+    const anchor: ImagePreviewAnchor = {
+      rect: {
+        left: rect.left,
+        top: rect.top,
+        width: rect.width,
+        height: rect.height,
+      },
+      naturalWidth: imageElement?.naturalWidth || rect.width,
+      naturalHeight: imageElement?.naturalHeight || rect.height,
+    }
+    const nextPreviewUrl = previewUrl || await loadPreviewUrl()
+    if (nextPreviewUrl) onPreview(previewImage, nextPreviewUrl, anchor)
+  }
+
+  return (
+    <div className="ai-editor-image-result-card" ref={cardRef}>
+      <button
+        type="button"
+        className={`ai-editor-image-result-preview ${previewUrl ? 'has-preview' : ''}`}
+        aria-label={`预览 ${image.path}`}
+        disabled={loading && !previewUrl}
+        onClick={(event) => void openPreview(event)}
+      >
+        {previewUrl ? (
+          <img
+            src={previewUrl}
+            alt={fileNameFromPath(image.path)}
+            loading="lazy"
+            decoding="async"
+            onLoad={() => setError('')}
+            onError={() => {
+              setPreviewUrl('')
+              setLoading(false)
+              setError('图片预览加载失败，请稍后重试')
+            }}
+          />
+        ) : loading ? (
+          <Loader2 className="ai-editor-spinner" size={22} aria-hidden="true" />
+        ) : (
+          <>
+            <ImagePlus size={22} aria-hidden="true" />
+            <span>{fileNameFromPath(image.path)}</span>
+          </>
+        )}
+      </button>
+      {error ? <span className="ai-editor-image-result-error">{error}</span> : null}
+    </div>
+  )
+}
+function ImageResultsThreadItemView({
+  item,
+  workspaceId,
+}: {
+  item: ImageThreadItem
+  workspaceId: string
+}) {
+  const [previewImage, setPreviewImage] = useState<ImagePreviewState | null>(null)
+  const [previewOpen, setPreviewOpen] = useState(false)
+  const [downloadError, setDownloadError] = useState('')
+  const previewCloseTimer = useRef<number | null>(null)
+
+  const closeImagePreview = useCallback(() => {
+    setPreviewOpen(false)
+    if (previewCloseTimer.current) window.clearTimeout(previewCloseTimer.current)
+    previewCloseTimer.current = window.setTimeout(() => {
+      setPreviewImage(null)
+      setDownloadError('')
+      previewCloseTimer.current = null
+    }, 260)
+  }, [])
+
+  useEffect(() => () => {
+    if (previewCloseTimer.current) window.clearTimeout(previewCloseTimer.current)
+  }, [])
+
+  useEffect(() => {
+    if (!previewImage) return undefined
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') closeImagePreview()
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [closeImagePreview, previewImage])
+
+  function openImagePreview(image: ImageResultDisplay, src: string, anchor: ImagePreviewAnchor) {
+    if (previewCloseTimer.current) {
+      window.clearTimeout(previewCloseTimer.current)
+      previewCloseTimer.current = null
+    }
+    setPreviewImage({
+      src,
+      image,
+      rect: anchor.rect,
+      targetRect: fitImagePreviewRect(anchor.naturalWidth, anchor.naturalHeight),
+    })
+    setDownloadError('')
+    setPreviewOpen(false)
+    window.requestAnimationFrame(() => setPreviewOpen(true))
+  }
+
+  async function downloadPreviewImage() {
+    if (!workspaceId || !previewImage?.image.path) return
+    try {
+      const download = await fetchAiWorkspaceDownload(workspaceId, previewImage.image.path)
+      triggerBlobDownload(download.blob, download.filename)
+    } catch (downloadImageError) {
+      setDownloadError(friendlyError(downloadImageError))
+    }
+  }
+
+  const previewStyle = previewImage ? {
+    '--aha-preview-left': `${previewImage.rect.left}px`,
+    '--aha-preview-top': `${previewImage.rect.top}px`,
+    '--aha-preview-width': `${previewImage.rect.width}px`,
+    '--aha-preview-height': `${previewImage.rect.height}px`,
+    '--aha-preview-target-left': `${previewImage.targetRect.left}px`,
+    '--aha-preview-target-top': `${previewImage.targetRect.top}px`,
+    '--aha-preview-target-width': `${previewImage.targetRect.width}px`,
+    '--aha-preview-target-height': `${previewImage.targetRect.height}px`,
+  } as CSSProperties : undefined
+
+  return (
+    <section className="ai-editor-image-results" aria-label="本次生成的图片">
+      <div className="ai-editor-image-result-grid">
+        {item.images.map((image) => (
+          <ImageResultCard
+            workspaceId={workspaceId}
+            image={image}
+            onPreview={openImagePreview}
+            key={image.path}
+          />
+        ))}
+      </div>
+      {previewImage ? (
+        <div
+          className={`aha-image-lightbox ai-editor-image-lightbox ${previewOpen ? 'is-open' : ''}`}
+          role="dialog"
+          aria-modal="true"
+          aria-label="图片预览"
+          style={previewStyle}
+          onClick={closeImagePreview}
+        >
+          <figure className="aha-image-lightbox-figure" onClick={(event) => event.stopPropagation()}>
+            <img src={previewImage.src} alt="" />
+          </figure>
+          <div className="ai-editor-image-lightbox-actions" onClick={(event) => event.stopPropagation()}>
+            {downloadError ? <span>{downloadError}</span> : null}
+            <button type="button" aria-label="下载图片" onClick={() => void downloadPreviewImage()}>
+              <Download size={19} aria-hidden="true" />
+            </button>
+            <button type="button" aria-label="关闭图片预览" onClick={closeImagePreview}>
+              <X size={20} aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+      ) : null}
+    </section>
   )
 }
 
@@ -1184,6 +2346,14 @@ function FileProcessBlock({ item, compact: dense = false }: { item: FileThreadIt
         ))}
       </div>
     </ProcessDetails>
+  )
+}
+
+function RunningStatusMessage({ item }: { item: RunningStatusThreadItem }) {
+  return (
+    <div className={`ai-editor-running-status is-${item.mode}`} role="status" aria-live="polite">
+      <span>{item.label}</span>
+    </div>
   )
 }
 
@@ -1283,13 +2453,35 @@ function LogView({
   )
 }
 
-function ProcessThreadItemView({ item, compact = false }: { item: ProcessThreadItem; compact?: boolean }) {
-  if (item.kind === 'message') return <ThreadMessage item={item} compact={compact} />
+function ProcessThreadItemView({
+  item,
+  workspaceId,
+  compact = false,
+  onOpenFile,
+  onCopy,
+}: {
+  item: ProcessThreadItem
+  workspaceId: string
+  compact?: boolean
+  onOpenFile?: (path: string) => void
+  onCopy?: (text: string) => void
+}) {
+  if (item.kind === 'message') return <ThreadMessage item={item} workspaceId={workspaceId} compact={compact} onOpenFile={onOpenFile} onCopy={onCopy} />
   if (item.kind === 'commands') return <CommandProcessBlock item={item} compact={compact} />
   return <FileProcessBlock item={item} compact={compact} />
 }
 
-function SummaryThreadItemView({ item }: { item: SummaryThreadItem }) {
+function SummaryThreadItemView({
+  item,
+  workspaceId,
+  onOpenFile,
+  onCopy,
+}: {
+  item: SummaryThreadItem
+  workspaceId: string
+  onOpenFile?: (path: string) => void
+  onCopy?: (text: string) => void
+}) {
   const meta = [
     item.commandCount ? `${item.commandCount} 条命令` : '',
     item.fileCount ? `${item.fileCount} 个文件` : '',
@@ -1306,7 +2498,10 @@ function SummaryThreadItemView({ item }: { item: SummaryThreadItem }) {
           <ProcessThreadItemView
             key={`${child.id}-${child.kind === 'message' ? 'message' : child.collapsed ? 'closed' : 'open'}`}
             item={child}
+            workspaceId={workspaceId}
             compact
+            onOpenFile={onOpenFile}
+            onCopy={onCopy}
           />
         ))}
       </div>
@@ -1314,9 +2509,21 @@ function SummaryThreadItemView({ item }: { item: SummaryThreadItem }) {
   )
 }
 
-function ThreadItemView({ item }: { item: ThreadItem }) {
-  if (item.kind === 'summary') return <SummaryThreadItemView item={item} />
-  return <ProcessThreadItemView item={item} />
+function ThreadItemView({
+  item,
+  workspaceId,
+  onOpenFile,
+  onCopy,
+}: {
+  item: ThreadItem
+  workspaceId: string
+  onOpenFile?: (path: string) => void
+  onCopy?: (text: string) => void
+}) {
+  if (item.kind === 'summary') return <SummaryThreadItemView item={item} workspaceId={workspaceId} onOpenFile={onOpenFile} onCopy={onCopy} />
+  if (item.kind === 'images') return <ImageResultsThreadItemView item={item} workspaceId={workspaceId} />
+  if (item.kind === 'running-status') return <RunningStatusMessage item={item} />
+  return <ProcessThreadItemView item={item} workspaceId={workspaceId} onOpenFile={onOpenFile} onCopy={onCopy} />
 }
 
 function friendlyError(error: unknown) {
@@ -1363,6 +2570,12 @@ function clampChatWidth(value: number) {
   return Math.min(Math.max(value, 320), max)
 }
 
+function clampFileTreeWidth(value: number) {
+  if (typeof window === 'undefined') return value
+  const max = Math.min(640, Math.max(320, window.innerWidth * 0.5))
+  return Math.min(Math.max(value, 180), max)
+}
+
 export function AiProjectEditorPage({
   projectId,
   authReady,
@@ -1380,21 +2593,28 @@ export function AiProjectEditorPage({
   const [project, setProject] = useState<AiWorkspaceProject | null>(null)
   const [activeView, setActiveView] = useState<EditorView>('preview')
   const [chatWidth, setChatWidth] = useState(() => clampChatWidth(400))
+  const [fileTreeWidth, setFileTreeWidth] = useState(() => clampFileTreeWidth(220))
+  const [workspaceFullscreen, setWorkspaceFullscreen] = useState(false)
   const [input, setInput] = useState('')
   const [events, setEvents] = useState<AiWorkspaceEvent[]>([])
   const [files, setFiles] = useState<AiWorkspaceFile[]>([])
-  const [showHiddenFiles, setShowHiddenFiles] = useState(false)
   const [collapsedFileDirs, setCollapsedFileDirs] = useState<Set<string>>(() => new Set())
   const [selectedPath, setSelectedPath] = useState('')
   const [selectedContent, setSelectedContent] = useState<string | null>('')
   const [selectedImagePreviewUrl, setSelectedImagePreviewUrl] = useState('')
   const [selectedImageLoading, setSelectedImageLoading] = useState(false)
   const [fileReadError, setFileReadError] = useState('')
-  const [previewUrl, setPreviewUrl] = useState('')
+  const [fileDeleteMenu, setFileDeleteMenu] = useState<FileDeleteMenuState | null>(null)
+  const [fileDeletingPath, setFileDeletingPath] = useState('')
+  const [previewEntryUrl, setPreviewEntryUrl] = useState('')
   const [previewError, setPreviewError] = useState('')
-  const [previewRefreshKey, setPreviewRefreshKey] = useState(0)
+  const [previewReloadNonce, setPreviewReloadNonce] = useState(0)
   const [loadingProject, setLoadingProject] = useState(false)
   const [running, setRunning] = useState(false)
+  const [nowMs, setNowMs] = useState(() => Date.now())
+  const [streamConnected, setStreamConnected] = useState(false)
+  const [streamDisconnectedAt, setStreamDisconnectedAt] = useState<number | null>(null)
+  const [currentFileActivity, setCurrentFileActivity] = useState<CurrentFileActivity | null>(null)
   const [lycheeBalance, setLycheeBalance] = useState<number | null>(null)
   const [lycheeLoading, setLycheeLoading] = useState(false)
   const [modelOptions, setModelOptions] = useState<AiWorkspaceModelOption[]>([])
@@ -1407,6 +2627,8 @@ export function AiProjectEditorPage({
   const [imageUploading, setImageUploading] = useState(false)
   const [imageGenerateOpen, setImageGenerateOpen] = useState(false)
   const [imageGenerating, setImageGenerating] = useState(false)
+  const [composeImages, setComposeImages] = useState<ComposeImageDraft[]>([])
+  const [composeDragActive, setComposeDragActive] = useState(false)
   const [imageGenerateForm, setImageGenerateForm] = useState<ImageGenerateForm>({
     prompt: '',
     style: '',
@@ -1420,8 +2642,6 @@ export function AiProjectEditorPage({
     description: '',
     galleryTag: 'AI_TOOL',
     visibility: 'PUBLIC',
-    sourceDir: '',
-    entryPath: 'index.html',
   })
   const [publishCover, setPublishCover] = useState<PublishCoverDraft | null>(null)
   const [coverDragActive, setCoverDragActive] = useState(false)
@@ -1429,6 +2649,7 @@ export function AiProjectEditorPage({
   const shellRef = useRef<HTMLElement | null>(null)
   const threadRef = useRef<HTMLDivElement | null>(null)
   const workspaceRef = useRef<HTMLElement | null>(null)
+  const previewFrameRef = useRef<HTMLIFrameElement | null>(null)
   const createdNewRef = useRef(false)
   const publishLockRef = useRef(false)
   const lastPublishedSignatureRef = useRef('')
@@ -1438,21 +2659,27 @@ export function AiProjectEditorPage({
   const imageToolsRef = useRef<HTMLDivElement | null>(null)
   const coverInputRef = useRef<HTMLInputElement | null>(null)
   const publishCoverRef = useRef<PublishCoverDraft | null>(null)
+  const composeImagesRef = useRef<ComposeImageDraft[]>([])
   const selectedImagePreviewUrlRef = useRef('')
   const workspaceDownloadCacheRef = useRef(new Map<string, WorkspaceDownloadCacheEntry>())
   const previewRefreshTimerRef = useRef<number | null>(null)
   const previewReloadTimerRef = useRef<number | null>(null)
+  const previewInvalidReloadAtRef = useRef(0)
   const fileSnapshotTimerRef = useRef<number | null>(null)
+  const streamReconnectTimerRef = useRef<number | null>(null)
+  const streamFallbackPollTimerRef = useRef<number | null>(null)
   const pendingFileSnapshotRef = useRef<{ workspaceId: string } | null>(null)
-  const refreshPreviewRef = useRef<(nextWorkspaceId: string) => void>(() => undefined)
+  const previewEntryUrlRef = useRef('')
+  const refreshPreviewRef = useRef<(nextWorkspaceId: string, options?: { reload?: boolean; silent?: boolean }) => void>(() => undefined)
   const modelTierRef = useRef<HTMLDivElement | null>(null)
+  const modelTierWorkspaceRef = useRef(workspaceId)
+  const modelTierManuallySelectedRef = useRef(false)
   const filesSignatureRef = useRef('')
   const filesByPathRef = useRef(new Map<string, AiWorkspaceFile>())
   const selectedPathRef = useRef('')
   const selectedFileLoadIdRef = useRef(0)
   const seenEventIdsRef = useRef(new Set<string>())
   const lycheeRequestIdRef = useRef(0)
-  const hiddenFilesRefreshReadyRef = useRef(false)
   const resizeDragRef = useRef<{
     pointerId: number
     element: HTMLDivElement
@@ -1460,13 +2687,25 @@ export function AiProjectEditorPage({
     previousUserSelect: string
     cleanup?: () => void
   } | null>(null)
+  const fileTreeResizeDragRef = useRef<{
+    pointerId: number
+    element: HTMLDivElement
+    startX: number
+    startWidth: number
+    previousCursor: string
+    previousUserSelect: string
+    cleanup?: () => void
+  } | null>(null)
 
   const projectTitle = project?.title || titleFromProjectId(projectId)
-  const currentStatus = project ? statusLabel(project.status) : workspaceId ? '读取中' : '新项目'
   const sortedFiles = useMemo(() => sortFiles(files), [files])
   const fileTreeRows = useMemo(() => buildFileTreeRows(files, collapsedFileDirs), [collapsedFileDirs, files])
   const selectedFile = sortedFiles.find((file) => file.path === selectedPath) ?? null
-  const threadItems = useMemo(() => threadItemsFromEvents(events), [events])
+  const threadItems = useMemo(() => visibleThreadItems(threadItemsFromEvents(events, running, nowMs)), [events, nowMs, running])
+  const liveRunningStatus = useMemo(
+    () => liveRunningStatusFromThread(events, threadItems, running, nowMs, currentFileActivity),
+    [currentFileActivity, events, nowMs, running, threadItems],
+  )
   const logs = useMemo(() => logItemsFromEvents(events, { showDebug: showDebugLogs }), [events, showDebugLogs])
   const hiddenDebugLogCount = useMemo(() => events.filter((event) => event.type === 'debug').length, [events])
   const lycheeBalanceText = formatLycheeCount(lycheeBalance)
@@ -1475,8 +2714,15 @@ export function AiProjectEditorPage({
   ), [modelOptions, selectedModelTier])
 
   useEffect(() => {
-    setCollapsedFileDirs(showHiddenFiles ? hiddenDirectoryCollapseSet(files) : new Set())
-  }, [files, showHiddenFiles])
+    setCollapsedFileDirs(new Set())
+  }, [files])
+
+  useEffect(() => {
+    setFileDeleteMenu((current) => {
+      if (!current) return null
+      return files.some((file) => file.path === current.path && file.type !== 'dir') ? current : null
+    })
+  }, [files])
 
   const toggleFileDir = useCallback((path: string) => {
     const cleanPath = cleanProjectPath(path)
@@ -1512,6 +2758,15 @@ export function AiProjectEditorPage({
   }, [authReady, canUseWorkspace, projectTitle])
 
   useEffect(() => {
+    function handleFullscreenChange() {
+      setWorkspaceFullscreen(document.fullscreenElement === workspaceRef.current)
+    }
+    document.addEventListener('fullscreenchange', handleFullscreenChange)
+    handleFullscreenChange()
+    return () => document.removeEventListener('fullscreenchange', handleFullscreenChange)
+  }, [])
+
+  useEffect(() => {
     if (!authReady || !canUseWorkspace) return
     void refreshLycheeBalance()
   }, [authReady, canUseWorkspace, refreshLycheeBalance])
@@ -1519,14 +2774,19 @@ export function AiProjectEditorPage({
   useEffect(() => {
     if (!authReady || !canUseWorkspace) return undefined
     let alive = true
+    const nextWorkspaceId = workspaceId
     setModelOptionsError('')
     fetchAiWorkspaceModelOptions()
       .then((payload) => {
         if (!alive) return
         setModelOptions(payload.options)
         setSelectedModelTier((current) => {
-          if (current && payload.options.some((option) => option.tier === current)) return current
-          return payload.default_tier || payload.options.find((option) => option.default)?.tier || ''
+          const workspaceChanged = modelTierWorkspaceRef.current !== nextWorkspaceId
+          modelTierWorkspaceRef.current = nextWorkspaceId
+          const stored = readWorkspaceModelTier(nextWorkspaceId, payload.options)
+          if (stored) return stored
+          if (!workspaceChanged && current && payload.options.some((option) => option.tier === current)) return current
+          return preferredDefaultModelTier(payload.options, payload.default_tier, true)
         })
       })
       .catch((error) => {
@@ -1538,7 +2798,7 @@ export function AiProjectEditorPage({
     return () => {
       alive = false
     }
-  }, [authReady, canUseWorkspace])
+  }, [authReady, canUseWorkspace, workspaceId])
 
   useEffect(() => {
     if (!modelMenuOpen) return undefined
@@ -1577,6 +2837,22 @@ export function AiProjectEditorPage({
   }, [modelOptions.length, running])
 
   useEffect(() => {
+    if (!running) return undefined
+    setNowMs(Date.now())
+    const timer = window.setInterval(() => setNowMs(Date.now()), 1000)
+    return () => window.clearInterval(timer)
+  }, [running])
+
+  useEffect(() => {
+    if (!workspaceId || !modelOptions.length || !events.length) return
+    if (modelTierManuallySelectedRef.current) return
+    const eventModelTier = modelTierFromWorkspaceMessages(events, modelOptions)
+    if (!eventModelTier) return
+    writeWorkspaceModelTier(workspaceId, eventModelTier)
+    setSelectedModelTier((current) => current === eventModelTier ? current : eventModelTier)
+  }, [events, modelOptions, workspaceId])
+
+  useEffect(() => {
     if (running) setImageMenuOpen(false)
   }, [running])
 
@@ -1585,8 +2861,12 @@ export function AiProjectEditorPage({
   }, [publishCover])
 
   useEffect(() => {
+    composeImagesRef.current = composeImages
+  }, [composeImages])
+
+  useEffect(() => {
     threadRef.current?.scrollTo({ top: threadRef.current.scrollHeight })
-  }, [threadItems.length])
+  }, [liveRunningStatus?.id, threadItems.length])
 
   useEffect(() => {
     selectedPathRef.current = selectedPath
@@ -1645,6 +2925,20 @@ export function AiProjectEditorPage({
     document.body.style.userSelect = drag.previousUserSelect
   }
 
+  function stopFileTreeResizeDrag() {
+    const drag = fileTreeResizeDragRef.current
+    if (!drag) return
+    fileTreeResizeDragRef.current = null
+    drag.cleanup?.()
+    try {
+      drag.element.releasePointerCapture(drag.pointerId)
+    } catch {
+      // Pointer capture may already be released.
+    }
+    document.body.style.cursor = drag.previousCursor
+    document.body.style.userSelect = drag.previousUserSelect
+  }
+
   function clearPreviewRefreshTimer() {
     if (previewRefreshTimerRef.current === null) return
     window.clearTimeout(previewRefreshTimerRef.current)
@@ -1664,10 +2958,33 @@ export function AiProjectEditorPage({
     pendingFileSnapshotRef.current = null
   }
 
+  function clearStreamReconnectTimer() {
+    if (streamReconnectTimerRef.current === null) return
+    window.clearTimeout(streamReconnectTimerRef.current)
+    streamReconnectTimerRef.current = null
+  }
+
+  function clearStreamFallbackPollTimer() {
+    if (streamFallbackPollTimerRef.current === null) return
+    window.clearInterval(streamFallbackPollTimerRef.current)
+    streamFallbackPollTimerRef.current = null
+  }
+
+  function clearPreviewTokenState(nextWorkspaceId = '') {
+    if (nextWorkspaceId) {
+      previewTokenCache.delete(nextWorkspaceId)
+      previewTokenInflight.delete(nextWorkspaceId)
+      return
+    }
+    previewTokenCache.clear()
+    previewTokenInflight.clear()
+  }
+
   function clearPreviewState(message = '') {
     clearPreviewRefreshTimer()
     clearPreviewReloadTimer()
-    setPreviewUrl('')
+    previewEntryUrlRef.current = ''
+    setPreviewEntryUrl('')
     setPreviewError(message)
   }
 
@@ -1712,27 +3029,32 @@ export function AiProjectEditorPage({
     clearPreviewReloadTimer()
     previewReloadTimerRef.current = window.setTimeout(() => {
       previewReloadTimerRef.current = null
-      refreshPreviewRef.current(nextWorkspaceId)
+      refreshPreviewRef.current(nextWorkspaceId, { reload: true })
     }, 250)
   }, [])
 
-  const schedulePreviewRefresh = useCallback((nextWorkspaceId: string, expiresInSeconds: number) => {
+  const schedulePreviewRefresh = useCallback((nextWorkspaceId: string, expiresInSeconds: number, silent = true) => {
     clearPreviewRefreshTimer()
-    if (!Number.isFinite(expiresInSeconds) || expiresInSeconds <= 45) return
+    if (!Number.isFinite(expiresInSeconds) || expiresInSeconds <= 0) return
+    const renewDelayMs = Math.max(previewTokenRenewRetryMs, expiresInSeconds * 1000 - previewTokenRenewBeforeMs)
     previewRefreshTimerRef.current = window.setTimeout(() => {
-      refreshPreviewRef.current(nextWorkspaceId)
-    }, Math.max(15_000, (expiresInSeconds - 30) * 1000))
+      refreshPreviewRef.current(nextWorkspaceId, { silent })
+    }, renewDelayMs)
   }, [])
 
   useEffect(() => {
     return () => {
       streamAbortRef.current?.abort()
       if (publishCoverRef.current) URL.revokeObjectURL(publishCoverRef.current.previewUrl)
+      composeImagesRef.current.forEach((image) => URL.revokeObjectURL(image.previewUrl))
       clearWorkspaceDownloadCache()
       clearPreviewRefreshTimer()
       clearPreviewReloadTimer()
       clearFileSnapshotTimer()
+      clearStreamReconnectTimer()
+      clearStreamFallbackPollTimer()
       stopResizeDrag()
+      stopFileTreeResizeDrag()
     }
   }, [])
 
@@ -1753,26 +3075,17 @@ export function AiProjectEditorPage({
     clearSelectedImagePreview()
     if (isLikelyImagePath(cleanPath)) {
       setSelectedContent(null)
-      const cached = getWorkspaceDownloadCacheEntry(nextWorkspaceId, cleanPath)
-      if (cached) {
-        const previewUrl = ensureWorkspaceDownloadPreviewUrl(cached)
-        selectedImagePreviewUrlRef.current = previewUrl
-        setSelectedImagePreviewUrl(previewUrl)
-        return
-      }
       setSelectedImageLoading(true)
       try {
-        const download = await fetchAiWorkspaceDownload(nextWorkspaceId, cleanPath)
-        const previewUrl = URL.createObjectURL(download.blob)
+        const file = filesByPathRef.current.get(cleanPath)
+        const previewUrl = await createAiWorkspaceImagePreviewUrl(nextWorkspaceId, {
+          path: cleanPath,
+          size: typeof file?.size === 'number' ? file.size : null,
+          updatedAt: file?.updated_at ?? '',
+        })
         if (selectedFileLoadIdRef.current !== loadId) {
-          URL.revokeObjectURL(previewUrl)
           return
         }
-        rememberWorkspaceDownload(
-          getWorkspaceDownloadCacheKey(nextWorkspaceId, cleanPath),
-          workspaceDownloadCachePrefix(nextWorkspaceId, cleanPath),
-          { ...download, previewUrl },
-        )
         selectedImagePreviewUrlRef.current = previewUrl
         setSelectedImagePreviewUrl(previewUrl)
       } catch (error) {
@@ -1798,26 +3111,39 @@ export function AiProjectEditorPage({
     }
   }, [])
 
-  const refreshPreview = useCallback(async (nextWorkspaceId: string) => {
+  const refreshPreview = useCallback(async (
+    nextWorkspaceId: string,
+    options: { reload?: boolean; silent?: boolean } = {},
+  ) => {
     if (!nextWorkspaceId) return
     clearPreviewRefreshTimer()
     try {
-      const preview = await createAiWorkspacePreviewToken(nextWorkspaceId)
-      setPreviewUrl(new URL(preview.preview_url, window.location.origin).href)
+      const preview = await getAiWorkspacePreviewTokenDetail(nextWorkspaceId, { force: true })
+      rememberPreviewToken(nextWorkspaceId, preview.preview_token, preview.expires_in_seconds)
+      const nextEntryUrl = previewEntryUrlFromToken(preview, nextWorkspaceId)
+      const currentEntryUrl = previewEntryUrlRef.current
+      const entryChanged = Boolean(currentEntryUrl && currentEntryUrl !== nextEntryUrl)
+      if (!currentEntryUrl || options.reload || entryChanged) {
+        previewEntryUrlRef.current = nextEntryUrl
+        setPreviewEntryUrl(nextEntryUrl)
+        setPreviewReloadNonce((value) => value + 1)
+      }
       setPreviewError('')
-      setPreviewRefreshKey((value) => value + 1)
       schedulePreviewRefresh(nextWorkspaceId, preview.expires_in_seconds)
     } catch (error) {
       const message = friendlyError(error)
-      setPreviewUrl('')
-      setPreviewError(message)
-      appendLocalLog(`预览暂不可用：${message}`)
+      if (!options.silent && !previewEntryUrlRef.current) {
+        setPreviewEntryUrl('')
+        setPreviewError(message)
+      }
+      appendLocalLog(`预览续期失败：${message}`)
+      schedulePreviewRefresh(nextWorkspaceId, previewTokenRenewRetryMs / 1000, true)
     }
   }, [schedulePreviewRefresh])
 
   useEffect(() => {
-    refreshPreviewRef.current = (nextWorkspaceId: string) => {
-      void refreshPreview(nextWorkspaceId)
+    refreshPreviewRef.current = (nextWorkspaceId: string, options?: { reload?: boolean; silent?: boolean }) => {
+      void refreshPreview(nextWorkspaceId, options)
     }
   }, [refreshPreview])
 
@@ -1828,7 +3154,7 @@ export function AiProjectEditorPage({
   ) => {
     if (!nextWorkspaceId) return
     try {
-      const nextFiles = await fetchAiWorkspaceFiles(nextWorkspaceId, { hidden: showHiddenFiles })
+      const nextFiles = await fetchAiWorkspaceFiles(nextWorkspaceId)
       const sorted = sortFiles(nextFiles)
       const nextSignature = fileTreeSignature(sorted)
       const filesChanged = nextSignature !== filesSignatureRef.current
@@ -1846,22 +3172,13 @@ export function AiProjectEditorPage({
         if (previewMode === 'queued') {
           if (filesChanged) queuePreviewRefresh(nextWorkspaceId)
         }
-        else void refreshPreview(nextWorkspaceId)
+        else void refreshPreview(nextWorkspaceId, { reload: true })
       }
       else clearPreviewState('')
     } catch (error) {
       notifyError(`文件树读取失败：${friendlyError(error)}`)
     }
-  }, [loadSelectedFile, queuePreviewRefresh, refreshPreview, showHiddenFiles])
-
-  useEffect(() => {
-    if (!hiddenFilesRefreshReadyRef.current) {
-      hiddenFilesRefreshReadyRef.current = true
-      return
-    }
-    if (!workspaceId || loadingProject) return
-    void refreshFiles(workspaceId, selectedPathRef.current, 'queued')
-  }, [showHiddenFiles, loadingProject, refreshFiles, workspaceId])
+  }, [loadSelectedFile, queuePreviewRefresh, refreshPreview])
 
   const queueFilesRefresh = useCallback((nextWorkspaceId: string) => {
     if (!nextWorkspaceId) return
@@ -1881,11 +3198,15 @@ export function AiProjectEditorPage({
 
   const applyWorkspaceDetail = useCallback((detail: { project: AiWorkspaceProject; events: AiWorkspaceEvent[]; files: AiWorkspaceFile[]; running: boolean }, options: { refreshPreview: boolean }) => {
     const sorted = sortFiles(detail.files)
+    const nextRunning = detail.running || isRunningStatus(detail.project.status)
     setProject(detail.project)
-    setRunning(detail.running || isRunningStatus(detail.project.status))
+    setRunning(nextRunning)
     const nextEvents = dedupeEvents(detail.events).slice(-400)
     nextEvents.forEach((event) => seenEventIdsRef.current.add(event.id))
+    const lastEventId = nextEvents.at(-1)?.id
+    if (lastEventId) writeWorkspaceLastEventId(detail.project.workspace_id, lastEventId)
     setEvents((current) => dedupeEvents([...current, ...nextEvents]).slice(-400))
+    setCurrentFileActivity(latestFreshFileActivityState(nextEvents, nextRunning, Date.now()))
     filesSignatureRef.current = fileTreeSignature(sorted)
     filesByPathRef.current = fileMapByPath(sorted)
     setFiles(sorted)
@@ -1916,6 +3237,12 @@ export function AiProjectEditorPage({
     }
   }, [applyWorkspaceDetail])
 
+  const refreshWorkspaceDetail = useCallback(async (nextWorkspaceId: string, refreshPreview = false) => {
+    if (!nextWorkspaceId) return
+    const detail = await fetchAiWorkspace(nextWorkspaceId)
+    applyWorkspaceDetail(detail, { refreshPreview })
+  }, [applyWorkspaceDetail])
+
   useEffect(() => {
     if (!authReady) return
     if (!canUseWorkspace) {
@@ -1923,10 +3250,15 @@ export function AiProjectEditorPage({
       return
     }
     setActiveView('preview')
+    modelTierManuallySelectedRef.current = false
     clearPreviewRefreshTimer()
     clearPreviewReloadTimer()
+    clearPreviewTokenState()
     clearFileSnapshotTimer()
-    setPreviewUrl('')
+    clearStreamReconnectTimer()
+    clearStreamFallbackPollTimer()
+    previewEntryUrlRef.current = ''
+    setPreviewEntryUrl('')
     setPreviewError('')
     setEvents([])
     seenEventIdsRef.current = new Set()
@@ -1938,8 +3270,13 @@ export function AiProjectEditorPage({
     setSelectedContent('')
     setSelectedImageLoading(false)
     clearSelectedImagePreview()
+    setFileDeleteMenu(null)
+    setFileDeletingPath('')
     setProject(null)
     setRunning(false)
+    setCurrentFileActivity(null)
+    setStreamConnected(false)
+    setStreamDisconnectedAt(null)
     streamAbortRef.current?.abort()
 
     if (projectId === 'new') {
@@ -1962,10 +3299,12 @@ export function AiProjectEditorPage({
     if (seenEventIdsRef.current.has(event.id)) return
     seenEventIdsRef.current.add(event.id)
     setEvents((current) => {
-      const nextEvents = event.type === 'user' && event.text
-        ? current.filter((item) => !(item.id.startsWith('local-user-') && item.text === event.text))
-        : current
-      return dedupeEvents([...nextEvents, event]).slice(-400)
+      if (event.type === 'user' && event.text) {
+        const localUserEvent = current.find((item) => item.id.startsWith('local-user-') && item.text === event.text)
+        const nextEvents = current.filter((item) => item !== localUserEvent)
+        return dedupeEvents([...nextEvents, localUserEvent ? { ...event, at: localUserEvent.at } : event]).slice(-400)
+      }
+      return dedupeEvents([...current, event]).slice(-400)
     })
     if (event.type === 'run_start') {
       setRunning(true)
@@ -1975,8 +3314,15 @@ export function AiProjectEditorPage({
       const nextBalance = lycheeCountFromBillingPayload(event.payload)
       if (nextBalance !== null) setLycheeBalance(nextBalance)
     }
+    if (event.type === 'file_activity') {
+      const activity = fileActivityFromEvent(event)
+      setCurrentFileActivity(activity ? { ...activity, receivedAtMs: Date.now() } : null)
+    } else if (fileActivityClearEventTypes.has(event.type)) {
+      setCurrentFileActivity(null)
+    }
     if (terminalEventTypes.has(event.type)) {
       setRunning(false)
+      setCurrentFileActivity(null)
       const nextStatus = terminalStatus(event.type)
       if (nextStatus) setProject((current) => current ? { ...current, status: nextStatus } : current)
       void refreshLycheeBalance()
@@ -1988,16 +3334,81 @@ export function AiProjectEditorPage({
 
   useEffect(() => {
     if (!workspaceId || !canUseWorkspace) return undefined
-    const controller = new AbortController()
-    streamAbortRef.current?.abort()
-    streamAbortRef.current = controller
-    streamAiWorkspace(workspaceId, applyWorkspaceEvent, controller.signal)
-      .catch((error) => {
-        if (isAbortError(error) || controller.signal.aborted) return
-        appendLocalLog(`事件流已断开：${friendlyError(error)}`)
-      })
-    return () => controller.abort()
-  }, [applyWorkspaceEvent, canUseWorkspace, workspaceId])
+    let stopped = false
+
+    const connect = () => {
+      if (stopped) return
+      clearStreamReconnectTimer()
+      const controller = new AbortController()
+      streamAbortRef.current?.abort()
+      streamAbortRef.current = controller
+      const lastEventId = readWorkspaceLastEventId(workspaceId)
+      streamAiWorkspace(
+        workspaceId,
+        applyWorkspaceEvent,
+        {
+          lastEventId,
+          onEventId: (eventId) => writeWorkspaceLastEventId(workspaceId, eventId),
+          onStatus: (status) => {
+            if (stopped) return
+            if (status === 'connected') {
+              setStreamConnected(true)
+              setStreamDisconnectedAt(null)
+            } else {
+              setStreamConnected(false)
+              setStreamDisconnectedAt((current) => current ?? Date.now())
+            }
+          },
+          onSpecialEvent: (event) => {
+            if (event === 'heartbeat') {
+              setStreamConnected(true)
+              setStreamDisconnectedAt(null)
+              return
+            }
+            if (event === 'stream_reset') void refreshWorkspaceDetail(workspaceId, true)
+          },
+        },
+        controller.signal,
+      )
+        .catch((error) => {
+          if (stopped || isAbortError(error) || controller.signal.aborted) return
+          setStreamConnected(false)
+          setStreamDisconnectedAt((current) => current ?? Date.now())
+        })
+        .finally(() => {
+          if (stopped || controller.signal.aborted) return
+          streamReconnectTimerRef.current = window.setTimeout(connect, 1500)
+        })
+    }
+
+    connect()
+    return () => {
+      stopped = true
+      clearStreamReconnectTimer()
+      streamAbortRef.current?.abort()
+      setStreamConnected(false)
+      setStreamDisconnectedAt(null)
+    }
+  }, [applyWorkspaceEvent, canUseWorkspace, refreshWorkspaceDetail, workspaceId])
+
+  useEffect(() => {
+    clearStreamFallbackPollTimer()
+    if (!workspaceId || !canUseWorkspace || !running || streamConnected || !streamDisconnectedAt) return undefined
+    const delay = Math.max(0, 5000 - (Date.now() - streamDisconnectedAt))
+    const startTimer = window.setTimeout(() => {
+      if (streamConnected || !running) return
+      void refreshWorkspaceDetail(workspaceId, false)
+        .catch(() => undefined)
+      streamFallbackPollTimerRef.current = window.setInterval(() => {
+        void refreshWorkspaceDetail(workspaceId, false)
+          .catch(() => undefined)
+      }, 4000)
+    }, delay)
+    return () => {
+      window.clearTimeout(startTimer)
+      clearStreamFallbackPollTimer()
+    }
+  }, [canUseWorkspace, refreshWorkspaceDetail, running, streamConnected, streamDisconnectedAt, workspaceId])
 
   const beginResize = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return
@@ -2045,12 +3456,76 @@ export function AiProjectEditorPage({
     element.addEventListener('lostpointercapture', finish)
   }
 
+  const beginFileTreeResize = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return
+    event.preventDefault()
+    stopFileTreeResizeDrag()
+    const element = event.currentTarget
+    const previousCursor = document.body.style.cursor
+    const previousUserSelect = document.body.style.userSelect
+    document.body.style.cursor = 'col-resize'
+    document.body.style.userSelect = 'none'
+    fileTreeResizeDragRef.current = {
+      pointerId: event.pointerId,
+      element,
+      startX: event.clientX,
+      startWidth: fileTreeWidth,
+      previousCursor,
+      previousUserSelect,
+    }
+    try {
+      element.setPointerCapture(event.pointerId)
+    } catch {
+      // Window listeners below keep the drag usable.
+    }
+    const move = (moveEvent: PointerEvent) => {
+      const drag = fileTreeResizeDragRef.current
+      if (!drag || drag.pointerId !== moveEvent.pointerId) return
+      if ((moveEvent.buttons & 1) !== 1) {
+        stopFileTreeResizeDrag()
+        return
+      }
+      moveEvent.preventDefault()
+      setFileTreeWidth(clampFileTreeWidth(drag.startWidth + moveEvent.clientX - drag.startX))
+    }
+    const finish = () => stopFileTreeResizeDrag()
+    const cleanup = () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', finish)
+      window.removeEventListener('pointercancel', finish)
+      window.removeEventListener('blur', finish)
+      element.removeEventListener('lostpointercapture', finish)
+    }
+    fileTreeResizeDragRef.current.cleanup = cleanup
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', finish)
+    window.addEventListener('pointercancel', finish)
+    window.addEventListener('blur', finish)
+    element.addEventListener('lostpointercapture', finish)
+  }
+
   async function refreshProject() {
     if (!workspaceId) return
     await Promise.all([
-      loadWorkspace(workspaceId),
+      refreshWorkspaceDetail(workspaceId, false),
+      refreshPreview(workspaceId, { reload: true }),
       refreshLycheeBalance(),
     ])
+  }
+
+  function handlePreviewFrameLoad() {
+    if (!workspaceId) return
+    let bodyText = ''
+    try {
+      bodyText = previewFrameRef.current?.contentDocument?.body?.innerText ?? ''
+    } catch {
+      return
+    }
+    if (!bodyText.includes('AI_WORKSPACE_PREVIEW_TOKEN_INVALID')) return
+    const now = Date.now()
+    if (now - previewInvalidReloadAtRef.current < previewInvalidReloadCooldownMs) return
+    previewInvalidReloadAtRef.current = now
+    void refreshPreview(workspaceId, { reload: true, silent: true })
   }
 
   async function uploadWorkspaceImages(files: FileList | null) {
@@ -2067,9 +3542,10 @@ export function AiProjectEditorPage({
     setImageUploading(true)
     setImageMenuOpen(false)
     try {
+      const uploadPaths = uniqueWorkspaceImageUploadPaths(selected)
       const result = await uploadAiWorkspaceFiles(workspaceId, {
         files: selected,
-        target_path: defaultImageUploadTargetPath,
+        paths: uploadPaths,
         extract_zip: false,
       })
       const firstPath = result.files.find((file) => file.type === 'file')?.path
@@ -2082,6 +3558,84 @@ export function AiProjectEditorPage({
       setImageUploading(false)
       if (imageInputRef.current) imageInputRef.current.value = ''
     }
+  }
+
+  function addComposeImageFiles(files: File[] | FileList | null) {
+    if (running) {
+      showNotice?.('任务运行中，暂不能添加图片', 'error')
+      return
+    }
+    const incoming = Array.from(files ?? [])
+    if (!incoming.length) return
+    const selected = incoming.filter(isImageFile)
+    if (!selected.length) {
+      showNotice?.('请添加图片文件', 'error')
+      return
+    }
+    const ignoredCount = incoming.length - selected.length
+    const current = composeImagesRef.current
+    const remainingSlots = Math.max(composeImageMaxCount - current.length, 0)
+    if (remainingSlots <= 0) {
+      showNotice?.(`最多添加 ${composeImageMaxCount} 张图片`, 'error')
+      return
+    }
+    const accepted = selected.slice(0, remainingSlots).map((file) => ({
+      id: createWorkspaceRequestId(),
+      file,
+      previewUrl: URL.createObjectURL(file),
+    }))
+    const nextImages = [...current, ...accepted]
+    composeImagesRef.current = nextImages
+    setComposeImages(nextImages)
+    if (selected.length > remainingSlots) showNotice?.(`最多添加 ${composeImageMaxCount} 张图片`, 'error')
+    if (ignoredCount > 0) showNotice?.('已跳过非图片文件')
+  }
+
+  function removeComposeImage(id: string) {
+    const current = composeImagesRef.current
+    const removed = current.find((image) => image.id === id)
+    if (removed) URL.revokeObjectURL(removed.previewUrl)
+    const nextImages = current.filter((image) => image.id !== id)
+    composeImagesRef.current = nextImages
+    setComposeImages(nextImages)
+  }
+
+  function clearComposeImages(images = composeImagesRef.current) {
+    images.forEach((image) => URL.revokeObjectURL(image.previewUrl))
+    composeImagesRef.current = []
+    setComposeImages([])
+  }
+
+  function handleComposePaste(event: ReactClipboardEvent<HTMLTextAreaElement>) {
+    const dataFiles = Array.from(event.clipboardData.files).filter(isImageFile)
+    const itemFiles = Array.from(event.clipboardData.items)
+      .map((item) => (item.kind === 'file' ? item.getAsFile() : null))
+      .filter((file): file is File => Boolean(file && isImageFile(file)))
+    const files = dataFiles.length ? dataFiles : itemFiles
+    if (!files.length) return
+    event.preventDefault()
+    addComposeImageFiles(files)
+  }
+
+  function handleComposeDragOver(event: ReactDragEvent<HTMLFormElement>) {
+    if (!Array.from(event.dataTransfer.items).some((item) => item.kind === 'file')) return
+    event.preventDefault()
+    event.dataTransfer.dropEffect = 'copy'
+    setComposeDragActive(true)
+  }
+
+  function handleComposeDragLeave(event: ReactDragEvent<HTMLFormElement>) {
+    const relatedTarget = event.relatedTarget
+    if (relatedTarget instanceof Node && event.currentTarget.contains(relatedTarget)) return
+    setComposeDragActive(false)
+  }
+
+  function handleComposeDrop(event: ReactDragEvent<HTMLFormElement>) {
+    const droppedFiles = Array.from(event.dataTransfer.files)
+    setComposeDragActive(false)
+    if (!droppedFiles.length) return
+    event.preventDefault()
+    addComposeImageFiles(droppedFiles)
   }
 
   function workspaceUploadTargetPath() {
@@ -2119,6 +3673,42 @@ export function AiProjectEditorPage({
     } finally {
       setFileUploading(false)
       if (workspaceFileInputRef.current) workspaceFileInputRef.current.value = ''
+    }
+  }
+
+  function openFileDeleteMenu(path: string) {
+    const cleanPath = cleanProjectPath(path)
+    if (!cleanPath || isHiddenWorkspacePath(cleanPath)) return
+    setFileDeleteMenu({ path: cleanPath, confirming: false })
+  }
+
+  async function deleteWorkspaceFile(path: string) {
+    const cleanPath = cleanProjectPath(path)
+    if (!workspaceId || !cleanPath || fileDeletingPath) return
+    setFileDeletingPath(cleanPath)
+    try {
+      await deleteAiWorkspaceFile(workspaceId, cleanPath)
+      Array.from(workspaceDownloadCacheRef.current.keys()).forEach((key) => {
+        if (!key.startsWith(workspaceDownloadCachePrefix(workspaceId, cleanPath))) return
+        const entry = workspaceDownloadCacheRef.current.get(key)
+        if (entry?.previewUrl) URL.revokeObjectURL(entry.previewUrl)
+        workspaceDownloadCacheRef.current.delete(key)
+      })
+      if (selectedPathRef.current === cleanPath) {
+        selectedFileLoadIdRef.current += 1
+        setSelectedPath('')
+        setSelectedContent('')
+        setFileReadError('')
+        setSelectedImageLoading(false)
+        clearSelectedImagePreview()
+      }
+      setFileDeleteMenu(null)
+      showNotice?.('文件已删除')
+      await refreshFiles(workspaceId, undefined, 'queued')
+    } catch (error) {
+      notifyError(`删除失败：${friendlyError(error)}`)
+    } finally {
+      setFileDeletingPath('')
     }
   }
 
@@ -2248,22 +3838,46 @@ export function AiProjectEditorPage({
 
   async function sendPrompt() {
     const prompt = input.trim()
-    if (!prompt || running || !workspaceId) return
-    setInput('')
+    const images = composeImagesRef.current
+    if ((!prompt && !images.length) || running || !workspaceId) return
     setRunning(true)
-    appendLocalUserMessage(prompt)
+    setInput('')
     try {
+      let imagePaths: string[] = []
+      if (images.length) {
+        const uploadFiles = images.map((image) => image.file)
+        const uploadPaths = uniqueWorkspaceImageUploadPaths(uploadFiles)
+        const uploadResult = await uploadAiWorkspaceFiles(workspaceId, {
+          files: uploadFiles,
+          paths: uploadPaths,
+          extract_zip: false,
+        })
+        imagePaths = uploadResult.files
+          .filter((file) => file.type === 'file')
+          .map((file) => cleanWorkspaceFilePath(file.path))
+          .filter(Boolean)
+        if (!imagePaths.length) throw new Error('图片上传后没有返回文件路径')
+        const firstPath = imagePaths[0]
+        appendLocalLog(`图片已上传到 ${defaultImageUploadTargetPath}`)
+        await refreshFiles(workspaceId, firstPath, 'queued')
+      }
+      const finalPrompt = composePromptWithImagePaths(prompt, imagePaths)
+      appendLocalUserMessage(finalPrompt)
+      const messageModelTier = selectedModelTier || undefined
       const result = await sendAiWorkspaceMessage(workspaceId, {
-        prompt,
-        model_tier: selectedModelTier || undefined,
+        prompt: finalPrompt,
+        model_tier: messageModelTier,
         mode: staticToolMode,
         constraints: staticToolConstraints,
       })
+      writeWorkspaceModelTier(workspaceId, result.model_tier || messageModelTier || '')
+      if (images.length) clearComposeImages(images)
       if (typeof result.remaining_lychee_count === 'number' && Number.isFinite(result.remaining_lychee_count)) {
         setLycheeBalance(result.remaining_lychee_count)
       }
     } catch (error) {
       setRunning(false)
+      setInput(prompt)
       notifyError(`发送失败：${friendlyError(error)}`)
     }
   }
@@ -2273,7 +3887,7 @@ export function AiProjectEditorPage({
     try {
       const result = await stopAiWorkspace(workspaceId)
       setRunning(false)
-      appendLocalLog(result.stopped ? '已停止当前任务。' : '当前没有正在运行的任务。')
+      if (!result.stopped) appendLocalLog('当前没有正在运行的任务。')
       void loadWorkspace(workspaceId)
       void refreshLycheeBalance()
     } catch (error) {
@@ -2281,16 +3895,30 @@ export function AiProjectEditorPage({
     }
   }
 
-  function openPublishDialog() {
+  async function openPublishDialog() {
     clearPublishCover()
     setPublishResult(null)
+    let latestProject = project
+    let latestFiles = files
+    if (workspaceId) {
+      try {
+        const detail = await fetchAiWorkspace(workspaceId)
+        latestProject = detail.project
+        latestFiles = sortFiles(detail.files)
+        setProject(detail.project)
+        filesSignatureRef.current = fileTreeSignature(latestFiles)
+        filesByPathRef.current = fileMapByPath(latestFiles)
+        setFiles(latestFiles)
+      } catch (error) {
+        appendLocalLog(`发布信息同步失败：${friendlyError(error)}`)
+      }
+    }
     setPublishForm({
-      title: '',
-      description: '',
+      title: (latestProject?.title ?? '').trim(),
+      description: (latestProject?.description ?? '').trim(),
       galleryTag: 'AI_TOOL',
       visibility: 'PUBLIC',
-      sourceDir: '',
-      entryPath: 'index.html',
+      ...pickPublishEntry(latestFiles),
     })
     setPublishOpen(true)
   }
@@ -2329,7 +3957,9 @@ export function AiProjectEditorPage({
       showNotice?.('请上传封面图片', 'error')
       return
     }
-    const publishSignature = publishFormSignature(workspaceId, publishForm, selectedCover?.file)
+    const publishFiles = filesByPathRef.current.size ? Array.from(filesByPathRef.current.values()) : files
+    const publishEntry = pickPublishEntry(publishFiles)
+    const publishSignature = publishFormSignature(workspaceId, { ...publishForm, ...publishEntry }, selectedCover?.file)
     if (lastPublishedSignatureRef.current === publishSignature) {
       showNotice?.('当前内容已经发布')
       return
@@ -2357,8 +3987,8 @@ export function AiProjectEditorPage({
         description: publishForm.description,
         gallery_tag: publishForm.galleryTag,
         visibility: publishForm.visibility,
-        source_dir: publishForm.sourceDir,
-        entry_path: publishForm.entryPath,
+        source_dir: publishEntry.sourceDir,
+        entry_path: publishEntry.entryPath,
         cover_path: coverPath,
       })
       setPublishResult(result)
@@ -2417,41 +4047,70 @@ export function AiProjectEditorPage({
     }
   }
 
+  async function copyThreadMessage(text: string) {
+    try {
+      await navigator.clipboard.writeText(text)
+      showNotice?.('回答已复制')
+    } catch (error) {
+      notifyError(`复制失败：${friendlyError(error)}`)
+    }
+  }
+
   function openFullscreen() {
+    if (document.fullscreenElement === workspaceRef.current) {
+      void document.exitFullscreen?.()
+      return
+    }
     void workspaceRef.current?.requestFullscreen?.()
   }
 
-  const sendDisabled = !workspaceId || (!running && !input.trim())
+  const sendDisabled = !workspaceId || (!running && !input.trim() && composeImages.length === 0)
   const publishedHref = publishResult?.render_url ? new URL(publishResult.render_url, window.location.origin).href : ''
 
   return (
     <section
       ref={shellRef}
       className="ai-project-editor"
-      style={{ '--ai-chat-width': `${chatWidth}px` } as CSSProperties}
+      style={{
+        '--ai-chat-width': `${chatWidth}px`,
+        '--ai-file-tree-width': `${fileTreeWidth}px`,
+      } as CSSProperties}
       aria-label="AI 工作区编辑器"
     >
-      <aside className="ai-editor-chat" aria-label="AI 对话">
+      <aside
+        className="ai-editor-chat"
+        aria-label="AI 对话"
+        onDragOver={handleComposeDragOver}
+        onDragLeave={handleComposeDragLeave}
+        onDrop={handleComposeDrop}
+      >
         <header className="ai-editor-chat-head">
           <a href="/create" aria-label="返回创作中心">
             <ArrowLeft size={18} />
           </a>
           <div>
             <strong>{projectTitle}</strong>
-            <span>
-              {workspaceId ? `工作区 · ${currentStatus}` : '新项目'}
-              {project?.codex_resume_mode ? ` · ${project.codex_resume_mode}` : ''}
-            </span>
           </div>
         </header>
 
         <div className="ai-editor-thread" aria-live="polite" ref={threadRef}>
-          {threadItems.length ? threadItems.map((item) => (
-            <ThreadItemView
-              key={`${item.id}-${item.kind === 'summary' ? 'summary' : item.kind === 'message' ? 'message' : item.collapsed ? 'closed' : 'open'}`}
-              item={item}
-            />
-          )) : (
+          {threadItems.length || liveRunningStatus ? (
+            <>
+              {threadItems.map((item) => (
+                <ThreadItemView
+                  key={`${item.id}-${item.kind}`}
+                  item={item}
+                  workspaceId={workspaceId}
+                  onOpenFile={(path) => {
+                    setActiveView('code')
+                    void loadSelectedFile(workspaceId, path)
+                  }}
+                  onCopy={(text) => void copyThreadMessage(text)}
+                />
+              ))}
+              {liveRunningStatus ? <RunningStatusMessage item={liveRunningStatus} /> : null}
+            </>
+          ) : (
             <article className="ai-editor-message is-system">
               <p>描述你想做的工具，AI 会在工作区里生成文件。</p>
             </article>
@@ -2459,16 +4118,34 @@ export function AiProjectEditorPage({
         </div>
 
         <form
-          className="ai-editor-compose"
+          className={`ai-editor-compose ${composeDragActive ? 'is-drag-active' : ''}`}
           onSubmit={(event) => {
             event.preventDefault()
             void sendPrompt()
           }}
         >
+          {composeImages.length ? (
+            <div className="ai-editor-compose-images" aria-label="待发送图片">
+              {composeImages.map((image) => (
+                <figure className="ai-editor-compose-image" key={image.id}>
+                  <img src={image.previewUrl} alt={image.file.name || '待发送图片'} />
+                  <button
+                    type="button"
+                    aria-label={`删除 ${image.file.name || '图片'}`}
+                    disabled={running}
+                    onClick={() => removeComposeImage(image.id)}
+                  >
+                    <X size={14} aria-hidden="true" />
+                  </button>
+                </figure>
+              ))}
+            </div>
+          ) : null}
           <textarea
             aria-label="输入需求"
             value={input}
             onChange={(event) => setInput(event.currentTarget.value)}
+            onPaste={handleComposePaste}
             onKeyDown={(event) => {
               if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
               event.preventDefault()
@@ -2489,7 +4166,7 @@ export function AiProjectEditorPage({
                   disabled={!workspaceId || running || fileUploading || imageUploading || imageGenerating}
                   onClick={() => setImageMenuOpen((open) => !open)}
                 >
-                  {fileUploading || imageUploading || imageGenerating ? <Loader2 size={16} aria-hidden="true" /> : <Plus size={17} aria-hidden="true" />}
+                  {fileUploading || imageUploading || imageGenerating ? <Loader2 className="ai-editor-spinner" size={16} aria-hidden="true" /> : <Plus size={17} aria-hidden="true" />}
                 </button>
                 {imageMenuOpen ? (
                   <div className="ai-editor-image-menu" role="menu" aria-label="图片素材">
@@ -2552,6 +4229,8 @@ export function AiProjectEditorPage({
                               if (option.tier !== selectedModelTier) {
                                 showNotice?.('在对话中途切换推理强度会降低性能表现')
                               }
+                              modelTierManuallySelectedRef.current = true
+                              writeWorkspaceModelTier(workspaceId, option.tier)
                               setSelectedModelTier(option.tier)
                               setModelMenuOpen(false)
                             }}
@@ -2639,16 +4318,16 @@ export function AiProjectEditorPage({
           </div>
 
           <div className="ai-editor-toolbar-right">
-            <button type="button" aria-label="全屏" onClick={openFullscreen}>
-              <Maximize2 size={18} />
-              <span className="ai-editor-toolbar-tooltip">全屏</span>
+            <button type="button" aria-label={workspaceFullscreen ? '退出全屏' : '全屏'} onClick={openFullscreen}>
+              {workspaceFullscreen ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
+              <span className="ai-editor-toolbar-tooltip">{workspaceFullscreen ? '退出全屏' : '全屏'}</span>
             </button>
             <button type="button" aria-label="下载工作区" onClick={() => void downloadArchive()} disabled={!workspaceId}>
               <FileArchive size={18} />
               <span className="ai-editor-toolbar-tooltip">下载工作区</span>
             </button>
-            <button type="button" className="ai-editor-publish" aria-label="发布" onClick={openPublishDialog} disabled={publishing || running || !workspaceId}>
-              {publishing ? <Loader2 size={17} /> : <Upload size={17} />}
+            <button type="button" className="ai-editor-publish" aria-label="发布" onClick={() => void openPublishDialog()} disabled={publishing || running || !workspaceId}>
+              {publishing ? <Loader2 className="ai-editor-spinner" size={17} /> : <Upload size={17} />}
               <span className="ai-editor-toolbar-tooltip">发布</span>
             </button>
           </div>
@@ -2657,28 +4336,29 @@ export function AiProjectEditorPage({
         <section className="ai-editor-canvas" aria-label="项目工作区">
           {!authReady ? (
             <section className="ai-editor-loading" role="status">
-              <Loader2 size={24} />
+              <Loader2 className="ai-editor-spinner" size={24} />
               <span>正在确认登录状态</span>
             </section>
           ) : loadingProject ? (
             <section className="ai-editor-loading" role="status">
-              <Loader2 size={24} />
+              <Loader2 className="ai-editor-spinner" size={24} />
               <span>正在读取工作区</span>
             </section>
           ) : activeView === 'preview' ? (
-            previewUrl ? (
+            previewEntryUrl ? (
               <iframe
+                ref={previewFrameRef}
                 className="ai-editor-preview-frame"
                 title="工作区预览"
-                src={previewUrl}
-                key={`${workspaceId}-${previewRefreshKey}-${previewUrl}`}
+                src={previewEntryUrl}
+                key={`${workspaceId}-${previewEntryUrl}-${previewReloadNonce}`}
                 sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
+                onLoad={handlePreviewFrameLoad}
               />
             ) : (
               <section className="ai-editor-empty-preview">
                 <Code2 size={28} />
                 <strong>{previewError || '暂无可预览页面'}</strong>
-                {workspaceId ? <span>{aiWorkspacePreviewPath(workspaceId)}</span> : null}
               </section>
             )
           ) : null}
@@ -2688,14 +4368,6 @@ export function AiProjectEditorPage({
               <aside>
                 <div className="ai-editor-file-tools">
                   <strong>文件</strong>
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={showHiddenFiles}
-                      onChange={(event) => setShowHiddenFiles(event.currentTarget.checked)}
-                    />
-                    <span>隐藏文件</span>
-                  </label>
                 </div>
                 <div className="ai-editor-file-list" role="tree" aria-label="工作区文件">
                   {fileTreeRows.length ? fileTreeRows.map((row) => {
@@ -2703,40 +4375,81 @@ export function AiProjectEditorPage({
                     const isDirectory = file.type === 'dir'
                     const isSelected = selectedFile?.path === file.path
                     const canToggle = isDirectory && row.hasChildren
-                  return (
-                    <button
-                      type="button"
-                      className={[
-                        isSelected ? 'is-active' : '',
-                        isDirectory ? 'is-directory' : 'is-file',
-                        row.collapsed ? 'is-collapsed' : '',
-                      ].filter(Boolean).join(' ')}
-                      style={{ '--file-depth': row.depth } as CSSProperties}
-                      onClick={() => {
-                        if (isDirectory) {
-                          if (canToggle) toggleFileDir(file.path)
-                          return
-                        }
-                        void loadSelectedFile(workspaceId, file.path)
-                      }}
-                      role="treeitem"
-                      aria-level={row.depth + 1}
-                      aria-expanded={canToggle ? !row.collapsed : undefined}
-                      aria-selected={!isDirectory && isSelected ? true : undefined}
-                      key={file.path}
-                    >
-                      <span className="ai-editor-file-chevron" aria-hidden="true">
-                        {canToggle ? <ChevronDown size={13} /> : null}
-                      </span>
-                      {isDirectory ? <FolderOpen size={15} /> : <FileText size={15} />}
-                      <span className="ai-editor-file-name">{row.label}</span>
-                    </button>
-                  )
+                    const canDelete = !isDirectory && !isHiddenWorkspacePath(file.path)
+                    const deleteOpen = fileDeleteMenu?.path === file.path
+                    const deleteConfirming = Boolean(deleteOpen && fileDeleteMenu?.confirming)
+                    const deleting = fileDeletingPath === file.path
+                    return (
+                      <div
+                        className={[
+                          'ai-editor-file-tree-row',
+                          deleteOpen ? 'has-actions' : '',
+                        ].filter(Boolean).join(' ')}
+                        key={file.path}
+                        onContextMenu={(event) => {
+                          if (!canDelete) return
+                          event.preventDefault()
+                          openFileDeleteMenu(file.path)
+                        }}
+                      >
+                        <button
+                          type="button"
+                          className={[
+                            'ai-editor-file-tree-main',
+                            isSelected ? 'is-active' : '',
+                            isDirectory ? 'is-directory' : 'is-file',
+                            row.collapsed ? 'is-collapsed' : '',
+                          ].filter(Boolean).join(' ')}
+                          style={{ '--file-depth': row.depth } as CSSProperties}
+                          onClick={() => {
+                            if (deleteOpen) setFileDeleteMenu(null)
+                            if (isDirectory) {
+                              if (canToggle) toggleFileDir(file.path)
+                              return
+                            }
+                            void loadSelectedFile(workspaceId, file.path)
+                          }}
+                          role="treeitem"
+                          aria-level={row.depth + 1}
+                          aria-expanded={canToggle ? !row.collapsed : undefined}
+                          aria-selected={!isDirectory && isSelected ? true : undefined}
+                        >
+                          <span className="ai-editor-file-chevron" aria-hidden="true">
+                            {canToggle ? <ChevronDown size={13} /> : null}
+                          </span>
+                          {isDirectory ? <FolderOpen size={15} /> : <FileText size={15} />}
+                          <span className="ai-editor-file-name">{row.label}</span>
+                        </button>
+                        {deleteOpen ? (
+                          <button
+                            type="button"
+                            className={`ai-editor-file-delete ${deleteConfirming ? 'is-confirming' : ''}`}
+                            disabled={deleting}
+                            onClick={() => {
+                              if (!deleteConfirming) {
+                                setFileDeleteMenu({ path: file.path, confirming: true })
+                                return
+                              }
+                              void deleteWorkspaceFile(file.path)
+                            }}
+                          >
+                            {deleting ? '删除中' : deleteConfirming ? '确认删除' : '删除'}
+                          </button>
+                        ) : null}
+                      </div>
+                    )
                 }) : (
                   <span className="ai-editor-file-empty">还没有文件</span>
                 )}
                 </div>
               </aside>
+              <div
+                className="ai-editor-file-resizer"
+                role="separator"
+                aria-label="调整文件列表宽度"
+                aria-orientation="vertical"
+                onPointerDown={beginFileTreeResize}
+              />
               <div className="ai-editor-file-panel">
                 <header>
                   <span>{selectedPath || '未选择文件'}</span>
@@ -2754,7 +4467,7 @@ export function AiProjectEditorPage({
                     </section>
                   ) : selectedImageLoading ? (
                     <section className="ai-editor-code-binary ai-editor-file-loading" role="status">
-                      <Loader2 size={24} />
+                      <Loader2 className="ai-editor-spinner" size={24} />
                       <strong>正在打开图片预览</strong>
                     </section>
                   ) : (
@@ -2909,6 +4622,7 @@ export function AiProjectEditorPage({
                 )
               })}
             </div>
+            <div className="ai-publish-cover-wrap">
             <label
               className={`ai-publish-cover-upload${coverDragActive ? ' is-drag-active' : ''}`}
               onDragOver={handlePublishCoverDragOver}
@@ -2936,10 +4650,11 @@ export function AiProjectEditorPage({
               </div>
             </label>
             {publishCover ? (
-              <button type="button" className="ai-publish-cover-clear" onClick={clearPublishCover} disabled={publishing}>
-                移除封面
+              <button type="button" className="ai-publish-cover-clear" aria-label="移除封面" onClick={clearPublishCover} disabled={publishing}>
+                <X size={17} strokeWidth={3} aria-hidden="true" />
               </button>
             ) : null}
+            </div>
             {publishResult ? (
               <section className="ai-publish-result">
                 <span>已发布 {publishResult.file_count} 个文件，{formatFileSize(publishResult.total_bytes)}</span>

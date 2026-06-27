@@ -19,6 +19,7 @@ export type AiWorkspaceProject = {
   workspace_id: string
   title: string
   description?: string | null
+  cover_url: string | null
   status: AiWorkspaceStatus
   codex_thread_id: string | null
   codex_resume_mode: string | null
@@ -36,6 +37,16 @@ export type AiWorkspaceEvent = {
   text: string | null
   raw_type: string | null
   payload: unknown
+}
+
+export type AiWorkspaceStreamStatus = 'connected' | 'disconnected'
+export type AiWorkspaceStreamSpecialEvent = 'heartbeat' | 'stream_reset'
+
+export type AiWorkspaceStreamOptions = {
+  lastEventId?: string
+  onEventId?: (eventId: string) => void
+  onStatus?: (status: AiWorkspaceStreamStatus) => void
+  onSpecialEvent?: (event: AiWorkspaceStreamSpecialEvent) => void
 }
 
 export type AiWorkspaceFile = {
@@ -214,6 +225,23 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value && typeof value === 'object' && !Array.isArray(value))
 }
 
+function readStringField(record: Record<string, unknown>, ...keys: string[]) {
+  for (const key of keys) {
+    const value = record[key]
+    if (typeof value === 'string' && value.trim()) return value.trim()
+  }
+  return ''
+}
+
+function readNullableStringField(record: Record<string, unknown>, ...keys: string[]) {
+  const value = readStringField(record, ...keys)
+  return value || null
+}
+
+function hasAnyField(record: Record<string, unknown>, ...keys: string[]) {
+  return keys.some((key) => Object.prototype.hasOwnProperty.call(record, key))
+}
+
 function normalizePageResponse<T>(payload: unknown, page: number, size: number): PageResponse<T> {
   if (isRecord(payload) && Array.isArray(payload.items)) {
     return {
@@ -236,6 +264,36 @@ function normalizePageResponse<T>(payload: unknown, page: number, size: number):
     }
   }
   return { items: [], page, size, total_elements: 0, total_pages: 0, has_next: false }
+}
+
+function normalizeAiWorkspaceProject(value: unknown): AiWorkspaceProject | null {
+  if (!isRecord(value)) return null
+  if (isRecord(value.project)) {
+    const nested = normalizeAiWorkspaceProject(value.project)
+    if (nested) return nested
+  }
+  const workspaceId = readStringField(value, 'workspace_id', 'workspaceId', 'id')
+  if (!workspaceId) return null
+  return {
+    workspace_id: workspaceId,
+    title: readStringField(value, 'title', 'name', 'nickname') || '未命名工作区',
+    description: hasAnyField(value, 'description', 'workspaceDescription')
+      ? readNullableStringField(value, 'description', 'workspaceDescription')
+      : undefined,
+    cover_url: readNullableStringField(value, 'cover_url', 'coverUrl'),
+    status: readStringField(value, 'status') || 'IDLE',
+    codex_thread_id: readNullableStringField(value, 'codex_thread_id', 'codexThreadId'),
+    codex_resume_mode: readNullableStringField(value, 'codex_resume_mode', 'codexResumeMode'),
+    last_message: readNullableStringField(value, 'last_message', 'lastMessage'),
+    created_at: readStringField(value, 'created_at', 'createdAt') || new Date().toISOString(),
+    updated_at: readStringField(value, 'updated_at', 'updatedAt') || readStringField(value, 'created_at', 'createdAt') || new Date().toISOString(),
+  }
+}
+
+function normalizeAiWorkspaceProjectOrThrow(value: unknown): AiWorkspaceProject {
+  const project = normalizeAiWorkspaceProject(value)
+  if (!project) throw new Error('AI_WORKSPACE_PROJECT_INVALID')
+  return project
 }
 
 function workspacePath(workspaceId: string, suffix = '') {
@@ -289,21 +347,29 @@ function normalizeWorkspaceEvent(value: unknown, typeHint = 'message'): AiWorksp
   }
 }
 
-function readSseBlock(block: string): { eventName: string; data: string } | null {
+function readSseBlock(block: string): { eventName: string; data: string; eventId: string } | null {
   let eventName = 'message'
+  let eventId = ''
   const data: string[] = []
   block.split(/\r?\n/).forEach((line) => {
+    if (line.startsWith('id:')) eventId = line.slice(3).trim()
     if (line.startsWith('event:')) eventName = line.slice(6).trim() || eventName
     if (line.startsWith('data:')) data.push(line.slice(5).trimStart())
   })
   const text = data.join('\n').trim()
-  if (!text || text === '[DONE]') return null
-  return { eventName, data: text }
+  if (!eventName && !eventId && (!text || text === '[DONE]')) return null
+  return { eventName, data: text, eventId }
 }
 
 function parseSseEvent(block: string) {
   const parsed = readSseBlock(block)
   if (!parsed) return null
+  return parseSsePayload(parsed)
+}
+
+function parseSsePayload(parsed: { eventName: string; data: string; eventId: string }) {
+  if (parsed.eventName === 'heartbeat' || parsed.eventName === 'stream_reset') return null
+  if (!parsed.data || parsed.data === '[DONE]') return null
   try {
     return normalizeWorkspaceEvent(JSON.parse(parsed.data), parsed.eventName)
   } catch {
@@ -326,31 +392,40 @@ export async function fetchAiWorkspaces(params: AiWorkspaceListParams = {}): Pro
     sort: params.sort,
   })
   const payload = await apiFetch(`/api/ai-workspaces?${query}`)
-  return normalizePageResponse<AiWorkspaceProject>(payload, page, size)
+  const result = normalizePageResponse<unknown>(payload, page, size)
+  return {
+    ...result,
+    items: result.items
+      .map(normalizeAiWorkspaceProject)
+      .filter((item): item is AiWorkspaceProject => Boolean(item)),
+  }
 }
 
 export async function createAiWorkspace(input: CreateAiWorkspaceInput = {}): Promise<AiWorkspaceProject> {
-  return (await apiFetch('/api/ai-workspaces', {
+  const payload = await apiFetch('/api/ai-workspaces', {
     method: 'POST',
     body: JSON.stringify({
       title: input.title?.trim() || undefined,
       description: input.description?.trim() || undefined,
     }),
-  })) as AiWorkspaceProject
+  })
+  return normalizeAiWorkspaceProjectOrThrow(payload)
 }
 
 export async function updateAiWorkspaceTitle(workspaceId: string, title: string): Promise<AiWorkspaceProject> {
-  return (await apiFetch(workspacePath(workspaceId), {
+  const payload = await apiFetch(workspacePath(workspaceId), {
     method: 'PATCH',
     body: JSON.stringify({ title: title.trim() }),
-  })) as AiWorkspaceProject
+  })
+  return normalizeAiWorkspaceProjectOrThrow(payload)
 }
 
 export async function updateAiWorkspaceDescription(workspaceId: string, description: string): Promise<AiWorkspaceProject> {
-  return (await apiFetch(workspacePath(workspaceId, '/description'), {
+  const payload = await apiFetch(workspacePath(workspaceId, '/description'), {
     method: 'PATCH',
     body: JSON.stringify({ description: description.trim() }),
-  })) as AiWorkspaceProject
+  })
+  return normalizeAiWorkspaceProjectOrThrow(payload)
 }
 
 export async function deleteAiWorkspace(workspaceId: string): Promise<void> {
@@ -369,9 +444,9 @@ export async function fetchAiWorkspaceModelOptions(): Promise<AiWorkspaceModelOp
 }
 
 export async function fetchAiWorkspace(workspaceId: string): Promise<AiWorkspaceDetail> {
-  const payload = (await apiFetch(workspacePath(workspaceId))) as AiWorkspaceDetail
+  const payload = (await apiFetch(workspacePath(workspaceId))) as Partial<AiWorkspaceDetail>
   return {
-    project: payload.project,
+    project: normalizeAiWorkspaceProjectOrThrow(payload.project),
     events: Array.isArray(payload.events) ? payload.events : [],
     files: Array.isArray(payload.files) ? payload.files : [],
     running: Boolean(payload.running),
@@ -447,6 +522,11 @@ export async function fetchAiWorkspaceFile(workspaceId: string, path: string): P
   return res.text()
 }
 
+export async function deleteAiWorkspaceFile(workspaceId: string, path: string): Promise<void> {
+  const query = buildQuery({ path })
+  await apiFetch(workspacePath(workspaceId, `/file?${query}`), { method: 'DELETE' })
+}
+
 export function aiWorkspacePreviewPath(workspaceId: string, path = '') {
   const cleanPath = encodeWorkspaceRelativePath(path)
   return workspacePath(workspaceId, cleanPath ? `/preview/${cleanPath}` : '/preview')
@@ -455,6 +535,7 @@ export function aiWorkspacePreviewPath(workspaceId: string, path = '') {
 export async function createAiWorkspacePreviewToken(workspaceId: string): Promise<AiWorkspacePreviewToken> {
   return (await apiFetch(workspacePath(workspaceId, '/preview-token'), {
     method: 'POST',
+    timeoutMs: 10_000,
   })) as AiWorkspacePreviewToken
 }
 
@@ -493,7 +574,7 @@ export async function publishAiWorkspace(
       category: input.category || undefined,
       visibility: input.visibility || undefined,
       entry_path: input.entry_path?.trim() || undefined,
-      source_dir: input.source_dir?.trim() ?? undefined,
+      source_dir: input.source_dir === undefined ? undefined : input.source_dir.trim(),
       cover_path: input.cover_path?.trim() || undefined,
     }),
   })) as PublishAiWorkspaceResponse
@@ -524,16 +605,35 @@ export function aiToolAssetPath(toolId: string, versionId: string, path: string)
 export async function streamAiWorkspace(
   workspaceId: string,
   onEvent: (event: AiWorkspaceEvent) => void,
+  options?: AiWorkspaceStreamOptions,
   signal?: AbortSignal,
 ): Promise<void> {
-  const res = await apiRawFetch(workspacePath(workspaceId, '/stream'), {
+  const query = buildQuery({ last_event_id: options?.lastEventId })
+  const res = await apiRawFetch(workspacePath(workspaceId, `/stream${query ? `?${query}` : ''}`), {
     headers: { Accept: 'text/event-stream' },
     signal,
   })
+  options?.onStatus?.('connected')
   if (!res.body) throw new Error('浏览器不支持读取工作区事件流')
   const reader = res.body.getReader()
   const decoder = new TextDecoder()
   let buffer = ''
+  const handleBlock = (block: string) => {
+    const parsed = readSseBlock(block)
+    if (!parsed) return
+    if (parsed.eventName === 'heartbeat') {
+      options?.onSpecialEvent?.('heartbeat')
+      return
+    }
+    if (parsed.eventName === 'stream_reset') {
+      options?.onSpecialEvent?.('stream_reset')
+      return
+    }
+    if (parsed.eventId) options?.onEventId?.(parsed.eventId)
+    if (!parsed.data || parsed.data === '[DONE]') return
+    const event = parseSsePayload(parsed)
+    if (event) onEvent(event)
+  }
   try {
     while (true) {
       const { done, value } = await reader.read()
@@ -541,17 +641,12 @@ export async function streamAiWorkspace(
       buffer += decoder.decode(value, { stream: true })
       const blocks = buffer.split(/\r?\n\r?\n/)
       buffer = blocks.pop() ?? ''
-      blocks.forEach((block) => {
-        const event = parseSseEvent(block)
-        if (event) onEvent(event)
-      })
+      blocks.forEach(handleBlock)
     }
     buffer += decoder.decode()
-    if (buffer.trim()) {
-      const event = parseSseEvent(buffer)
-      if (event) onEvent(event)
-    }
+    if (buffer.trim()) handleBlock(buffer)
   } finally {
+    options?.onStatus?.('disconnected')
     reader.releaseLock()
   }
 }

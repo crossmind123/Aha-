@@ -4,6 +4,7 @@ output/
 outputs/
 test-results/
 tmp/
+logs/
 generated-preview.png
 .vite/
 .playwright-cli/

@@ -13,11 +13,13 @@ import {
 import {
   createAiWorkspace,
   deleteAiWorkspace,
+  fetchAiWorkspace,
   fetchAiWorkspaces,
   updateAiWorkspaceTitle,
   type AiWorkspaceProject,
   type AiWorkspaceStatus,
 } from '../../lib/aiWorkspaceApi'
+import { normalizeBackendDocumentUrl } from '../../lib/api'
 
 type CreateCenterUser = {
   name: string
@@ -84,6 +86,18 @@ function Avatar({ src, name }: { src?: string | null; name: string }) {
   return src ? <img className="create-work-avatar" src={src} alt="" /> : <span className="create-work-avatar">{initial}</span>
 }
 
+async function fetchWorkspaceDetailsInBatches(items: AiWorkspaceProject[], batchSize = 6) {
+  const details: AiWorkspaceProject[] = []
+  for (let index = 0; index < items.length; index += batchSize) {
+    const batch = items.slice(index, index + batchSize)
+    const results = await Promise.allSettled(batch.map((item) => fetchAiWorkspace(item.workspace_id)))
+    results.forEach((result) => {
+      if (result.status === 'fulfilled') details.push(result.value.project)
+    })
+  }
+  return details
+}
+
 function NewWorkspaceCard({
   disabled,
   creating,
@@ -102,7 +116,7 @@ function NewWorkspaceCard({
         </div>
       </div>
       <strong>{creating ? '正在新建工作区' : '新建 AI 工作区'}</strong>
-      <p>第一步：编辑工作区的昵称和简介。</p>
+      <p>第一步：给工作区起一个昵称。</p>
     </button>
   )
 }
@@ -124,6 +138,7 @@ function WorkspaceCard({
 }) {
   const group = statusGroup(project.status)
   const excerpt = compact(project.description || project.last_message, 100)
+  const coverUrl = normalizeBackendDocumentUrl(project.cover_url) ?? project.cover_url
   const handleOpenKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (opening || (event.key !== 'Enter' && event.key !== ' ')) return
     event.preventDefault()
@@ -143,10 +158,14 @@ function WorkspaceCard({
         onKeyDown={handleOpenKeyDown}
       >
         <div className="aha-work-cover">
-          <div className="aha-work-cover-fallback">
-            {group === 'running' ? <Code2 size={34} /> : <FileText size={34} />}
-            <span>AI 工作区</span>
-          </div>
+          {coverUrl ? (
+            <img src={coverUrl} alt="" loading="lazy" />
+          ) : (
+            <div className="aha-work-cover-fallback">
+              {group === 'running' ? <Code2 size={34} /> : <FileText size={34} />}
+              <span>AI 工作区</span>
+            </div>
+          )}
         </div>
         <h2>
           <span>{compact(project.title, 34) || '未命名工作区'}</span>
@@ -175,7 +194,7 @@ function WorkspaceCard({
         </span>
         <span className="create-work-right">
           <time dateTime={project.updated_at}>{dateLabel(project.updated_at)}</time>
-          <button type="button" aria-label="归档工作区" title="归档" onClick={() => onDelete(project)}>
+          <button type="button" aria-label="删除工作区" title="删除" onClick={() => onDelete(project)}>
             <Trash2 size={15} />
           </button>
         </span>
@@ -198,7 +217,6 @@ export function CreationCenterPage({
   const [error, setError] = useState('')
   const [createDialogOpen, setCreateDialogOpen] = useState(false)
   const [createTitle, setCreateTitle] = useState('新建 AI 工作区')
-  const [createDescription, setCreateDescription] = useState('')
   const [creating, setCreating] = useState(false)
   const [openingWorkspaceId, setOpeningWorkspaceId] = useState('')
   const [renameTarget, setRenameTarget] = useState<AiWorkspaceProject | null>(null)
@@ -206,8 +224,21 @@ export function CreationCenterPage({
   const [renaming, setRenaming] = useState(false)
   const [deleteTarget, setDeleteTarget] = useState<AiWorkspaceProject | null>(null)
   const [deleting, setDeleting] = useState(false)
+  const workspaceDetailCacheRef = useRef(new Map<string, AiWorkspaceProject>())
+  const loadRequestRef = useRef(0)
+
+  function mergeWorkspaceProject(base: AiWorkspaceProject, detail: AiWorkspaceProject) {
+    return {
+      ...base,
+      ...detail,
+      description: detail.description ?? base.description,
+      last_message: detail.last_message ?? base.last_message,
+    }
+  }
 
   const loadProjects = useCallback(() => {
+    const requestId = loadRequestRef.current + 1
+    loadRequestRef.current = requestId
     if (!authReady) {
       setLoading(true)
       return
@@ -224,7 +255,29 @@ export function CreationCenterPage({
       sort: 'updated_desc',
       size: 50,
     })
-      .then((page) => setWorkspaces(page.items.filter((item) => statusGroup(item.status) !== 'deleted')))
+      .then((page) => {
+        const items = page.items.filter((item) => statusGroup(item.status) !== 'deleted')
+        setWorkspaces(items.map((item) => {
+          const cached = workspaceDetailCacheRef.current.get(item.workspace_id)
+          return cached ? mergeWorkspaceProject(item, cached) : item
+        }))
+        const missingDescriptionItems = items.filter((item) => !compact(item.description, 1) && !workspaceDetailCacheRef.current.has(item.workspace_id))
+        if (!missingDescriptionItems.length) return
+        void fetchWorkspaceDetailsInBatches(missingDescriptionItems)
+          .then((details) => {
+            if (loadRequestRef.current !== requestId) return
+            const detailMap = new Map<string, AiWorkspaceProject>()
+            details.forEach((detailProject) => {
+              workspaceDetailCacheRef.current.set(detailProject.workspace_id, detailProject)
+              detailMap.set(detailProject.workspace_id, detailProject)
+            })
+            if (!detailMap.size) return
+            setWorkspaces((current) => current.map((item) => {
+              const detailProject = detailMap.get(item.workspace_id)
+              return detailProject ? mergeWorkspaceProject(item, detailProject) : item
+            }))
+          })
+      })
       .catch((err) => {
         setWorkspaces([])
         setError(friendlyError(err))
@@ -266,7 +319,6 @@ export function CreationCenterPage({
     }
     if (creating) return
     setCreateTitle('新建 AI 工作区')
-    setCreateDescription('')
     setCreateDialogOpen(true)
     setError('')
   }
@@ -285,12 +337,10 @@ export function CreationCenterPage({
     try {
       const workspace = await createAiWorkspace({
         title: title || '新建 AI 工作区',
-        description: createDescription,
       })
       setWorkspaces((current) => [workspace, ...current.filter((item) => item.workspace_id !== workspace.workspace_id)])
       setCreateDialogOpen(false)
       setCreateTitle('新建 AI 工作区')
-      setCreateDescription('')
       const href = projectEditorHref(workspace.workspace_id)
       if (nextWindow) nextWindow.location.href = href
       else window.location.href = href
@@ -447,16 +497,6 @@ export function CreationCenterPage({
                 }}
               />
             </label>
-            <label>
-              <span>简介</span>
-              <textarea
-                value={createDescription}
-                maxLength={1000}
-                rows={4}
-                placeholder="脑洞、创意、想法..."
-                onChange={(event) => setCreateDescription(event.currentTarget.value)}
-              />
-            </label>
             <footer>
               <button type="button" onClick={() => setCreateDialogOpen(false)} disabled={creating}>取消</button>
               <button type="button" onClick={() => void createWorkspace()} disabled={creating || !createTitle.trim()}>
@@ -511,12 +551,12 @@ export function CreationCenterPage({
             <button type="button" aria-label="关闭" onClick={() => setDeleteTarget(null)} disabled={deleting}>
               <X size={18} />
             </button>
-            <h2 id="create-delete-title">归档工作区</h2>
-            <p>归档后，这个工作区会从创作中心列表里隐藏。</p>
+            <h2 id="create-delete-title">删除工作区</h2>
+            <p>删除后，这个工作区会从创作中心列表里移除。</p>
             <footer>
               <button type="button" onClick={() => setDeleteTarget(null)} disabled={deleting}>取消</button>
               <button type="button" onClick={() => void submitDelete()} disabled={deleting}>
-                {deleting ? '归档中' : '归档'}
+                {deleting ? '删除中' : '删除'}
               </button>
             </footer>
           </section>

@@ -119,6 +119,7 @@ type GalleryChannel = '推荐' | 'AI工具' | '个人主页' | '网页游戏' | 
 type GalleryLoadState = {
   posts: ApiPost[]
   publicWorkIndex: PublicPublishedWorkIndex
+  query: string
   loading: boolean
   loadingMore: boolean
   hasMore: boolean
@@ -230,7 +231,7 @@ function postDescription(post: ApiPost) {
 }
 
 function buildPostShareText(title: string, url: string) {
-  return `${title} [Aha！用AI心想事成] ${url}`
+  return `${title} [Aha！用AI心想事成]点击体验朋友的AI作品！ ${url}`
 }
 
 function fitImagePreviewRect(naturalWidth: number, naturalHeight: number) {
@@ -675,10 +676,29 @@ function channelMatches(post: ApiPost, channel: GalleryChannel, publicWorkIndex:
   return false
 }
 
+function workMatchesKeyword(post: ApiPost, publicWorkIndex: PublicPublishedWorkIndex, keyword: string) {
+  const normalizedKeyword = keyword.trim().toLowerCase()
+  if (!normalizedKeyword) return true
+  const aiTool = postPublicPublishedWork(post, publicWorkIndex) ?? postAiTool(post)
+  const text = [
+    postTitle(post),
+    postDescription(post),
+    postAuthor(post),
+    post.plain_body,
+    post.excerpt,
+    aiToolCategory(aiTool),
+    aiToolGalleryTag(aiTool),
+    sourceStringField(aiTool, 'title', 'title'),
+    sourceStringField(aiTool, 'description', 'description'),
+  ].filter(Boolean).join(' ').toLowerCase()
+  return text.includes(normalizedKeyword)
+}
+
 function emptyGalleryLoadState(): GalleryLoadState {
   return {
     posts: [],
     publicWorkIndex: new Map(),
+    query: '',
     loading: false,
     loadingMore: false,
     hasMore: false,
@@ -1065,6 +1085,7 @@ function GalleryPage({
 
   const loadPosts = useCallback((channel: GalleryChannel = activeChannel, page = 0, append = false) => {
     if (isFeatured) return
+    const activeQuery = query.trim()
 
     setChannelStates((current) => setGalleryLoadState(current, channel, (state) => ({
       ...state,
@@ -1074,8 +1095,8 @@ function GalleryPage({
     })))
 
     async function loadRecommendation() {
-      const postPage = await (query.trim()
-        ? searchPosts({ keyword: query.trim(), sort: 'latest', page, size: 50 })
+      const postPage = await (activeQuery
+        ? searchPosts({ keyword: activeQuery, sort: 'latest', page, size: 50 })
         : fetchPosts({ sort: 'latest', page, size: 50 }))
       let publicWorkIndex = new Map<string, AiToolSummary>()
       try {
@@ -1101,7 +1122,7 @@ function GalleryPage({
       return {
         posts: details.flatMap((detail) => {
           if (detail.status !== 'fulfilled') return []
-          return isVisibleWorkPost(detail.value, publicWorkIndex) ? [detail.value] : []
+          return isVisibleWorkPost(detail.value, publicWorkIndex) && workMatchesKeyword(detail.value, publicWorkIndex, activeQuery) ? [detail.value] : []
         }),
         publicWorkIndex,
         hasMore: toolPage.has_next,
@@ -1116,6 +1137,7 @@ function GalleryPage({
           ...state,
           posts: append ? appendUniquePosts(state.posts, result.posts) : result.posts,
           publicWorkIndex: result.publicWorkIndex,
+          query: activeQuery,
           hasMore: result.hasMore,
           nextPage: result.nextPage,
           loaded: true,
@@ -1143,6 +1165,14 @@ function GalleryPage({
     const timer = window.setTimeout(() => loadPosts('推荐', 0, false), query.trim() ? 280 : 0)
     return () => window.clearTimeout(timer)
   }, [activeChannel, isFeatured, loadPosts, query])
+
+  useEffect(() => {
+    if (isFeatured || activeChannel === '推荐') return
+    const state = channelStates[activeChannel]
+    if (state?.loading || state?.query === query.trim()) return
+    const timer = window.setTimeout(() => loadPosts(activeChannel, 0, false), 280)
+    return () => window.clearTimeout(timer)
+  }, [activeChannel, channelStates, isFeatured, loadPosts, query])
 
   useEffect(() => {
     if (isFeatured || activeChannel === '推荐') return
