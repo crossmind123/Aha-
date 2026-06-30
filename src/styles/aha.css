@@ -277,13 +277,54 @@ body:has(.aha-app-shell),
   background: #f7f7f8;
 }
 
+.aha-user-refresh {
+  width: 30px;
+  height: 30px;
+  flex: 0 0 auto;
+  margin-left: auto;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: #5f636c;
+  cursor: pointer;
+  transition: background .16s ease, color .16s ease, transform .16s ease;
+}
+
+.aha-user-refresh:hover:not(:disabled),
+.aha-user-refresh:focus-visible:not(:disabled) {
+  background: rgba(23, 23, 23, .06);
+  color: #171717;
+  transform: translateY(-1px);
+}
+
+.aha-user-refresh svg {
+  pointer-events: none;
+}
+
+.aha-user-refresh:disabled {
+  cursor: wait;
+  opacity: .72;
+}
+
+.aha-user-refresh:disabled svg {
+  animation: aha-user-refresh-spin .82s linear infinite;
+}
+
 .aha-user-chip strong {
   display: block;
-  max-width: 130px;
+  max-width: 96px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 14px;
+}
+
+@keyframes aha-user-refresh-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .aha-main-surface {
@@ -723,6 +764,23 @@ body:has(.aha-app-shell),
   display: block;
   border: 0;
   background: #fff;
+}
+
+.aha-work-frame-wrap.is-window-fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  width: 100vw;
+  height: 100vh;
+  margin: 0;
+  border-radius: 0;
+  aspect-ratio: auto;
+  background: #111;
+}
+
+.aha-work-frame-wrap.is-window-fullscreen .aha-work-frame {
+  width: 100vw;
+  height: 100vh;
 }
 
 .aha-frame-empty {
@@ -5237,6 +5295,17 @@ body:has(.aha-app-shell),
 :root[data-theme="night"] .aha-user-chip,
 :root[data-theme="night"] .aha-login-chip {
   background: rgba(245, 242, 236, 0.07);
+}
+
+:root[data-theme="night"] .aha-user-refresh {
+  background: transparent;
+  color: #ddd8d1;
+}
+
+:root[data-theme="night"] .aha-user-refresh:hover:not(:disabled),
+:root[data-theme="night"] .aha-user-refresh:focus-visible:not(:disabled) {
+  background: rgba(245, 242, 236, 0.12);
+  color: #f5f2ec;
 }
 
 :root[data-theme="night"] .aha-search,

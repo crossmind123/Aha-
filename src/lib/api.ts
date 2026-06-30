@@ -195,12 +195,14 @@ export type CaptchaConfig = {
 export type PostCategory = 'SECOND_HAND' | 'TUTORING' | 'QNA' | 'RENTAL' | 'OTHER'
 export type AiPostCategory = 'ARTWORK' | 'PROFILE' | 'UTILITY' | 'GAME' | 'EXPERIMENT'
 export type PostStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'DELETED'
-export type PostSort = 'latest' | 'hot'
+export type PostSort = 'latest' | 'hot' | 'featured'
 export type PostContentType = 'TEXT' | 'HTML' | 'AI_TOOL'
 
 export type PostListParams = {
   campusId?: string
   category?: PostCategory | AiPostCategory | string | null
+  featured?: boolean
+  gallery_tag?: string | null
   sort?: PostSort
   page?: number
   size?: number
@@ -259,6 +261,8 @@ export type UpdatePostInput = {
 }
 
 export type ApiPostAiTool = {
+  tool_id?: string | null
+  toolId?: string | null
   render_url?: string | null
   renderUrl?: string | null
   category?: string | null
@@ -2891,10 +2895,12 @@ export async function searchPosts(params: PostSearchParams): Promise<PageRespons
   const page = params.page ?? 0
   const size = pageSize(params.size)
   const query = buildQuery({
-    campusId: backendCampusId(params.campusId ?? CAMPUS_ID),
+    campusId: params.campusId ? backendCampusId(params.campusId) : undefined,
     keyword: params.keyword,
     placeId: params.placeId,
     category: params.category,
+    featured: params.featured,
+    gallery_tag: params.gallery_tag,
     sort: params.sort ?? 'latest',
     page,
     size,
@@ -2907,8 +2913,10 @@ export async function fetchPosts(params: PostListParams = {}): Promise<PageRespo
   const page = params.page ?? 0
   const size = pageSize(params.size)
   const query = buildQuery({
-    campusId: backendCampusId(params.campusId ?? CAMPUS_ID),
+    campusId: params.campusId ? backendCampusId(params.campusId) : undefined,
     category: params.category,
+    featured: params.featured,
+    gallery_tag: params.gallery_tag,
     sort: params.sort ?? 'latest',
     page,
     size,

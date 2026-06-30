@@ -101,6 +101,24 @@
   gap: 34px 28px;
 }
 
+.surface-workspace-create {
+  --workspace-create-bg: #0f2f2b;
+  --workspace-create-ink: #f7f3ea;
+  --workspace-create-muted: rgba(247, 243, 234, .66);
+  --workspace-create-line: rgba(247, 243, 234, .16);
+  --workspace-create-field-bg: rgba(247, 243, 234, .08);
+  --workspace-create-field-bg-strong: rgba(247, 243, 234, .12);
+  --workspace-create-hover: rgba(247, 243, 234, .14);
+  --workspace-create-active-bg: #f7f3ea;
+  --workspace-create-active-ink: #0f2f2b;
+  --workspace-create-shadow: 0 28px 80px rgba(0, 0, 0, .34);
+  --workspace-create-button-border: rgba(15, 47, 43, .28);
+  --workspace-create-button-bg: rgba(15, 47, 43, .06);
+  --workspace-create-button-ink: #171717;
+  --workspace-create-button-active-bg: #171717;
+  --workspace-create-button-active-ink: #ffffff;
+}
+
 .create-new-web-card,
 .create-work-card {
   min-width: 0;
@@ -214,8 +232,8 @@
 }
 
 .create-new-web-card .aha-work-cover-fallback {
-  background: #0f2f2b;
-  color: #f7f3ea;
+  background: var(--workspace-create-bg);
+  color: var(--workspace-create-ink);
 }
 
 .create-work-card h2 {
@@ -423,6 +441,77 @@
   font-weight: 760;
 }
 
+.create-workspace-type-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.create-workspace-type-option {
+  min-width: 0;
+  min-height: 132px;
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid rgba(25, 26, 31, .1);
+  border-radius: 14px;
+  background: rgba(25, 26, 31, .035);
+  color: #626672;
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+  transition: border-color .2s ease, background .2s ease, color .2s ease, box-shadow .2s ease;
+}
+
+.create-workspace-type-option > svg {
+  width: 34px;
+  height: 34px;
+  padding: 7px;
+  border-radius: 12px;
+  background: rgba(25, 26, 31, .08);
+  color: #171717;
+  transition: background-color .22s ease, color .22s ease, transform .22s ease;
+}
+
+.create-workspace-type-option span {
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.create-workspace-type-option strong {
+  color: #171717;
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.create-workspace-type-option small {
+  color: #6c7078;
+  font-size: 12px;
+  font-weight: 520;
+  line-height: 1.45;
+}
+
+.create-workspace-type-option:hover,
+.create-workspace-type-option:focus-visible {
+  border-color: rgba(25, 26, 31, .22);
+  background: rgba(25, 26, 31, .055);
+}
+
+.create-workspace-type-option.is-selected {
+  border-color: #171717;
+  background: #fff;
+  box-shadow: inset 0 0 0 1px #171717;
+}
+
+.create-workspace-type-option.is-selected > svg {
+  background: #171717;
+  color: #fff;
+  transform: translateY(-1px);
+}
+
 .create-delete-dialog p {
   color: #626672;
   font-size: 14px;
@@ -535,6 +624,7 @@ body:has(.ai-project-editor) {
   border-right: 1px solid var(--ai-line);
   background: var(--ai-chat-bg);
   color: var(--ai-ink);
+  font-size: 15px;
   overflow: hidden;
 }
 
@@ -580,7 +670,7 @@ body:has(.ai-project-editor) {
 
 .ai-editor-chat-head strong,
 .ai-editor-title-button {
-  font-size: 14px;
+  font-size: 15px;
 }
 
 .ai-editor-title-button {
@@ -622,7 +712,7 @@ body:has(.ai-project-editor) {
 
 .ai-editor-chat-head span {
   color: var(--ai-muted);
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .ai-editor-spinner {
@@ -672,11 +762,9 @@ body:has(.ai-project-editor) {
   max-width: 100%;
 }
 
-.ai-editor-user-processing {
-  color: var(--ai-subtle);
-  font-size: 11px;
-  font-weight: 720;
-  line-height: 1.3;
+.ai-editor-user-message-wrap > .ai-editor-image-results {
+  width: min(100%, 330px);
+  justify-self: end;
 }
 
 .ai-editor-message.is-user.has-no-body {
@@ -685,11 +773,8 @@ body:has(.ai-project-editor) {
   background: transparent;
 }
 
-.ai-editor-message.is-user .ai-editor-image-results {
-  width: min(100%, 330px);
-}
-
-.ai-editor-message.is-user .ai-editor-image-result-grid {
+.ai-editor-message.is-user .ai-editor-image-result-grid,
+.ai-editor-user-message-wrap > .ai-editor-image-results .ai-editor-image-result-grid {
   grid-template-columns: minmax(0, 1fr);
 }
 
@@ -699,7 +784,7 @@ body:has(.ai-project-editor) {
 
 .ai-editor-message p {
   margin: 0;
-  font-size: 13px;
+  font-size: 14px;
   line-height: 1.65;
   white-space: pre-wrap;
 }
@@ -713,7 +798,7 @@ body:has(.ai-project-editor) {
 }
 
 .ai-editor-message-actions time {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 680;
 }
 
@@ -740,7 +825,7 @@ body:has(.ai-project-editor) {
 .ai-markdown-message {
   display: grid;
   gap: 8px;
-  font-size: 13px;
+  font-size: 14px;
   line-height: 1.65;
 }
 
@@ -757,7 +842,7 @@ body:has(.ai-project-editor) {
 .ai-markdown-message h5 {
   margin: 4px 0 0;
   color: var(--ai-ink);
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 820;
   line-height: 1.35;
 }
@@ -854,8 +939,8 @@ body:has(.ai-project-editor) {
 
 .ai-editor-message.is-compact .ai-markdown-message,
 .ai-editor-message.is-compact p {
-  font-size: 12px;
-  line-height: 1.55;
+  font-size: 14px;
+  line-height: 1.65;
 }
 
 .ai-editor-image-results {
@@ -990,7 +1075,7 @@ body:has(.ai-project-editor) {
 .ai-editor-run-summary {
   min-width: 0;
   color: var(--ai-muted);
-  font-size: 13px;
+  font-size: 14px;
 }
 
 .ai-editor-process-block summary,
@@ -1043,6 +1128,9 @@ body:has(.ai-project-editor) {
   display: grid;
   gap: 8px;
   margin-top: 8px;
+}
+
+.ai-editor-process-detail {
   padding-left: 26px;
 }
 
@@ -1052,7 +1140,7 @@ body:has(.ai-project-editor) {
 
 .ai-editor-run-summary summary {
   color: var(--ai-muted);
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 760;
 }
 
@@ -1060,7 +1148,7 @@ body:has(.ai-project-editor) {
   min-width: 0;
   overflow: hidden;
   color: var(--ai-subtle);
-  font-size: 12px;
+  font-size: 13px;
   font-style: normal;
   font-weight: 680;
   text-overflow: ellipsis;
@@ -1085,59 +1173,27 @@ body:has(.ai-project-editor) {
 }
 
 .ai-editor-command-row > summary {
-  position: relative;
-  overflow: hidden;
   list-style: none;
   cursor: pointer;
   user-select: none;
 }
 
-.ai-editor-command-row.is-running > summary::before {
-  content: "";
-  position: absolute;
-  inset: -1px;
-  pointer-events: none;
-  background: linear-gradient(
-    90deg,
-    transparent 0%,
-    rgba(25, 26, 31, .08) 42%,
-    rgba(25, 26, 31, .16) 50%,
-    rgba(25, 26, 31, .08) 58%,
-    transparent 100%
-  );
-  transform: translateX(-100%);
-  animation: ai-command-running-sheen 1.35s ease-in-out infinite;
+.ai-editor-running-wrap {
+  width: fit-content;
+  max-width: min(86%, 330px);
 }
 
 .ai-editor-running-status {
   position: relative;
   width: fit-content;
-  max-width: min(86%, 330px);
-  overflow: hidden;
+  max-width: 100%;
   padding: 0;
   border-radius: 0;
   background: transparent;
-  color: var(--ai-ink);
-  font-size: 13px;
+  color: var(--ai-muted);
+  font-size: 14px;
   font-weight: 760;
   line-height: 1.65;
-}
-
-.ai-editor-running-status::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background: linear-gradient(
-    90deg,
-    transparent 0%,
-    rgba(25, 26, 31, .08) 42%,
-    rgba(25, 26, 31, .16) 50%,
-    rgba(25, 26, 31, .08) 58%,
-    transparent 100%
-  );
-  transform: translateX(-100%);
-  animation: ai-command-running-sheen 1.35s ease-in-out infinite;
 }
 
 .ai-editor-running-status span {
@@ -1164,7 +1220,7 @@ body:has(.ai-project-editor) {
   padding: 1px 5px;
   color: var(--ai-ink);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 12px;
+  font-size: 13px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -1173,7 +1229,7 @@ body:has(.ai-project-editor) {
 .ai-editor-file-row em {
   flex: 0 0 auto;
   color: var(--ai-subtle);
-  font-size: 12px;
+  font-size: 13px;
   font-style: normal;
 }
 
@@ -1183,6 +1239,14 @@ body:has(.ai-project-editor) {
 
 .ai-editor-command-row.is-running em {
   color: var(--ai-ink);
+}
+
+.ai-editor-command-row.is-running > summary span:not(.ai-editor-process-chevron),
+.ai-editor-command-row.is-running > summary code,
+.ai-editor-command-row.is-running > summary em,
+.ai-editor-process-block.is-running > summary span:not(.ai-editor-process-chevron) {
+  position: relative;
+  display: inline-block;
 }
 
 .ai-editor-command-row > summary .ai-editor-process-chevron {
@@ -1208,25 +1272,76 @@ body:has(.ai-project-editor) {
   white-space: pre-wrap;
 }
 
-@keyframes ai-command-running-sheen {
-  0% {
-    transform: translateX(-100%);
+@keyframes ai-running-text-sheen {
+  0%,
+  24% {
+    background-position: 140% 50%;
+    opacity: 0;
   }
-  62%,
+
+  30% {
+    opacity: 1;
+  }
+
+  74% {
+    background-position: -40% 50%;
+    opacity: 1;
+  }
+
   100% {
-    transform: translateX(100%);
+    background-position: -40% 50%;
+    opacity: 0;
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .ai-editor-command-row.is-running > summary::before {
-    animation: none;
-    transform: none;
-  }
+.ai-editor-running-status span,
+.ai-editor-command-row.is-running > summary span:not(.ai-editor-process-chevron),
+.ai-editor-command-row.is-running > summary code,
+.ai-editor-command-row.is-running > summary em,
+.ai-editor-process-block.is-running > summary span:not(.ai-editor-process-chevron) {
+  position: relative;
+  display: inline-block;
+}
 
-  .ai-editor-running-status::before {
-    animation: none;
-    transform: none;
+.ai-editor-running-status span::after,
+.ai-editor-command-row.is-running > summary span:not(.ai-editor-process-chevron)::after,
+.ai-editor-command-row.is-running > summary code::after,
+.ai-editor-command-row.is-running > summary em::after,
+.ai-editor-process-block.is-running > summary span:not(.ai-editor-process-chevron)::after {
+  content: attr(data-running-text);
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    105deg,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(255, 255, 255, 0) 42%,
+    rgba(255, 255, 255, .3) 47%,
+    rgba(255, 255, 255, .98) 50%,
+    rgba(255, 255, 255, .3) 53%,
+    rgba(255, 255, 255, 0) 58%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  background-size: 260% 100%;
+  background-repeat: no-repeat;
+  background-position: 140% 50%;
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  opacity: 0;
+  animation: ai-running-text-sheen 5.6s linear infinite;
+  will-change: background-position, opacity;
+  white-space: inherit;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ai-editor-command-row.is-running > summary span:not(.ai-editor-process-chevron)::after,
+  .ai-editor-command-row.is-running > summary code::after,
+  .ai-editor-command-row.is-running > summary em::after,
+  .ai-editor-process-block.is-running > summary span:not(.ai-editor-process-chevron)::after,
+  .ai-editor-running-status span::after {
+    display: none;
   }
 
   .ai-editor-image-lightbox-actions {
@@ -1236,7 +1351,7 @@ body:has(.ai-project-editor) {
 
 .ai-editor-process-block.is-compact summary,
 .ai-editor-run-summary-detail .ai-editor-message {
-  font-size: 12px;
+  font-size: 14px;
 }
 
 .ai-editor-compose {
@@ -1252,13 +1367,34 @@ body:has(.ai-project-editor) {
 .ai-editor-compose textarea {
   width: 100%;
   min-height: 74px;
-  max-height: 170px;
+  max-height: 148px;
+  padding-right: 10px;
   border: 0;
   outline: 0;
-  resize: vertical;
+  resize: none;
   background: transparent;
   color: var(--ai-ink);
-  font: 14px/1.55 "Noto Sans SC", "Microsoft YaHei UI", system-ui, sans-serif;
+  font: 15px/1.55 "Noto Sans SC", "Microsoft YaHei UI", system-ui, sans-serif;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(25, 26, 31, .34) transparent;
+}
+
+.ai-editor-compose textarea::-webkit-scrollbar {
+  width: 6px;
+}
+
+.ai-editor-compose textarea::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.ai-editor-compose textarea::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: rgba(25, 26, 31, .28);
+}
+
+.ai-editor-compose textarea::-webkit-scrollbar-thumb:hover {
+  background: rgba(25, 26, 31, .42);
 }
 
 .ai-editor-compose textarea::placeholder {
@@ -1343,7 +1479,7 @@ body:has(.ai-project-editor) {
 .ai-editor-model-error {
   min-width: 0;
   color: var(--ai-muted);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 760;
 }
 
@@ -1595,7 +1731,7 @@ body:has(.ai-project-editor) {
   background: var(--ai-hover-bg);
   color: var(--ai-muted);
   font: inherit;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 760;
 }
 
@@ -1913,8 +2049,8 @@ body:has(.ai-project-editor) {
 .ai-editor-toolbar .ai-editor-publish {
   position: relative;
   overflow: visible;
-  width: 58px;
-  min-width: 58px;
+  width: 66px;
+  min-width: 66px;
   padding: 0;
   background: transparent;
   color: #fff;
@@ -1946,6 +2082,118 @@ body:has(.ai-project-editor) {
 .ai-editor-toolbar .ai-editor-publish:focus-visible:not(:disabled)::before {
   background: #000;
   transform: translateY(-1px);
+}
+
+.ai-editor-more {
+  position: relative;
+  flex: 0 0 auto;
+}
+
+.ai-editor-more-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 60;
+  width: 190px;
+  display: grid;
+  gap: 4px;
+  padding: 8px;
+  border: 1px solid rgba(25, 26, 31, .12);
+  border-radius: 13px;
+  background: #fff;
+  color: #171717;
+  box-shadow: 0 18px 46px rgba(16, 17, 20, .18);
+}
+
+.ai-editor-toolbar .ai-editor-more-menu button {
+  width: 100%;
+  height: auto;
+  min-height: 36px;
+  justify-content: flex-start;
+  gap: 9px;
+  padding: 7px 9px;
+  border-radius: 9px;
+  color: inherit;
+  font-size: 13px;
+  font-weight: 720;
+  text-align: left;
+}
+
+.ai-editor-toolbar .ai-editor-more-menu button:hover:not(:disabled),
+.ai-editor-toolbar .ai-editor-more-menu button:focus-visible:not(:disabled) {
+  background: rgba(25, 26, 31, .06);
+  color: #171717;
+}
+
+.ai-editor-more-separator {
+  height: 1px;
+  margin: 3px 2px;
+  background: rgba(25, 26, 31, .08);
+}
+
+.ai-editor-toolbar .ai-editor-more-menu .ai-editor-ai-toggle {
+  align-items: center;
+}
+
+.ai-editor-toolbar .ai-editor-more-menu .ai-editor-ai-toggle:disabled {
+  opacity: 1;
+}
+
+.ai-editor-ai-toggle > span {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.ai-editor-ai-toggle strong,
+.ai-editor-ai-toggle small {
+  display: block;
+  line-height: 1.15;
+}
+
+.ai-editor-ai-toggle small {
+  color: #7b8088;
+  font-size: 11px;
+  font-weight: 620;
+}
+
+.ai-editor-ai-toggle em {
+  position: relative;
+  width: 32px;
+  height: 18px;
+  flex: 0 0 auto;
+  margin-left: auto;
+  border-radius: 999px;
+  background: rgba(25, 26, 31, .16);
+  transition: background .18s ease;
+}
+
+.ai-editor-ai-toggle em::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .24);
+  transition: transform .18s ease;
+}
+
+.ai-editor-ai-toggle em.is-on {
+  background: #171717;
+}
+
+.ai-editor-ai-toggle em.is-on::after {
+  transform: translateX(14px);
+}
+
+.ai-enable-dialog p {
+  margin: 0;
+  color: #626672;
+  font-size: 14px;
+  line-height: 1.7;
 }
 
 .ai-editor-canvas {
@@ -2556,10 +2804,10 @@ body:has(.ai-project-editor) {
   align-items: center;
   gap: 6px;
   padding: 0 11px;
-  border: 1px solid rgba(25, 26, 31, .1);
+  border: 1px solid var(--workspace-create-button-border);
   border-radius: 999px;
-  background: #fff;
-  color: #5f636c;
+  background: var(--workspace-create-button-bg);
+  color: var(--workspace-create-button-ink);
   cursor: pointer;
   font: inherit;
   font-size: 13px;
@@ -2567,9 +2815,9 @@ body:has(.ai-project-editor) {
 }
 
 .ai-publish-tags button.is-active {
-  border-color: #171717;
-  background: #171717;
-  color: #ffffff;
+  border-color: var(--workspace-create-button-active-bg);
+  background: var(--workspace-create-button-active-bg);
+  color: var(--workspace-create-button-active-ink);
 }
 
 .ai-publish-visibility {
@@ -2584,10 +2832,10 @@ body:has(.ai-project-editor) {
   align-items: center;
   gap: 7px;
   padding: 0 10px;
-  border: 1px solid rgba(25, 26, 31, .1);
+  border: 1px solid var(--workspace-create-button-border);
   border-radius: 12px;
-  background: #fff;
-  color: #5f636c;
+  background: var(--workspace-create-button-bg);
+  color: var(--workspace-create-button-ink);
   cursor: pointer;
   font: inherit;
   font-size: 13px;
@@ -2601,9 +2849,9 @@ body:has(.ai-project-editor) {
 }
 
 .ai-publish-visibility button.is-active {
-  border-color: rgba(25, 26, 31, .24);
-  background: rgba(25, 26, 31, .07);
-  color: #171717;
+  border-color: var(--workspace-create-button-active-bg);
+  background: var(--workspace-create-button-active-bg);
+  color: var(--workspace-create-button-active-ink);
 }
 
 .ai-publish-paths {
@@ -2848,6 +3096,14 @@ body:has(.ai-project-editor) {
     min-height: 50px;
   }
 
+  .create-workspace-type-options {
+    grid-template-columns: 1fr;
+  }
+
+  .create-workspace-type-option {
+    min-height: 112px;
+  }
+
 }
 
 @media (max-width: 720px) {
@@ -2981,6 +3237,42 @@ body:has(.ai-project-editor) {
   background: rgba(245, 242, 236, .08);
 }
 
+:root[data-theme="night"] .create-workspace-type-option {
+  border-color: rgba(245, 242, 236, .12);
+  background: rgba(245, 242, 236, .06);
+  color: rgba(245, 242, 236, .66);
+}
+
+:root[data-theme="night"] .create-workspace-type-option > svg {
+  background: rgba(245, 242, 236, .1);
+  color: #f5f2ec;
+}
+
+:root[data-theme="night"] .create-workspace-type-option strong {
+  color: #f5f2ec;
+}
+
+:root[data-theme="night"] .create-workspace-type-option small {
+  color: rgba(245, 242, 236, .62);
+}
+
+:root[data-theme="night"] .create-workspace-type-option:hover,
+:root[data-theme="night"] .create-workspace-type-option:focus-visible {
+  border-color: rgba(245, 242, 236, .24);
+  background: rgba(245, 242, 236, .09);
+}
+
+:root[data-theme="night"] .create-workspace-type-option.is-selected {
+  border-color: #f5f2ec;
+  background: rgba(245, 242, 236, .1);
+  box-shadow: inset 0 0 0 1px #f5f2ec;
+}
+
+:root[data-theme="night"] .create-workspace-type-option.is-selected > svg {
+  background: #f5f2ec;
+  color: #111216;
+}
+
 :root[data-theme="night"] .create-delete-dialog footer button {
   background: rgba(245, 242, 236, .1);
   color: #f5f2ec;
@@ -3094,28 +3386,6 @@ body:has(.ai-project-editor) {
   color: #111216;
 }
 
-:root[data-theme="night"] .ai-editor-command-row.is-running > summary::before {
-  background: linear-gradient(
-    90deg,
-    transparent 0%,
-    rgba(245, 242, 236, .08) 42%,
-    rgba(245, 242, 236, .18) 50%,
-    rgba(245, 242, 236, .08) 58%,
-    transparent 100%
-  );
-}
-
-:root[data-theme="night"] .ai-editor-running-status::before {
-  background: linear-gradient(
-    90deg,
-    transparent 0%,
-    rgba(245, 242, 236, .08) 42%,
-    rgba(245, 242, 236, .18) 50%,
-    rgba(245, 242, 236, .08) 58%,
-    transparent 100%
-  );
-}
-
 :root[data-theme="night"] .ai-editor-command-row pre {
   background: #111216;
 }
@@ -3165,6 +3435,18 @@ body:has(.ai-project-editor) {
   background: rgba(245, 242, 236, .12);
 }
 
+:root[data-theme="night"] .ai-editor-compose textarea {
+  scrollbar-color: rgba(245, 242, 236, .34) transparent;
+}
+
+:root[data-theme="night"] .ai-editor-compose textarea::-webkit-scrollbar-thumb {
+  background: rgba(245, 242, 236, .3);
+}
+
+:root[data-theme="night"] .ai-editor-compose textarea::-webkit-scrollbar-thumb:hover {
+  background: rgba(245, 242, 236, .46);
+}
+
 :root[data-theme="night"] .ai-editor-compose-image img {
   background: rgba(245, 242, 236, .08);
 }
@@ -3200,6 +3482,40 @@ body:has(.ai-project-editor) {
 
 :root[data-theme="night"] .ai-editor-toolbar .ai-editor-publish::before {
   background: #f5f2ec;
+}
+
+:root[data-theme="night"] .ai-editor-more-menu {
+  border-color: rgba(245, 242, 236, .12);
+  background: #1b1c20;
+  color: #f5f2ec;
+  box-shadow: 0 18px 46px rgba(0, 0, 0, .38);
+}
+
+:root[data-theme="night"] .ai-editor-toolbar .ai-editor-more-menu button:hover:not(:disabled),
+:root[data-theme="night"] .ai-editor-toolbar .ai-editor-more-menu button:focus-visible:not(:disabled) {
+  background: rgba(245, 242, 236, .1);
+  color: #f5f2ec;
+}
+
+:root[data-theme="night"] .ai-editor-more-separator {
+  background: rgba(245, 242, 236, .1);
+}
+
+:root[data-theme="night"] .ai-editor-ai-toggle small,
+:root[data-theme="night"] .ai-enable-dialog p {
+  color: rgba(245, 242, 236, .64);
+}
+
+:root[data-theme="night"] .ai-editor-ai-toggle em {
+  background: rgba(245, 242, 236, .18);
+}
+
+:root[data-theme="night"] .ai-editor-ai-toggle em.is-on {
+  background: #f5f2ec;
+}
+
+:root[data-theme="night"] .ai-editor-ai-toggle em::after {
+  background: #1b1c20;
 }
 
 :root[data-theme="night"] .ai-editor-toolbar-tooltip {
@@ -3264,12 +3580,24 @@ body:has(.ai-project-editor) {
 }
 
 :root[data-theme="night"] .ai-publish-dialog input,
-:root[data-theme="night"] .ai-publish-dialog textarea,
-:root[data-theme="night"] .ai-publish-tags button,
-:root[data-theme="night"] .ai-publish-visibility button {
+:root[data-theme="night"] .ai-publish-dialog textarea {
   border-color: rgba(245, 242, 236, .12);
   background: rgba(245, 242, 236, .08);
   color: #f5f2ec;
+}
+
+:root[data-theme="night"] .ai-publish-tags button,
+:root[data-theme="night"] .ai-publish-visibility button {
+  border-color: rgba(245, 242, 236, .18);
+  background: rgba(245, 242, 236, .08);
+  color: #f5f2ec;
+}
+
+:root[data-theme="night"] .ai-publish-tags button.is-active,
+:root[data-theme="night"] .ai-publish-visibility button.is-active {
+  border-color: #f5f2ec;
+  background: #f5f2ec;
+  color: #111216;
 }
 
 :root[data-theme="night"] .ai-publish-cover-box {
@@ -3292,26 +3620,6 @@ body:has(.ai-project-editor) {
   background: rgba(125, 180, 255, .12);
 }
 
-:root[data-theme="night"] .ai-publish-tags button.is-active,
-:root[data-theme="night"] .ai-publish-visibility button.is-active {
-  border-color: rgba(245, 242, 236, .22);
-  background: rgba(245, 242, 236, .14);
-  color: #f5f2ec;
-}
-
-:root[data-theme="night"] .ai-publish-tags button.is-active {
-  border-color: #f5f2ec;
-  background: #f5f2ec;
-  color: #111216;
-}
-
-:root[data-theme="night"] .ai-publish-result {
-  background: rgba(91, 224, 170, .12);
-  color: #8debc7;
-}
-
-:root[data-theme="night"] .ai-publish-result a,
-:root[data-theme="night"] .ai-publish-result button,
 :root[data-theme="night"] .ai-publish-dialog footer button:last-child {
   background: #f5f2ec;
   color: #111216;
@@ -3320,4 +3628,15 @@ body:has(.ai-project-editor) {
 :root[data-theme="night"] .ai-publish-dialog footer button {
   background: rgba(245, 242, 236, .1);
   color: #f5f2ec;
+}
+
+:root[data-theme="night"] .ai-publish-result {
+  background: rgba(91, 224, 170, .12);
+  color: #8debc7;
+}
+
+:root[data-theme="night"] .ai-publish-result a,
+:root[data-theme="night"] .ai-publish-result button {
+  background: #f5f2ec;
+  color: #111216;
 }

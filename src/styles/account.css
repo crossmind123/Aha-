@@ -696,6 +696,27 @@
   color: inherit;
   box-shadow: none;
   text-align: left;
+  cursor: default;
+}
+
+.profile-route-page .published-work-card[aria-busy="true"] {
+  opacity: .72;
+}
+
+.profile-route-page .published-work-card:focus-within {
+  outline-color: rgba(25, 26, 31, 0.16);
+}
+
+.profile-route-page .published-work-open {
+  width: 100%;
+  display: block;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
 }
 
 .profile-route-page .published-work-card .aha-work-cover {
@@ -743,6 +764,44 @@
 .profile-route-page .published-idea-card footer span:last-child {
   margin-left: 0;
   color: inherit;
+}
+
+.profile-route-page .published-work-delete {
+  width: 30px;
+  height: 30px;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-left: 0;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--account-muted);
+  cursor: pointer;
+}
+
+.profile-route-page .published-work-delete:hover {
+  background: rgba(25, 26, 31, .07);
+  color: var(--account-text);
+}
+
+.profile-route-page .published-work-delete:disabled {
+  cursor: progress;
+  opacity: .55;
+}
+
+:root[data-theme="night"] .profile-route-page .published-work-delete {
+  color: rgba(245, 242, 236, .58);
+}
+
+:root[data-theme="night"] .profile-route-page .published-work-delete:hover {
+  background: rgba(245, 242, 236, .12);
+  color: #fff;
+}
+
+:root[data-theme="night"] .profile-route-page .published-work-card:focus-within {
+  outline-color: rgba(245, 242, 236, 0.2);
 }
 
 .profile-route-page .published-idea-card {
@@ -1127,11 +1186,13 @@
   color: var(--account-text);
 }
 
-.account-delete-confirm-overlay {
+.create-delete-overlay.account-delete-confirm-overlay,
+.create-delete-overlay.account-post-delete-overlay {
   z-index: 220;
 }
 
-.account-delete-confirm-dialog {
+.create-delete-dialog.account-delete-confirm-dialog,
+.create-delete-dialog.account-post-delete-dialog {
   width: min(460px, 100%);
 }
 

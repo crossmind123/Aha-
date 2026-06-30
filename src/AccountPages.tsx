@@ -11,6 +11,7 @@ import {
   Lightbulb,
   MessageCircle,
   Pencil,
+  Trash2,
   X,
 } from 'lucide-react'
 import {
@@ -34,6 +35,7 @@ import {
   type ApiPost,
   type UserMe,
 } from './lib/api'
+import { deleteAiTool } from './lib/aiWorkspaceApi'
 import { createPortal } from 'react-dom'
 import { readTheme, writeTheme, type ThemeMode } from './theme'
 import { requestGuideAfterRegister } from './lib/tutorial'
@@ -582,6 +584,7 @@ async function createCroppedAvatarFile(
 
 type AccountItem = {
   id: string
+  aiToolId?: string
   title: string
   excerpt: string
   body: string
@@ -735,7 +738,29 @@ function compactPostText(value: string | null | undefined, maxLength: number) {
   return text.length > maxLength ? `${text.slice(0, maxLength)}...` : text
 }
 
+function aiToolIdFromRenderUrl(value?: string | null) {
+  if (!value) return ''
+  try {
+    const parsed = new URL(value, window.location.origin)
+    const match = parsed.pathname.match(/\/api\/ai-tools\/([^/]+)\/render(?:\/|$)?/)
+    return match?.[1] ? decodeURIComponent(match[1]) : ''
+  } catch {
+    const match = value.match(/\/api\/ai-tools\/([^/]+)\/render(?:\/|$)?/)
+    return match?.[1] ? decodeURIComponent(match[1]) : ''
+  }
+}
+
+function aiToolIdFromPost(post: ApiPost) {
+  const aiTool = post.ai_tool ?? post.aiTool ?? null
+  return aiTool?.tool_id
+    ?? aiTool?.toolId
+    ?? aiToolIdFromRenderUrl(aiTool?.render_url ?? aiTool?.renderUrl)
+    ?? aiToolIdFromRenderUrl(post.render_url ?? post.renderUrl ?? post.web_project_render_url ?? post.webProjectRenderUrl)
+    ?? ''
+}
+
 function itemFromPost(post: ApiPost): AccountItem {
+  const aiToolId = aiToolIdFromPost(post)
   const kind: AccountItem['kind'] = post.type === 'html'
     ? 'html'
     : post.content_type === 'HTML' || post.content_type === 'AI_TOOL'
@@ -763,6 +788,7 @@ function itemFromPost(post: ApiPost): AccountItem {
   ].filter((url): url is string => Boolean(url))))
   return {
     id: String(post.id),
+    aiToolId: aiToolId || undefined,
     title: compactPostText(post.title || post.excerpt || post.plain_body || stripPostHtml(post.body || post.html), 34) || (kind === 'html' ? '未命名作品' : '未命名想法'),
     excerpt: compactPostText(plainText, 92),
     body,
@@ -1187,6 +1213,7 @@ function ProfilePage({
   const [likedCount, setLikedCount] = useState(0)
   const [loading, setLoading] = useState(true)
   const [postAction, setPostAction] = useState<PostActionState>(null)
+  const [deleteTarget, setDeleteTarget] = useState<AccountItem | null>(null)
   const [notice, setNotice] = useState('')
 
   useEffect(() => {
@@ -1202,9 +1229,9 @@ function ProfilePage({
       return
     }
     try {
-      const currentPostsRequest = fetchMyPosts({ size: 50 }).catch(() => null)
+      const currentPostsRequest = fetchMyPosts({ size: 50, fresh: true }).catch(() => null)
       const likedPostsRequest = fetchMyLikedPosts({ size: 50 }).catch(() => null)
-      const approvedPostsRequest = fetchMyPosts({ size: 1, status: 'APPROVED' }).catch(() => null)
+      const approvedPostsRequest = fetchMyPosts({ size: 1, status: 'APPROVED', fresh: true }).catch(() => null)
       const [me, postsPage, likedPage, approvedPage] = await Promise.all([
         fetchMe(),
         currentPostsRequest,
@@ -1295,11 +1322,19 @@ function ProfilePage({
     }
   }
 
-  async function removePost(item: AccountItem) {
-    if (!window.confirm('确认删除这条发布？')) return
+  function removePost(item: AccountItem) {
+    if (postAction) return
+    setDeleteTarget(item)
+  }
+
+  async function confirmRemovePost() {
+    const item = deleteTarget
+    if (!item || postAction) return
     setPostAction({ id: item.id, action: 'delete' })
     try {
-      await deletePost(item.id)
+      if (item.aiToolId) await deleteAiTool(item.aiToolId)
+      else await deletePost(item.id)
+      setDeleteTarget(null)
       setNotice('发布已删除')
       await loadProfile()
     } catch (error) {
@@ -1324,6 +1359,10 @@ function ProfilePage({
   }
 
   function viewPost(item: AccountItem) {
+    if (item.kind === 'html') {
+      window.open(item.detailRoute, '_blank', 'noopener,noreferrer')
+      return
+    }
     window.location.href = item.detailRoute
   }
 
@@ -1357,6 +1396,31 @@ function ProfilePage({
           {notice && <p className="profile-route-notice" role="status">{notice}</p>}
         </section>
       </section>
+      {deleteTarget ? createPortal((
+        <div className="create-delete-overlay account-post-delete-overlay" role="presentation" onMouseDown={(event) => {
+          if (event.target === event.currentTarget && !postAction) setDeleteTarget(null)
+        }}>
+          <section
+            className="create-delete-dialog account-post-delete-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="account-post-delete-title"
+            onMouseDown={(event) => event.stopPropagation()}
+          >
+            <button type="button" aria-label="关闭删除确认" disabled={Boolean(postAction)} onClick={() => setDeleteTarget(null)}>
+              <X size={18} />
+            </button>
+            <h2 id="account-post-delete-title">删除作品</h2>
+            <p>删除后，这个作品会从个人中心列表里移除。</p>
+            <footer>
+              <button type="button" disabled={Boolean(postAction)} onClick={() => setDeleteTarget(null)}>取消</button>
+              <button type="button" disabled={Boolean(postAction)} onClick={() => void confirmRemovePost()}>
+                {postAction?.action === 'delete' ? '删除中' : '删除'}
+              </button>
+            </footer>
+          </section>
+        </div>
+      ), document.body) : null}
     </main>
   )
 }
@@ -2308,18 +2372,20 @@ function PublishedPage({
 
     if (item.kind === 'html') {
       return (
-        <button className="aha-work-card published-work-card" type="button" key={item.id} onClick={() => onViewPost(item)}>
-          <div className="aha-work-cover">
-            {item.imageUrl ? (
-              <img src={item.imageUrl} alt="" loading="lazy" />
-            ) : (
-              <div className="aha-work-cover-fallback">
-                <Code2 size={34} />
-                <span>Web Work</span>
-              </div>
-            )}
-          </div>
-          <h2>{item.title}</h2>
+        <article className="aha-work-card published-work-card" key={item.id} aria-busy={postAction?.id === item.id}>
+          <button className="published-work-open" type="button" onClick={() => onViewPost(item)}>
+            <div className="aha-work-cover">
+              {item.imageUrl ? (
+                <img src={item.imageUrl} alt="" loading="lazy" />
+              ) : (
+                <div className="aha-work-cover-fallback">
+                  <Code2 size={34} />
+                  <span>Web Work</span>
+                </div>
+              )}
+            </div>
+            <h2>{item.title}</h2>
+          </button>
           <footer>
             <span className="aha-work-author">
               <MiniAuthorAvatar src={item.authorAvatarUrl} name={item.source} />
@@ -2327,8 +2393,20 @@ function PublishedPage({
             </span>
             <span><Heart size={15} /> {item.likes}</span>
             <span><MessageCircle size={15} /> {item.comments}</span>
+            {isPublished ? (
+              <button
+                className="published-work-delete"
+                type="button"
+                aria-label="删除作品"
+                title="删除"
+                disabled={Boolean(postAction)}
+                onClick={() => onDeletePost(item)}
+              >
+                <Trash2 size={15} />
+              </button>
+            ) : null}
           </footer>
-        </button>
+        </article>
       )
     }
 

@@ -1,0 +1,239 @@
+export type LycheeRuntimeCapability = 'chat' | 'image'
+
+export type LycheeRuntimeRequestMessage = {
+  type: 'lychee_ai_runtime_request'
+  requestId: string
+  workspaceId?: string
+  capability: LycheeRuntimeCapability
+  agentId?: string
+  payload: Record<string, unknown>
+}
+
+export type LycheeRuntimeResponseMessage = {
+  type: 'lychee_ai_runtime_response'
+  requestId: string
+  ok: boolean
+  payload?: unknown
+  result?: unknown
+  error?: {
+    code?: string
+    message: string
+  }
+  message?: string
+}
+
+export type LycheeRuntimeInstallOptions = {
+  capabilities: readonly LycheeRuntimeCapability[]
+  workspaceId?: string
+  timeoutMs?: number
+  handleRequest?: (message: LycheeRuntimeRequestMessage) => Promise<unknown>
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value))
+}
+
+function runtimeRequestId() {
+  return `lychee-runtime-${Date.now()}-${Math.random().toString(36).slice(2)}`
+}
+
+function readStringField(record: Record<string, unknown>, ...keys: string[]) {
+  for (const key of keys) {
+    const value = record[key]
+    if (typeof value === 'string' && value.trim()) return value.trim()
+  }
+  return ''
+}
+
+function normalizeRuntimePayload(input: unknown, options: unknown, agentId = '') {
+  const payload: Record<string, unknown> = isRecord(input)
+    ? { ...input }
+    : Array.isArray(input)
+      ? { messages: input }
+      : { prompt: String(input ?? '') }
+  if (isRecord(options)) Object.assign(payload, options)
+  const selectedAgentId = readStringField(payload, 'agent_id', 'agentId') || agentId
+  if (selectedAgentId) {
+    payload.agent_id = selectedAgentId
+    payload.agentId = selectedAgentId
+  }
+  return payload
+}
+
+export function readLycheeRuntimeCapabilities(configText: string): LycheeRuntimeCapability[] {
+  try {
+    const config = JSON.parse(configText) as unknown
+    if (!isRecord(config)) return []
+    const capabilities = new Set<LycheeRuntimeCapability>()
+    if (Array.isArray(config.capabilities)) {
+      config.capabilities.forEach((item) => {
+        if (item === 'chat' || item === 'image') capabilities.add(item)
+      })
+    }
+    if (Array.isArray(config.agents)) {
+      config.agents.forEach((agent) => {
+        if (!isRecord(agent) || !Array.isArray(agent.capabilities)) return
+        agent.capabilities.forEach((item) => {
+          if (item === 'chat' || item === 'image') capabilities.add(item)
+        })
+      })
+    }
+    return Array.from(capabilities)
+  } catch {
+    return []
+  }
+}
+
+export function installLycheeRuntimeApi(targetWindow: Window, options: LycheeRuntimeInstallOptions) {
+  const capabilities = new Set(options.capabilities)
+  const timeoutMs = Math.max(1_000, options.timeoutMs ?? 60_000)
+  const target = targetWindow as Window & {
+    lychee?: Record<string, unknown>
+  }
+
+  function request(capability: LycheeRuntimeCapability, payload: Record<string, unknown>, agentId = '') {
+    if (!capabilities.has(capability)) {
+      return Promise.reject(new Error(`AI ${capability} is not available`))
+    }
+
+    const requestId = runtimeRequestId()
+    const message = {
+      type: 'lychee_ai_runtime_request',
+      requestId,
+      workspaceId: options.workspaceId,
+      capability,
+      agentId: readStringField(payload, 'agent_id', 'agentId') || agentId || undefined,
+      payload,
+    } satisfies LycheeRuntimeRequestMessage
+
+    if (options.handleRequest) return options.handleRequest(message)
+
+    return new Promise<unknown>((resolve, reject) => {
+      const cleanup = () => {
+        targetWindow.clearTimeout(timer)
+        targetWindow.removeEventListener('message', handleMessage)
+      }
+      const timer = targetWindow.setTimeout(() => {
+        cleanup()
+        reject(new Error('AI request timed out'))
+      }, timeoutMs)
+      const handleMessage = (event: MessageEvent) => {
+        const data = event.data
+        if (!isRecord(data) || data.type !== 'lychee_ai_runtime_response' || data.requestId !== requestId) return
+        cleanup()
+        if (data.ok) {
+          resolve('payload' in data ? data.payload : data.result)
+        } else {
+          const error = isRecord(data.error) ? data.error : null
+          const errorMessage = error && typeof error.message === 'string' && error.message.trim()
+            ? error.message
+            : typeof data.message === 'string' && data.message.trim()
+              ? data.message
+              : 'AI request failed'
+          reject(new Error(errorMessage))
+        }
+      }
+
+      targetWindow.addEventListener('message', handleMessage)
+      targetWindow.parent.postMessage(message, '*')
+    })
+  }
+
+  target.lychee = {
+    ...(isRecord(target.lychee) ? target.lychee : {}),
+    ai: {
+      available(capability?: unknown) {
+        if (capability === undefined) return capabilities.size > 0
+        return capability === 'chat' || capability === 'image' ? capabilities.has(capability) : false
+      },
+      chat(input: unknown, requestOptions?: unknown) {
+        return request('chat', normalizeRuntimePayload(input, requestOptions))
+      },
+      image(input: unknown, requestOptions?: unknown) {
+        return request('image', normalizeRuntimePayload(input, requestOptions))
+      },
+      editImage(input: unknown, requestOptions?: unknown) {
+        return request('image', normalizeRuntimePayload(input, requestOptions))
+      },
+      agent(agentId: unknown) {
+        const selectedAgentId = typeof agentId === 'string' ? agentId.trim() : ''
+        return {
+          chat(input: unknown, requestOptions?: unknown) {
+            return request('chat', normalizeRuntimePayload(input, requestOptions, selectedAgentId), selectedAgentId)
+          },
+          image(input: unknown, requestOptions?: unknown) {
+            return request('image', normalizeRuntimePayload(input, requestOptions, selectedAgentId), selectedAgentId)
+          },
+          editImage(input: unknown, requestOptions?: unknown) {
+            return request('image', normalizeRuntimePayload(input, requestOptions, selectedAgentId), selectedAgentId)
+          },
+        }
+      },
+    },
+  }
+
+  try {
+    targetWindow.dispatchEvent(new Event('lychee_ai_runtime_ready'))
+    targetWindow.dispatchEvent(new Event('focus'))
+  } catch {
+    // Best-effort signal for generated pages that re-check runtime readiness on focus.
+  }
+}
+
+export function isLycheeRuntimeRequestMessage(value: unknown): value is LycheeRuntimeRequestMessage {
+  if (!isRecord(value)) return false
+  return value.type === 'lychee_ai_runtime_request'
+    && typeof value.requestId === 'string'
+    && value.requestId.trim().length > 0
+    && (value.capability === 'chat' || value.capability === 'image')
+}
+
+export function lycheeRuntimePayloadWithRequestId(message: LycheeRuntimeRequestMessage): Record<string, unknown> {
+  const payload = isRecord(message.payload) ? { ...message.payload } : {}
+  if (typeof payload.request_id !== 'string' && typeof payload.requestId !== 'string') {
+    payload.request_id = message.requestId
+  }
+  const agentId = readStringField(payload, 'agent_id', 'agentId') || message.agentId || ''
+  if (agentId) {
+    payload.agent_id = agentId
+    payload.agentId = agentId
+  }
+  return payload
+}
+
+export function lycheeRuntimeRemainingBalance(result: unknown) {
+  if (!isRecord(result)) return null
+  const value = result.remainingLycheeCount ?? result.remaining_lychee_count
+  return typeof value === 'number' && Number.isFinite(value) ? value : null
+}
+
+export function isLycheeRuntimeAuthError(error: unknown) {
+  const raw = error instanceof Error ? error.message : String(error)
+  return raw.includes('返回 401') || raw.includes('UNAUTHORIZED')
+}
+
+export function normalizeLycheeRuntimeError(error: unknown) {
+  const raw = error instanceof Error ? error.message : String(error)
+  if (raw.includes('UNAUTHORIZED') || raw.includes('返回 401')) return '请先登录后再使用 AI。'
+  if (raw.includes('LYCHEE_INSUFFICIENT') || raw.includes('返回 402')) return '余额不足'
+  if (raw.includes('AI_WORKSPACE_RUNTIME_CHAT_DISABLED') || raw.includes('AI_TOOL_RUNTIME_CHAT_DISABLED')) {
+    return '这个作品没有启用 AI 对话能力。'
+  }
+  if (raw.includes('AI_WORKSPACE_RUNTIME_IMAGE_DISABLED') || raw.includes('AI_TOOL_RUNTIME_IMAGE_DISABLED')) {
+    return '这个作品没有启用 AI 生图能力。'
+  }
+  if (raw.includes('AI_WORKSPACE_RUNTIME_AGENT_NOT_FOUND') || raw.includes('AI_TOOL_RUNTIME_AGENT_NOT_FOUND')) {
+    return '指定的 AI 助手不存在。'
+  }
+  return raw.replace(/^.* 返回 \d+:\s*/, '') || 'AI 请求失败，请稍后重试。'
+}
+
+export function runtimeErrorCodeFromMessage(message: string, scope: 'workspace' | 'tool' = 'tool') {
+  const prefix = scope === 'workspace' ? 'AI_WORKSPACE' : 'AI_TOOL'
+  if (message.includes('请先登录')) return 'UNAUTHORIZED'
+  if (message.includes('余额不足')) return 'LYCHEE_INSUFFICIENT'
+  if (message.includes('没有启用 AI 对话能力')) return `${prefix}_RUNTIME_CHAT_DISABLED`
+  if (message.includes('没有启用 AI 生图能力')) return `${prefix}_RUNTIME_IMAGE_DISABLED`
+  if (message.includes('指定的 AI 助手不存在')) return `${prefix}_RUNTIME_AGENT_NOT_FOUND`
+  return 'AI_RUNTIME_ERROR'
+}

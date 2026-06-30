@@ -19,6 +19,7 @@ export type AiWorkspaceProject = {
   workspace_id: string
   title: string
   description?: string | null
+  ai_enabled?: boolean
   cover_url: string | null
   status: AiWorkspaceStatus
   codex_thread_id: string | null
@@ -63,9 +64,39 @@ export type AiWorkspaceDetail = {
   running: boolean
 }
 
+export type AiRuntimeAgentConfig = {
+  id: string
+  name?: string
+  capabilities: Array<'chat' | 'image' | (string & {})>
+  systemPrompt?: string
+  system_prompt?: string
+  modelTier?: AiWorkspaceModelTier
+  model_tier?: AiWorkspaceModelTier
+  imageStylePrompt?: string
+  image_style_prompt?: string
+}
+
+export type AiRuntimeConfig = {
+  name?: string
+  capabilities?: Array<'chat' | 'image' | (string & {})>
+  systemPrompt?: string
+  system_prompt?: string
+  modelTier?: AiWorkspaceModelTier
+  model_tier?: AiWorkspaceModelTier
+  imageStylePrompt?: string
+  image_style_prompt?: string
+  defaultAgentId?: string
+  default_agent_id?: string
+  agents?: AiRuntimeAgentConfig[]
+}
+
 export type CreateAiWorkspaceInput = {
   title?: string
   description?: string
+  ai_enabled?: boolean
+  aiEnabled?: boolean
+  ai_runtime?: AiRuntimeConfig
+  aiRuntime?: AiRuntimeConfig
 }
 
 export type AiWorkspaceModelOption = {
@@ -221,6 +252,18 @@ export type AiWorkspacePreviewToken = {
   expires_at: string
 }
 
+export type AiRuntimeResponse = {
+  image_url?: string
+  imageUrl?: string
+  url?: string
+  images?: unknown[]
+  storage_key?: string
+  storageKey?: string
+  remainingLycheeCount?: number
+  remaining_lychee_count?: number
+  [key: string]: unknown
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value && typeof value === 'object' && !Array.isArray(value))
 }
@@ -238,8 +281,87 @@ function readNullableStringField(record: Record<string, unknown>, ...keys: strin
   return value || null
 }
 
+type RuntimeImageUploadFile = Blob & { name?: string }
+
+function isRuntimeImageUploadFile(value: unknown): value is RuntimeImageUploadFile {
+  if (!value || typeof value !== 'object') return false
+  if (typeof Blob !== 'undefined' && value instanceof Blob) return true
+  const fileLike = value as { arrayBuffer?: unknown; size?: unknown; slice?: unknown; type?: unknown }
+  return typeof fileLike.arrayBuffer === 'function'
+    && typeof fileLike.slice === 'function'
+    && typeof fileLike.size === 'number'
+    && typeof fileLike.type === 'string'
+}
+
+function runtimeImageUploadExtension(file: RuntimeImageUploadFile) {
+  const rawName = typeof file.name === 'string' ? file.name.trim() : ''
+  const nameMatch = rawName.match(/\.(png|jpe?g|webp|gif|avif)$/i)
+  if (nameMatch) {
+    const extension = nameMatch[1].toLowerCase()
+    return extension === 'jpeg' ? 'jpg' : extension
+  }
+  const mime = typeof file.type === 'string' ? file.type.toLowerCase() : ''
+  if (mime.includes('png')) return 'png'
+  if (mime.includes('webp')) return 'webp'
+  if (mime.includes('gif')) return 'gif'
+  if (mime.includes('avif')) return 'avif'
+  return 'jpg'
+}
+
+function runtimeImageUploadFilename(file: RuntimeImageUploadFile, index: number) {
+  return `image-${index + 1}.${runtimeImageUploadExtension(file)}`
+}
+
+function runtimeImageUploadBlob(file: RuntimeImageUploadFile) {
+  const type = typeof file.type === 'string' && file.type ? file.type : 'application/octet-stream'
+  return new Blob([file], { type })
+}
+
+function runtimeImageFilesFromPayload(payload: Record<string, unknown>) {
+  const rawImages = payload.images
+  const images = Array.isArray(rawImages) ? rawImages : rawImages ? [rawImages] : []
+  return images.filter(isRuntimeImageUploadFile).slice(0, 3)
+}
+
+function runtimeImagePayloadHasFiles(payload: Record<string, unknown>) {
+  return runtimeImageFilesFromPayload(payload).length > 0
+}
+
+function buildRuntimeImageEditForm(payload: Record<string, unknown>) {
+  const form = new FormData()
+  const requestId = readStringField(payload, 'request_id', 'requestId')
+  const agentId = readStringField(payload, 'agent_id', 'agentId')
+  const prompt = readStringField(payload, 'prompt')
+  const size = readStringField(payload, 'size')
+  const quality = readStringField(payload, 'quality')
+  const style = readStringField(payload, 'style')
+  if (requestId) form.append('request_id', requestId)
+  if (agentId) form.append('agent_id', agentId)
+  form.append('prompt', prompt)
+  if (size) form.append('size', size)
+  if (quality) form.append('quality', quality)
+  if (style) form.append('style', style)
+  runtimeImageFilesFromPayload(payload).forEach((file, index) => {
+    form.append('images', runtimeImageUploadBlob(file), runtimeImageUploadFilename(file, index))
+  })
+  return form
+}
+
 function hasAnyField(record: Record<string, unknown>, ...keys: string[]) {
   return keys.some((key) => Object.prototype.hasOwnProperty.call(record, key))
+}
+
+function readOptionalBooleanField(record: Record<string, unknown>, ...keys: string[]) {
+  for (const key of keys) {
+    const value = record[key]
+    if (typeof value === 'boolean') return value
+    if (typeof value === 'string') {
+      const normalized = value.trim().toLowerCase()
+      if (normalized === 'true') return true
+      if (normalized === 'false') return false
+    }
+  }
+  return undefined
 }
 
 function normalizePageResponse<T>(payload: unknown, page: number, size: number): PageResponse<T> {
@@ -280,6 +402,7 @@ function normalizeAiWorkspaceProject(value: unknown): AiWorkspaceProject | null 
     description: hasAnyField(value, 'description', 'workspaceDescription')
       ? readNullableStringField(value, 'description', 'workspaceDescription')
       : undefined,
+    ai_enabled: readOptionalBooleanField(value, 'ai_enabled', 'aiEnabled'),
     cover_url: readNullableStringField(value, 'cover_url', 'coverUrl'),
     status: readStringField(value, 'status') || 'IDLE',
     codex_thread_id: readNullableStringField(value, 'codex_thread_id', 'codexThreadId'),
@@ -294,6 +417,37 @@ function normalizeAiWorkspaceProjectOrThrow(value: unknown): AiWorkspaceProject 
   const project = normalizeAiWorkspaceProject(value)
   if (!project) throw new Error('AI_WORKSPACE_PROJECT_INVALID')
   return project
+}
+
+function normalizeAiRuntimeResponse(value: unknown): AiRuntimeResponse {
+  if (!isRecord(value)) return {} as AiRuntimeResponse
+  const response: AiRuntimeResponse = { ...value }
+  const imageUrl = readStringField(response, 'image_url', 'imageUrl', 'url')
+  if (imageUrl) {
+    response.image_url = response.image_url || imageUrl
+    response.imageUrl = response.imageUrl || imageUrl
+    response.url = response.url || imageUrl
+    if (!Array.isArray(response.images)) {
+      response.images = [{
+        url: imageUrl,
+        imageUrl,
+        image_url: imageUrl,
+        storageKey: response.storageKey ?? response.storage_key,
+        storage_key: response.storage_key ?? response.storageKey,
+      }]
+    }
+  }
+  const storageKey = readStringField(response, 'storage_key', 'storageKey')
+  if (storageKey) {
+    response.storage_key = response.storage_key || storageKey
+    response.storageKey = response.storageKey || storageKey
+  }
+  const remaining = response.remainingLycheeCount ?? response.remaining_lychee_count
+  if (typeof remaining === 'number' && Number.isFinite(remaining)) {
+    response.remainingLycheeCount = remaining
+    response.remaining_lychee_count = remaining
+  }
+  return response
 }
 
 function workspacePath(workspaceId: string, suffix = '') {
@@ -402,11 +556,15 @@ export async function fetchAiWorkspaces(params: AiWorkspaceListParams = {}): Pro
 }
 
 export async function createAiWorkspace(input: CreateAiWorkspaceInput = {}): Promise<AiWorkspaceProject> {
+  const aiEnabled = input.ai_enabled ?? input.aiEnabled
+  const aiRuntime = input.ai_runtime ?? input.aiRuntime
   const payload = await apiFetch('/api/ai-workspaces', {
     method: 'POST',
     body: JSON.stringify({
       title: input.title?.trim() || undefined,
       description: input.description?.trim() || undefined,
+      ai_enabled: aiEnabled,
+      ai_runtime: aiRuntime,
     }),
   })
   return normalizeAiWorkspaceProjectOrThrow(payload)
@@ -416,6 +574,14 @@ export async function updateAiWorkspaceTitle(workspaceId: string, title: string)
   const payload = await apiFetch(workspacePath(workspaceId), {
     method: 'PATCH',
     body: JSON.stringify({ title: title.trim() }),
+  })
+  return normalizeAiWorkspaceProjectOrThrow(payload)
+}
+
+export async function updateAiWorkspaceAiEnabled(workspaceId: string, enabled: boolean): Promise<AiWorkspaceProject> {
+  const payload = await apiFetch(workspacePath(workspaceId), {
+    method: 'PATCH',
+    body: JSON.stringify({ ai_enabled: enabled }),
   })
   return normalizeAiWorkspaceProjectOrThrow(payload)
 }
@@ -580,6 +746,26 @@ export async function publishAiWorkspace(
   })) as PublishAiWorkspaceResponse
 }
 
+export async function runAiWorkspaceRuntimeChat(workspaceId: string, payload: Record<string, unknown>): Promise<AiRuntimeResponse> {
+  return normalizeAiRuntimeResponse(await apiFetch(workspacePath(workspaceId, '/runtime/chat'), {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  }))
+}
+
+export async function runAiWorkspaceRuntimeImage(workspaceId: string, payload: Record<string, unknown>): Promise<AiRuntimeResponse> {
+  if (runtimeImagePayloadHasFiles(payload)) {
+    return normalizeAiRuntimeResponse(await apiFetch(workspacePath(workspaceId, '/runtime/images/edit'), {
+      method: 'POST',
+      body: buildRuntimeImageEditForm(payload),
+    }))
+  }
+  return normalizeAiRuntimeResponse(await apiFetch(workspacePath(workspaceId, '/runtime/images/generate'), {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  }))
+}
+
 export async function fetchAiTools(params: AiToolListParams = {}): Promise<PageResponse<AiToolSummary>> {
   const page = params.page ?? 0
   const size = Math.max(1, Math.min(params.size ?? 20, 50))
@@ -597,9 +783,33 @@ export async function fetchAiToolDetail(toolId: string): Promise<AiToolDetail> {
   return (await apiFetch(`/api/ai-tools/${encodeURIComponent(toolId)}`, { auth: 'optional' })) as AiToolDetail
 }
 
+export async function deleteAiTool(toolId: string): Promise<void> {
+  await apiFetch(`/api/ai-tools/${encodeURIComponent(toolId)}`, { method: 'DELETE' })
+}
+
 export function aiToolAssetPath(toolId: string, versionId: string, path: string) {
   const cleanPath = encodeWorkspaceRelativePath(path)
   return `/api/ai-tools/${encodeURIComponent(toolId)}/versions/${encodeURIComponent(versionId)}/assets/${cleanPath}`
+}
+
+export async function runAiToolRuntimeChat(toolId: string, payload: Record<string, unknown>): Promise<AiRuntimeResponse> {
+  return normalizeAiRuntimeResponse(await apiFetch(`/api/ai-tools/${encodeURIComponent(toolId)}/runtime/chat`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  }))
+}
+
+export async function runAiToolRuntimeImage(toolId: string, payload: Record<string, unknown>): Promise<AiRuntimeResponse> {
+  if (runtimeImagePayloadHasFiles(payload)) {
+    return normalizeAiRuntimeResponse(await apiFetch(`/api/ai-tools/${encodeURIComponent(toolId)}/runtime/images/edit`, {
+      method: 'POST',
+      body: buildRuntimeImageEditForm(payload),
+    }))
+  }
+  return normalizeAiRuntimeResponse(await apiFetch(`/api/ai-tools/${encodeURIComponent(toolId)}/runtime/images/generate`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  }))
 }
 
 export async function streamAiWorkspace(

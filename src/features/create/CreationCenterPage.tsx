@@ -7,6 +7,7 @@ import {
   Pencil,
   Plus,
   Search,
+  Sparkles,
   Trash2,
   X,
 } from 'lucide-react'
@@ -108,7 +109,7 @@ function NewWorkspaceCard({
   onCreate: () => void
 }) {
   return (
-    <button className="create-new-web-card" type="button" onClick={onCreate} disabled={creating || disabled}>
+    <button className="create-new-web-card surface-workspace-create" type="button" onClick={onCreate} disabled={creating || disabled}>
       <div className="aha-work-cover">
         <div className="aha-work-cover-fallback">
           {creating ? <Loader2 size={34} strokeWidth={1.9} /> : <Plus size={34} strokeWidth={1.9} />}
@@ -217,6 +218,7 @@ export function CreationCenterPage({
   const [error, setError] = useState('')
   const [createDialogOpen, setCreateDialogOpen] = useState(false)
   const [createTitle, setCreateTitle] = useState('新建 AI 工作区')
+  const [createAiEnabled, setCreateAiEnabled] = useState(true)
   const [creating, setCreating] = useState(false)
   const [openingWorkspaceId, setOpeningWorkspaceId] = useState('')
   const [renameTarget, setRenameTarget] = useState<AiWorkspaceProject | null>(null)
@@ -319,6 +321,7 @@ export function CreationCenterPage({
     }
     if (creating) return
     setCreateTitle('新建 AI 工作区')
+    setCreateAiEnabled(true)
     setCreateDialogOpen(true)
     setError('')
   }
@@ -337,10 +340,12 @@ export function CreationCenterPage({
     try {
       const workspace = await createAiWorkspace({
         title: title || '新建 AI 工作区',
+        ai_enabled: createAiEnabled,
       })
       setWorkspaces((current) => [workspace, ...current.filter((item) => item.workspace_id !== workspace.workspace_id)])
       setCreateDialogOpen(false)
       setCreateTitle('新建 AI 工作区')
+      setCreateAiEnabled(true)
       const href = projectEditorHref(workspace.workspace_id)
       if (nextWindow) nextWindow.location.href = href
       else window.location.href = href
@@ -497,6 +502,34 @@ export function CreationCenterPage({
                 }}
               />
             </label>
+            <div className="create-workspace-type-options" role="radiogroup" aria-label="网页类型">
+              <button
+                className={`create-workspace-type-option ${createAiEnabled ? '' : 'is-selected'}`}
+                type="button"
+                role="radio"
+                aria-checked={!createAiEnabled}
+                onClick={() => setCreateAiEnabled(false)}
+              >
+                <Code2 size={24} />
+                <span>
+                  <strong>基础应用</strong>
+                  <small>创建适合展示、互动和游戏，应用没有 AI 能力。</small>
+                </span>
+              </button>
+              <button
+                className={`create-workspace-type-option ${createAiEnabled ? 'is-selected' : ''}`}
+                type="button"
+                role="radio"
+                aria-checked={createAiEnabled}
+                onClick={() => setCreateAiEnabled(true)}
+              >
+                <Sparkles size={24} />
+                <span>
+                  <strong>AI 应用</strong>
+                  <small>创建拥有多种 AI 能力的应用。</small>
+                </span>
+              </button>
+            </div>
             <footer>
               <button type="button" onClick={() => setCreateDialogOpen(false)} disabled={creating}>取消</button>
               <button type="button" onClick={() => void createWorkspace()} disabled={creating || !createTitle.trim()}>

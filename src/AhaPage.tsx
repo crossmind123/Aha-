@@ -106,6 +106,10 @@ function navigate(to: string, event?: MouseEvent<HTMLAnchorElement>) {
   window.scrollTo({ top: 0 })
 }
 
+function openWorkDetail(path: string) {
+  window.open(path, '_blank', 'noopener,noreferrer')
+}
+
 function numberLabel(value: number | null | undefined) {
   const count = value ?? 0
   if (count >= 10000) return `${(count / 10000).toFixed(count >= 100000 ? 0 : 1)}万`
@@ -271,11 +275,11 @@ function ActivityWorkCard({
       className={`aha-work-card activity-work-card tone-${index % 5}`}
       role="link"
       tabIndex={0}
-      onClick={() => navigate(openDetailPath)}
+      onClick={() => openWorkDetail(openDetailPath)}
       onKeyDown={(event) => {
         if (event.key === 'Enter' || event.key === ' ') {
           event.preventDefault()
-          navigate(openDetailPath)
+          openWorkDetail(openDetailPath)
         }
       }}
     >
@@ -313,7 +317,7 @@ function ActivityWorkCard({
           type="button"
           onClick={(event) => {
             event.stopPropagation()
-            navigate(openDetailPath)
+            openWorkDetail(openDetailPath)
           }}
         >
           <MessageCircle size={15} /> {numberLabel(postCommentCount(post))}
@@ -819,7 +823,7 @@ export function AhaPage({ showNotice }: { showNotice?: (text: string, kind?: Act
                   </div>
                   {reviewSuggestion ? <p>{reviewSuggestion}</p> : null}
                   {mySubmission.status === 'approved' ? (
-                    <a href={`/works/${encodeURIComponent(mySubmission.postId)}`} onClick={(event) => navigate(`/works/${encodeURIComponent(mySubmission.postId)}`, event)}>
+                    <a href={`/works/${encodeURIComponent(mySubmission.postId)}`} target="_blank" rel="noreferrer">
                       查看作品 <ExternalLink size={14} />
                     </a>
                   ) : null}
@@ -903,7 +907,7 @@ export function AhaPage({ showNotice }: { showNotice?: (text: string, kind?: Act
     const avatar = award.winnerAvatarUrl ?? postAuthorAvatar(award.post)
     const detailPath = `/works/${encodeURIComponent(id)}`
     return (
-      <a className="activity-award-card" key={award.id} href={detailPath} onClick={(event) => navigate(detailPath, event)}>
+      <a className="activity-award-card" key={award.id} href={detailPath} target="_blank" rel="noreferrer">
         <div className="activity-award-rank">
           <div className="activity-award-rank-title">
             <Trophy size={22} />
