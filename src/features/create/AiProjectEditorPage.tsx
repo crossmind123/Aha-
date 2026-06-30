@@ -665,6 +665,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value && typeof value === 'object' && !Array.isArray(value))
 }
 
+function isMessageEventSourceWindow(source: MessageEventSource | null): source is Window {
+  return Boolean(source && typeof (source as Window).postMessage === 'function' && 'closed' in source)
+}
+
 function readPayloadItem(event: AiWorkspaceEvent) {
   if (!isRecord(event.payload)) return null
   const item = event.payload.item
@@ -3591,32 +3595,33 @@ export function AiProjectEditorPage({
     if (!workspaceId || !canUseWorkspace) return undefined
 
     async function handleRuntimeMessage(event: MessageEvent) {
-      const frameWindow = previewFrameRef.current?.contentWindow
-      if (!frameWindow || event.source !== frameWindow) return
       if (!isLycheeRuntimeRequestMessage(event.data)) return
+      const frameWindow = previewFrameRef.current?.contentWindow
+      if (!frameWindow || event.source !== frameWindow || !isMessageEventSourceWindow(event.source)) return
 
       const request = event.data
+      const requestSource = event.source
       try {
         const payload = lycheeRuntimePayloadWithRequestId(request)
         const result = request.capability === 'image'
           ? await runAiWorkspaceRuntimeImage(workspaceId, payload)
           : await runAiWorkspaceRuntimeChat(workspaceId, payload)
         const remaining = lycheeRuntimeRemainingBalance(result)
-        if (remaining !== null) {
-          setLycheeBalance(remaining)
-        }
-        frameWindow.postMessage({
+        requestSource.postMessage({
           type: 'lychee_ai_runtime_response',
           requestId: request.requestId,
           ok: true,
           payload: result,
           result,
         } satisfies LycheeRuntimeResponseMessage, '*')
+        if (remaining !== null) {
+          window.setTimeout(() => setLycheeBalance(remaining), 0)
+        }
       } catch (error) {
         const message = normalizeLycheeRuntimeError(error)
         if (isLycheeRuntimeAuthError(error)) showNotice?.('请先登录后再使用 AI。')
         else if (message === '余额不足') showNotice?.('余额不足', 'error')
-        frameWindow.postMessage({
+        requestSource.postMessage({
           type: 'lychee_ai_runtime_response',
           requestId: request.requestId,
           ok: false,
@@ -3642,7 +3647,7 @@ export function AiProjectEditorPage({
         : await runAiWorkspaceRuntimeChat(workspaceId, payload)
       const remaining = lycheeRuntimeRemainingBalance(result)
       if (remaining !== null) {
-        setLycheeBalance(remaining)
+        window.setTimeout(() => setLycheeBalance(remaining), 0)
       }
       return result
     } catch (error) {

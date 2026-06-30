@@ -393,6 +393,10 @@ function optionalString(value: unknown) {
   return typeof value === 'string' && value.trim() ? value.trim() : ''
 }
 
+function isMessageEventSourceWindow(source: MessageEventSource | null): source is Window {
+  return Boolean(source && typeof (source as Window).postMessage === 'function' && 'closed' in source)
+}
+
 function postAiTool(post: ApiPost) {
   return post.ai_tool ?? post.aiTool ?? null
 }
@@ -462,14 +466,15 @@ function WorkPreviewFrame({
 
   useEffect(() => {
     async function handleRuntimeMessage(event: MessageEvent) {
-      const frameWindow = frameRef.current?.contentWindow
-      if (!frameWindow || event.source !== frameWindow) return
       if (!isLycheeRuntimeRequestMessage(event.data)) return
+      const frameWindow = frameRef.current?.contentWindow
+      if (!frameWindow || event.source !== frameWindow || !isMessageEventSourceWindow(event.source)) return
 
       const request = event.data
+      const requestSource = event.source
       if (!toolId) {
         const message = '当前作品没有可用 AI 工具。'
-        frameWindow.postMessage({
+        requestSource.postMessage({
           type: 'lychee_ai_runtime_response',
           requestId: request.requestId,
           ok: false,
@@ -483,7 +488,7 @@ function WorkPreviewFrame({
       }
       if (!canUseRuntime) {
         showNotice('请先登录后再使用 AI。')
-        frameWindow.postMessage({
+        requestSource.postMessage({
           type: 'lychee_ai_runtime_response',
           requestId: request.requestId,
           ok: false,
@@ -501,19 +506,20 @@ function WorkPreviewFrame({
         const result = request.capability === 'image'
           ? await runAiToolRuntimeImage(toolId, payload)
           : await runAiToolRuntimeChat(toolId, payload)
-        if (lycheeRuntimeRemainingBalance(result) !== null) refreshCurrentUser()
-        frameWindow.postMessage({
+        const shouldRefreshUser = lycheeRuntimeRemainingBalance(result) !== null
+        requestSource.postMessage({
           type: 'lychee_ai_runtime_response',
           requestId: request.requestId,
           ok: true,
           payload: result,
           result,
         } satisfies LycheeRuntimeResponseMessage, '*')
+        if (shouldRefreshUser) window.setTimeout(refreshCurrentUser, 0)
       } catch (error) {
         const message = normalizeLycheeRuntimeError(error)
         if (isLycheeRuntimeAuthError(error)) showNotice('请先登录后再使用 AI。')
         else if (message === '余额不足') showNotice('余额不足', 'error')
-        frameWindow.postMessage({
+        requestSource.postMessage({
           type: 'lychee_ai_runtime_response',
           requestId: request.requestId,
           ok: false,
