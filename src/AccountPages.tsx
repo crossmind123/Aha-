@@ -25,6 +25,7 @@ import {
   loginRequest,
   logoutRequest,
   normalizeBackendDocumentUrl,
+  postRouteId,
   registerRequest,
   resetPasswordRequest,
   sendSmsCode,
@@ -35,7 +36,6 @@ import {
   type ApiPost,
   type UserMe,
 } from './lib/api'
-import { deleteAiTool } from './lib/aiWorkspaceApi'
 import { createPortal } from 'react-dom'
 import { readTheme, writeTheme, type ThemeMode } from './theme'
 import { requestGuideAfterRegister } from './lib/tutorial'
@@ -584,7 +584,7 @@ async function createCroppedAvatarFile(
 
 type AccountItem = {
   id: string
-  aiToolId?: string
+  routeId: string
   title: string
   excerpt: string
   body: string
@@ -738,40 +738,19 @@ function compactPostText(value: string | null | undefined, maxLength: number) {
   return text.length > maxLength ? `${text.slice(0, maxLength)}...` : text
 }
 
-function aiToolIdFromRenderUrl(value?: string | null) {
-  if (!value) return ''
-  try {
-    const parsed = new URL(value, window.location.origin)
-    const match = parsed.pathname.match(/\/api\/ai-tools\/([^/]+)\/render(?:\/|$)?/)
-    return match?.[1] ? decodeURIComponent(match[1]) : ''
-  } catch {
-    const match = value.match(/\/api\/ai-tools\/([^/]+)\/render(?:\/|$)?/)
-    return match?.[1] ? decodeURIComponent(match[1]) : ''
-  }
-}
-
-function aiToolIdFromPost(post: ApiPost) {
-  const aiTool = post.ai_tool ?? post.aiTool ?? null
-  return aiTool?.tool_id
-    ?? aiTool?.toolId
-    ?? aiToolIdFromRenderUrl(aiTool?.render_url ?? aiTool?.renderUrl)
-    ?? aiToolIdFromRenderUrl(post.render_url ?? post.renderUrl ?? post.web_project_render_url ?? post.webProjectRenderUrl)
-    ?? ''
-}
-
 function itemFromPost(post: ApiPost): AccountItem {
-  const aiToolId = aiToolIdFromPost(post)
+  const routeId = postRouteId(post)
   const kind: AccountItem['kind'] = post.type === 'html'
     ? 'html'
-    : post.content_type === 'HTML' || post.content_type === 'AI_TOOL'
+    : post.content_type === 'HTML' || post.content_type === 'AI_TOOL' || post.content_type === 'AI_SKILL'
       ? 'html'
       : 'quick'
   const plainText = post.excerpt || post.plain_body || stripPostHtml(post.body || post.html) || (kind === 'html' ? '这个作品还没有介绍。' : '这个想法还没有补充。')
   const body = post.body || post.plain_body || post.excerpt || stripPostHtml(post.html) || plainText
   const status = post.status || 'PENDING'
   const detailRoute = kind === 'html'
-    ? `/works/${encodeURIComponent(String(post.id))}`
-    : `/brainstorm/${encodeURIComponent(String(post.id))}`
+    ? `/works/${encodeURIComponent(routeId)}`
+    : `/brainstorm/${encodeURIComponent(routeId)}`
   const source = typeof post.author === 'string' ? post.author : post.author?.nickname || '同学'
   const authorAvatarUrl = typeof post.author === 'string'
     ? null
@@ -788,7 +767,7 @@ function itemFromPost(post: ApiPost): AccountItem {
   ].filter((url): url is string => Boolean(url))))
   return {
     id: String(post.id),
-    aiToolId: aiToolId || undefined,
+    routeId,
     title: compactPostText(post.title || post.excerpt || post.plain_body || stripPostHtml(post.body || post.html), 34) || (kind === 'html' ? '未命名作品' : '未命名想法'),
     excerpt: compactPostText(plainText, 92),
     body,
@@ -1310,7 +1289,7 @@ function ProfilePage({
             body,
             contentType: 'TEXT' as const,
           }
-      await updatePost(item.id, updateBody)
+      await updatePost(item.routeId, updateBody)
       setNotice('发布内容已更新')
       await loadProfile()
       return true
@@ -1332,8 +1311,7 @@ function ProfilePage({
     if (!item || postAction) return
     setPostAction({ id: item.id, action: 'delete' })
     try {
-      if (item.aiToolId) await deleteAiTool(item.aiToolId)
-      else await deletePost(item.id)
+      await deletePost(item.routeId)
       setDeleteTarget(null)
       setNotice('发布已删除')
       await loadProfile()
@@ -1347,7 +1325,7 @@ function ProfilePage({
   async function removeLike(item: AccountItem) {
     setPostAction({ id: item.id, action: 'unlike' })
     try {
-      await unlikePost(item.id)
+      await unlikePost(item.routeId)
       setLiked((current) => current.filter((likedItem) => likedItem.id !== item.id))
       setLikedCount((current) => Math.max(0, current - 1))
       setNotice('已取消点赞')

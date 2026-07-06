@@ -21,11 +21,15 @@ import {
   type AiWorkspaceStatus,
 } from '../../lib/aiWorkspaceApi'
 import { normalizeBackendDocumentUrl } from '../../lib/api'
+import { CreatorCenterPage } from '../creator/CreatorCenterPage'
 
 type CreateCenterUser = {
   name: string
   avatarUrl?: string | null
+  isCreator?: boolean
 } | null
+
+type CreateWorkspaceKind = 'CREATION' | 'SKILL_AUTHORING'
 
 function projectEditorHref(workspaceId: string) {
   return `/create/projects/${encodeURIComponent(workspaceId)}/editor`
@@ -70,6 +74,13 @@ function statusGroup(status: AiWorkspaceStatus) {
   return 'idle'
 }
 
+function workspaceKindLabel(project: AiWorkspaceProject) {
+  const kind = String(project.workspace_kind ?? 'CREATION').toUpperCase()
+  if (kind === 'SKILL_AUTHORING') return 'Skill 创作'
+  if (kind === 'SKILL_USAGE') return 'Skill 使用'
+  return 'AI 工作区'
+}
+
 function friendlyError(error: unknown) {
   const raw = error instanceof Error ? error.message : String(error)
   if (raw.includes('AI_WORKSPACE_DISABLED')) return 'AI 工作区暂未开放，后端开关打开后才能使用。'
@@ -109,16 +120,18 @@ function NewWorkspaceCard({
   onCreate: () => void
 }) {
   return (
-    <button className="create-new-web-card surface-workspace-create" type="button" onClick={onCreate} disabled={creating || disabled}>
-      <div className="aha-work-cover">
-        <div className="aha-work-cover-fallback">
-          {creating ? <Loader2 size={34} strokeWidth={1.9} /> : <Plus size={34} strokeWidth={1.9} />}
-          <span>{creating ? '正在新建工作区' : '新建 AI 工作区'}</span>
+    <div className="create-new-workspace-stack">
+      <button className="create-new-web-card surface-workspace-create" type="button" onClick={onCreate} disabled={creating || disabled}>
+        <div className="aha-work-cover">
+          <div className="aha-work-cover-fallback">
+            {creating ? <Loader2 size={34} strokeWidth={1.9} /> : <Plus size={34} strokeWidth={1.9} />}
+            <span>{creating ? '正在新建工作区' : '新建 AI 工作区'}</span>
+          </div>
         </div>
-      </div>
-      <strong>{creating ? '正在新建工作区' : '新建 AI 工作区'}</strong>
-      <p>第一步：给工作区起一个昵称。</p>
-    </button>
+        <strong>{creating ? '正在新建工作区' : '新建 AI 工作区'}</strong>
+        <p>第一步：给工作区起一个昵称。</p>
+      </button>
+    </div>
   )
 }
 
@@ -194,6 +207,7 @@ function WorkspaceCard({
           </span>
         </span>
         <span className="create-work-right">
+          <small className="create-work-kind">{workspaceKindLabel(project)}</small>
           <time dateTime={project.updated_at}>{dateLabel(project.updated_at)}</time>
           <button type="button" aria-label="删除工作区" title="删除" onClick={() => onDelete(project)}>
             <Trash2 size={15} />
@@ -207,18 +221,22 @@ function WorkspaceCard({
 export function CreationCenterPage({
   authReady = true,
   currentUser,
+  initialView = 'workspace',
 }: {
   authReady?: boolean
   currentUser: CreateCenterUser
+  initialView?: 'workspace' | 'earnings'
 }) {
+  const [activeView, setActiveView] = useState<'workspace' | 'earnings'>(initialView)
   const [query, setQuery] = useState('')
+  const [creatorQuery, setCreatorQuery] = useState('')
   const [debouncedQuery, setDebouncedQuery] = useState('')
   const [workspaces, setWorkspaces] = useState<AiWorkspaceProject[]>([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [createDialogOpen, setCreateDialogOpen] = useState(false)
+  const [createWorkspaceKind, setCreateWorkspaceKind] = useState<CreateWorkspaceKind>('CREATION')
   const [createTitle, setCreateTitle] = useState('新建 AI 工作区')
-  const [createAiEnabled, setCreateAiEnabled] = useState(true)
   const [creating, setCreating] = useState(false)
   const [openingWorkspaceId, setOpeningWorkspaceId] = useState('')
   const [renameTarget, setRenameTarget] = useState<AiWorkspaceProject | null>(null)
@@ -320,8 +338,8 @@ export function CreationCenterPage({
       return
     }
     if (creating) return
+    setCreateWorkspaceKind('CREATION')
     setCreateTitle('新建 AI 工作区')
-    setCreateAiEnabled(true)
     setCreateDialogOpen(true)
     setError('')
   }
@@ -339,13 +357,14 @@ export function CreationCenterPage({
     const nextWindow = window.open('', '_blank')
     try {
       const workspace = await createAiWorkspace({
-        title: title || '新建 AI 工作区',
-        ai_enabled: createAiEnabled,
+        title: title || (createWorkspaceKind === 'SKILL_AUTHORING' ? '新建 Skill' : '新建 AI 工作区'),
+        ai_enabled: true,
+        workspace_kind: createWorkspaceKind,
       })
       setWorkspaces((current) => [workspace, ...current.filter((item) => item.workspace_id !== workspace.workspace_id)])
       setCreateDialogOpen(false)
       setCreateTitle('新建 AI 工作区')
-      setCreateAiEnabled(true)
+      setCreateWorkspaceKind('CREATION')
       const href = projectEditorHref(workspace.workspace_id)
       if (nextWindow) nextWindow.location.href = href
       else window.location.href = href
@@ -411,21 +430,58 @@ export function CreationCenterPage({
 
   const emptyTitle = query.trim() ? '没有匹配的工作区' : '暂无AI工作区'
   const emptyBody = query.trim() ? '换一个关键词试试。' : ''
+  const showCreatorView = Boolean(currentUser)
+
+  useEffect(() => {
+    if (!showCreatorView && activeView === 'earnings') setActiveView('workspace')
+  }, [activeView, showCreatorView])
+
+  useEffect(() => {
+    if (showCreatorView) setActiveView(initialView)
+  }, [initialView, showCreatorView])
+
+  const selectedView = showCreatorView ? activeView : 'workspace'
+  const searchValue = selectedView === 'earnings' ? creatorQuery : query
+  const searchPlaceholder = selectedView === 'earnings' ? '搜索作品' : '搜索工作区'
 
   return (
     <section className="create-center-page" aria-label="创作中心">
-      <div className="create-center-toolbar">
+      <header className="create-center-toolbar">
+        {showCreatorView ? (
+          <div className="create-center-view-switch" role="tablist" aria-label="创作中心视图">
+            <button type="button" className={activeView === 'workspace' ? 'is-active is-workspace-tab' : 'is-workspace-tab'} aria-selected={activeView === 'workspace'} role="tab" onClick={() => setActiveView('workspace')}>
+              工作区
+            </button>
+            <button type="button" className={activeView === 'earnings' ? 'is-active is-earnings-tab' : 'is-earnings-tab'} aria-selected={activeView === 'earnings'} role="tab" onClick={() => setActiveView('earnings')}>
+              作品收益
+            </button>
+          </div>
+        ) : null}
         <div className="create-center-search-shell">
           <label className="create-center-search">
             <Search size={18} />
             <input
-              value={query}
-              onChange={(event) => setQuery(event.currentTarget.value)}
-              placeholder="搜索工作区"
+              value={searchValue}
+              onChange={(event) => {
+                const value = event.currentTarget.value
+                if (selectedView === 'earnings') setCreatorQuery(value)
+                else setQuery(value)
+              }}
+              placeholder={searchPlaceholder}
             />
           </label>
         </div>
-      </div>
+      </header>
+
+      {selectedView === 'earnings' ? (
+        <CreatorCenterPage
+          authReady={authReady}
+          currentUser={currentUser ? { name: currentUser.name, avatarUrl: currentUser.avatarUrl, isCreator: Boolean(currentUser.isCreator) } : null}
+          embedded
+          searchQuery={creatorQuery}
+        />
+      ) : (
+        <>
 
       {authReady && !currentUser ? (
         <section className="create-center-auth-note" aria-label="登录提示">
@@ -489,7 +545,7 @@ export function CreationCenterPage({
             <button type="button" aria-label="关闭" onClick={() => setCreateDialogOpen(false)} disabled={creating}>
               <X size={18} />
             </button>
-            <h2 id="create-workspace-title">新建 AI 工作区</h2>
+            <h2 id="create-workspace-title">{createWorkspaceKind === 'SKILL_AUTHORING' ? '新建 Skill' : '新建 AI 工作区'}</h2>
             <label>
               <span>昵称</span>
               <input
@@ -504,24 +560,30 @@ export function CreationCenterPage({
             </label>
             <div className="create-workspace-type-options" role="radiogroup" aria-label="网页类型">
               <button
-                className={`create-workspace-type-option ${createAiEnabled ? '' : 'is-selected'}`}
+                className={`create-workspace-type-option ${createWorkspaceKind === 'SKILL_AUTHORING' ? 'is-selected' : ''}`}
                 type="button"
                 role="radio"
-                aria-checked={!createAiEnabled}
-                onClick={() => setCreateAiEnabled(false)}
+                aria-checked={createWorkspaceKind === 'SKILL_AUTHORING'}
+                onClick={() => {
+                  setCreateWorkspaceKind('SKILL_AUTHORING')
+                  setCreateTitle((current) => current.trim() && current !== '新建 AI 工作区' ? current : '新建 Skill')
+                }}
               >
-                <Code2 size={24} />
+                <Sparkles size={24} />
                 <span>
-                  <strong>基础应用</strong>
-                  <small>创建适合展示、互动和游戏，应用没有 AI 能力。</small>
+                  <strong>AI Skills</strong>
+                  <small>创建可复用的 AI 工作流，发布后用户可以直接使用。</small>
                 </span>
               </button>
               <button
-                className={`create-workspace-type-option ${createAiEnabled ? 'is-selected' : ''}`}
+                className={`create-workspace-type-option ${createWorkspaceKind === 'CREATION' ? 'is-selected' : ''}`}
                 type="button"
                 role="radio"
-                aria-checked={createAiEnabled}
-                onClick={() => setCreateAiEnabled(true)}
+                aria-checked={createWorkspaceKind === 'CREATION'}
+                onClick={() => {
+                  setCreateWorkspaceKind('CREATION')
+                  setCreateTitle((current) => current.trim() && current !== '新建 Skill' ? current : '新建 AI 工作区')
+                }}
               >
                 <Sparkles size={24} />
                 <span>
@@ -595,6 +657,8 @@ export function CreationCenterPage({
           </section>
         </div>
       ) : null}
+        </>
+      )}
     </section>
   )
 }

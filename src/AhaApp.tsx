@@ -44,6 +44,7 @@ import {
   markAllNotificationsRead,
   markNotificationRead,
   normalizeBackendDocumentUrl,
+  postRouteId,
   publishPostDraft,
   savePostDraft,
   searchPosts,
@@ -60,6 +61,7 @@ import {
   fetchAiTools,
   runAiToolRuntimeChat,
   runAiToolRuntimeImage,
+  useAiSkill,
   type AiToolGalleryTag,
   type AiToolSummary,
 } from './lib/aiWorkspaceApi'
@@ -98,6 +100,7 @@ type AhaUser = {
   name: string
   avatarUrl: string | null
   lycheeCount: number
+  isCreator: boolean
 }
 
 type AhaComment = {
@@ -240,6 +243,7 @@ function userFromApi(user: UserMe | null): AhaUser | null {
     name: user.display_name?.trim() || user.email || user.phone || 'Aha 用户',
     avatarUrl: normalizeBackendDocumentUrl(user.avatar_url) ?? user.avatar_url ?? null,
     lycheeCount: user.lychee_count ?? 0,
+    isCreator: user.ai_treasure_engineer || user.is_creator,
   }
 }
 
@@ -247,15 +251,25 @@ function postId(post: ApiPost) {
   return String(post.id)
 }
 
+function postDetailRouteId(post: ApiPost) {
+  return postRouteId(post)
+}
+
+function postContentType(post: ApiPost) {
+  return String(post.content_type ?? post.contentType ?? '').toUpperCase()
+}
+
 function postTitle(post: ApiPost) {
+  const aiSkill = postAiSkill(post)
   const aiTool = postAiTool(post)
-  const source = sourceStringField(aiTool, 'title', 'title') || post.title || post.excerpt || post.plain_body || stripHtml(post.html || post.body || '')
+  const source = sourceStringField(aiSkill, 'title', 'title') || sourceStringField(aiTool, 'title', 'title') || post.title || post.excerpt || post.plain_body || stripHtml(post.html || post.body || '')
   return compact(source, 34) || '未命名作品'
 }
 
 function postDescription(post: ApiPost) {
   const aiTool = postAiTool(post)
-  return compact(sourceStringField(aiTool, 'description', 'description') || post.excerpt || post.plain_body || stripHtml(post.body || post.html || ''), 120)
+  const aiSkill = postAiSkill(post)
+  return compact(sourceStringField(aiSkill, 'description', 'description') || sourceStringField(aiTool, 'description', 'description') || post.excerpt || post.plain_body || stripHtml(post.body || post.html || ''), 120)
 }
 
 function buildPostShareText(title: string, url: string) {
@@ -370,6 +384,9 @@ function getPostOriginalImageUrls(post: ApiPost) {
 }
 
 function postCover(post: ApiPost) {
+  const aiSkill = postAiSkill(post)
+  const aiSkillCover = normalizeBackendDocumentUrl(sourceStringField(aiSkill, 'cover_url', 'coverUrl'))
+  if (aiSkillCover) return aiSkillCover
   const aiTool = postAiTool(post)
   const aiToolCover = normalizeBackendDocumentUrl(sourceStringField(aiTool, 'cover_url', 'coverUrl'))
   return aiToolCover || getPostImageUrls(post)[0] || null
@@ -379,8 +396,10 @@ function isWorkPost(post: ApiPost) {
   if (post.content_type === 'TEXT' && post.type !== 'html') return false
   return post.content_type === 'HTML'
     || post.content_type === 'AI_TOOL'
+    || post.content_type === 'AI_SKILL'
     || post.contentType === 'HTML'
     || post.contentType === 'AI_TOOL'
+    || post.contentType === 'AI_SKILL'
     || post.type === 'html'
     || Boolean(post.render_url || post.renderUrl || post.web_project_render_url || post.webProjectRenderUrl)
 }
@@ -399,6 +418,10 @@ function isMessageEventSourceWindow(source: MessageEventSource | null): source i
 
 function postAiTool(post: ApiPost) {
   return post.ai_tool ?? post.aiTool ?? null
+}
+
+function postAiSkill(post: ApiPost) {
+  return post.ai_skill ?? post.aiSkill ?? null
 }
 
 function renderUrlFromSource(source: unknown) {
@@ -430,13 +453,13 @@ function workAiToolId(post: ApiPost, renderUrl: string) {
 }
 
 function workRenderUrl(post: ApiPost, aiTool?: AiToolSummary | null) {
-  return renderUrlFromSource(postAiTool(post))
-    || renderUrlFromSource(aiTool)
-    || normalizeBackendDocumentUrl(
+  return normalizeBackendDocumentUrl(
       post.web_project_render_url
       ?? post.webProjectRenderUrl
       ?? null,
     )
+    || renderUrlFromSource(postAiTool(post))
+    || renderUrlFromSource(aiTool)
     || normalizeBackendDocumentUrl(
       post.render_url
       ?? post.renderUrl
@@ -696,7 +719,7 @@ async function resolveNotificationTargetUrl(notification: ApiNotification) {
   try {
     const post = await fetchPostDetail(targetPostId)
     const path = isBrainstormPost(post) ? '/brainstorm' : '/works'
-    return `${path}/${encodeURIComponent(targetPostId)}${notificationCommentQuery(notification)}`
+    return `${path}/${encodeURIComponent(postDetailRouteId(post) || targetPostId)}${notificationCommentQuery(notification)}`
   } catch {
     return notificationFallbackTargetUrl(notification)
   }
@@ -773,14 +796,18 @@ function useAhaSurfaceInfiniteScroll(enabled: boolean, onLoadMore: () => void) {
 type PublicPublishedWorkIndex = Map<string, AiToolSummary>
 
 function postPublicPublishedWork(post: ApiPost, publicWorkIndex: PublicPublishedWorkIndex) {
-  return publicWorkIndex.get(postId(post))
+  return publicWorkIndex.get(postDetailRouteId(post)) ?? publicWorkIndex.get(postId(post))
 }
 
 function indexPublicPublishedWorks(items: AiToolSummary[]) {
   const publicWorkIndex = new Map<string, AiToolSummary>()
   items
     .filter((tool) => String(tool.visibility).toUpperCase() === 'PUBLIC')
-    .forEach((tool) => publicWorkIndex.set(String(tool.post_id), tool))
+    .forEach((tool) => {
+      publicWorkIndex.set(String(tool.post_id), tool)
+      const publicId = tool.post_public_id ?? tool.postPublicId
+      if (publicId) publicWorkIndex.set(String(publicId), tool)
+    })
   return publicWorkIndex
 }
 
@@ -820,7 +847,11 @@ function isVisibleWorkPost(post: ApiPost, publicWorkIndex: PublicPublishedWorkIn
 }
 
 function isAiToolPost(post: ApiPost) {
-  return String(post.content_type ?? post.contentType ?? '').toUpperCase() === 'AI_TOOL'
+  return postContentType(post) === 'AI_TOOL'
+}
+
+function isAiSkillPost(post: ApiPost) {
+  return postContentType(post) === 'AI_SKILL'
 }
 
 function channelMatches(post: ApiPost, channel: GalleryChannel, publicWorkIndex: PublicPublishedWorkIndex) {
@@ -1311,7 +1342,7 @@ function GalleryPage({
       const toolPage = await fetchAiTools({ gallery_tag: galleryTag, page, size: 50 })
       const publicWorkIndex = indexPublicPublishedWorks(toolPage.items)
       const publicTools = Array.from(publicWorkIndex.values())
-      const details = await Promise.allSettled(publicTools.map((tool) => fetchPostDetail(String(tool.post_id))))
+      const details = await Promise.allSettled(publicTools.map((tool) => fetchPostDetail(String(tool.post_public_id ?? tool.postPublicId ?? tool.post_id))))
       return {
         posts: details.flatMap((detail) => {
           if (detail.status !== 'fulfilled') return []
@@ -1453,7 +1484,7 @@ function GalleryPage({
 function WorkCard({ post, index }: { post: ApiPost; index: number }) {
   const cover = postCover(post)
   return (
-    <AhaLink href={`/works/${encodeURIComponent(postId(post))}`} className={`aha-work-card tone-${index % 5}`} target="_blank" rel="noreferrer" onClick={rememberHomeScrollPosition}>
+    <AhaLink href={`/works/${encodeURIComponent(postDetailRouteId(post))}`} className={`aha-work-card tone-${index % 5}`} target="_blank" rel="noreferrer" onClick={rememberHomeScrollPosition}>
       <div className="aha-work-cover">
         {cover ? (
           <img src={cover} alt="" loading="lazy" />
@@ -1480,6 +1511,7 @@ function WorkCard({ post, index }: { post: ApiPost; index: number }) {
 function WorkDetailPage({
   postIdValue,
   highlightedCommentId,
+  returnHref = '/',
   currentUser,
   requireAuth,
   showNotice,
@@ -1487,6 +1519,7 @@ function WorkDetailPage({
 }: {
   postIdValue: string
   highlightedCommentId?: string | null
+  returnHref?: string
   currentUser: AhaUser | null
   requireAuth: (message?: string) => boolean
   showNotice: (text: string, kind?: NoticeState['kind']) => void
@@ -1510,6 +1543,7 @@ function WorkDetailPage({
   const [replySubmittingId, setReplySubmittingId] = useState('')
   const [activeHighlightCommentId, setActiveHighlightCommentId] = useState(highlightedCommentId ?? '')
   const [workFullscreen, setWorkFullscreen] = useState(false)
+  const [skillUsing, setSkillUsing] = useState(false)
 
   const closeInlineReply = useCallback(() => {
     setActiveReplyId('')
@@ -1592,6 +1626,16 @@ function WorkDetailPage({
 
   const activePost = post
   const renderUrl = workRenderUrl(activePost)
+  const routePostId = postDetailRouteId(activePost) || postIdValue
+  const isSkillPost = isAiSkillPost(activePost)
+  const aiSkill = postAiSkill(activePost)
+  const skillCover = postCover(activePost)
+  const skillCategory = sourceStringField(aiSkill, 'category', 'category')
+  const skillUsageCount = (() => {
+    const source = aiSkill as Record<string, unknown> | null
+    const value = source?.usage_count ?? source?.usageCount
+    return typeof value === 'number' && Number.isFinite(value) ? value : null
+  })()
   const runtimeToolId = workAiToolId(activePost, renderUrl)
   const author = postAuthor(activePost)
   const authorAvatar = postAuthorAvatar(activePost)
@@ -1602,11 +1646,11 @@ function WorkDetailPage({
     setLikeBusy(true)
     try {
       if (liked) {
-        await unlikePost(postId(activePost))
+        await unlikePost(routePostId)
         setLiked(false)
         setPost({ ...activePost, like_count: Math.max((activePost.like_count ?? 0) - 1, 0), liked_by_me: false })
       } else {
-        await likePost(postId(activePost))
+        await likePost(routePostId)
         setLiked(true)
         setPost({ ...activePost, like_count: (activePost.like_count ?? 0) + 1, liked_by_me: true })
       }
@@ -1627,7 +1671,7 @@ function WorkDetailPage({
     }
     setSubmittingComment(true)
     try {
-      const created = await createPostComment(postId(activePost), { body })
+      const created = await createPostComment(routePostId, { body })
       if (created) setComments((current) => [mapComment(created), ...current])
       setCommentText('')
       setPost({ ...activePost, comment_count: (activePost.comment_count ?? 0) + 1 })
@@ -1653,9 +1697,9 @@ function WorkDetailPage({
 
     try {
       if (nextLiked) {
-        await likeComment(postId(activePost), comment.id)
+        await likeComment(routePostId, comment.id)
       } else {
-        await unlikeComment(postId(activePost), comment.id)
+        await unlikeComment(routePostId, comment.id)
       }
     } catch (err) {
       setComments((current) => updateCommentTree(current, comment.id, (item) => ({
@@ -1689,7 +1733,7 @@ function WorkDetailPage({
 
     setReplySubmittingId(comment.id)
     try {
-      const created = await createPostComment(postId(activePost), {
+      const created = await createPostComment(routePostId, {
         body,
         parentId: comment.id,
         replyToUserId: comment.authorId,
@@ -1711,7 +1755,7 @@ function WorkDetailPage({
   }
 
   async function copyShareLink() {
-    const url = `${window.location.origin}/works/${encodeURIComponent(postId(activePost))}`
+    const url = `${window.location.origin}/works/${encodeURIComponent(routePostId)}`
     try {
       await navigator.clipboard.writeText(buildPostShareText(postTitle(activePost), url))
       showNotice('分享内容已复制')
@@ -1728,19 +1772,39 @@ function WorkDetailPage({
     setWorkFullscreen((current) => !current)
   }
 
+  async function startSkillUsage() {
+    if (!requireAuth('登录后才能使用 Skill')) return
+    const skillId = sourceStringField(aiSkill, 'skill_id', 'skillId')
+    const versionId = sourceStringField(aiSkill, 'active_version_id', 'activeVersionId')
+    if (!skillId) {
+      showNotice('这个 Skill 暂时无法使用', 'error')
+      return
+    }
+    setSkillUsing(true)
+    try {
+      const workspace = await useAiSkill(skillId, {
+        title: `${postTitle(activePost)} - 本次任务`,
+        version_id: versionId || undefined,
+      })
+      window.location.href = `/create/projects/${encodeURIComponent(workspace.workspace_id)}/editor`
+    } catch (error) {
+      showNotice(error instanceof Error ? error.message : '使用 Skill 失败', 'error')
+    } finally {
+      setSkillUsing(false)
+    }
+  }
+
   return (
     <section className="aha-page aha-work-detail-page">
-      <AhaLink href="/" className="aha-detail-return">
-        <ArrowLeft size={17} />
-        <span>返回</span>
-      </AhaLink>
       <div className="aha-work-detail-layout">
         <article className="aha-work-watch">
           <header className="aha-work-titlebar">
             <div>
-              <p>作品详情</p>
+              <AhaLink href={returnHref} className="aha-detail-return">
+                <ArrowLeft size={17} />
+                <span>返回</span>
+              </AhaLink>
               <h1>{postTitle(post)}</h1>
-              <span>{dateLabel(post.created_at)}</span>
             </div>
             <div className="aha-author-compact">
               <Avatar src={authorAvatar} name={author} />
@@ -1750,16 +1814,30 @@ function WorkDetailPage({
               </span>
             </div>
           </header>
-          <div className={`aha-work-frame-wrap${workFullscreen ? ' is-window-fullscreen' : ''}`}>
-            <WorkPreviewFrame
-              src={renderUrl}
-              title={`${postTitle(post)} 作品预览`}
-              toolId={runtimeToolId}
-              canUseRuntime={Boolean(currentUser)}
-              showNotice={showNotice}
-              refreshCurrentUser={refreshCurrentUser}
-            />
-          </div>
+          {isSkillPost ? (
+            <section className="aha-skill-overview">
+              {skillCover ? <img src={skillCover} alt="" /> : <span><Sparkles size={34} /></span>}
+              <div>
+                <strong>{postTitle(activePost)}</strong>
+                {description ? <p>{description}</p> : null}
+                <footer>
+                  {skillCategory ? <em>{skillCategory}</em> : null}
+                  {skillUsageCount !== null ? <em>{numberLabel(skillUsageCount)} 次使用</em> : null}
+                </footer>
+              </div>
+            </section>
+          ) : (
+            <div className={`aha-work-frame-wrap${workFullscreen ? ' is-window-fullscreen' : ''}`}>
+              <WorkPreviewFrame
+                src={renderUrl}
+                title={`${postTitle(post)} 作品预览`}
+                toolId={runtimeToolId}
+                canUseRuntime={Boolean(currentUser)}
+                showNotice={showNotice}
+                refreshCurrentUser={refreshCurrentUser}
+              />
+            </div>
+          )}
           <section className="aha-work-actions" aria-label="作品互动">
             <button className={liked ? 'is-active' : ''} type="button" disabled={likeBusy} onClick={() => void toggleLike()}>
               <Heart size={20} fill={liked ? 'currentColor' : 'none'} />
@@ -1773,12 +1851,13 @@ function WorkDetailPage({
               <Share2 size={20} />
               <span>分享</span>
             </button>
-            <button className="aha-experience-button" type="button" onClick={toggleWorkFullscreen}>
-              <Maximize2 size={19} />
-              <span>全屏体验</span>
+            <time className="aha-work-published" dateTime={post.created_at}>{dateLabel(post.created_at)}</time>
+            <button className="aha-experience-button" type="button" disabled={isSkillPost && skillUsing} onClick={isSkillPost ? () => void startSkillUsage() : toggleWorkFullscreen}>
+              {isSkillPost ? <Sparkles size={19} /> : <Maximize2 size={19} />}
+              <span>{isSkillPost ? skillUsing ? '创建中' : '使用这个 Skill' : '全屏体验'}</span>
             </button>
           </section>
-          {description ? <p className="aha-work-description">{description}</p> : null}
+          {!isSkillPost && description ? <p className="aha-work-description">{description}</p> : null}
           <section className="aha-comments" id="comments">
             <header>
               <h2>评论</h2>
@@ -2765,7 +2844,15 @@ function BrainstormDetail({
   )
 }
 
-function CreatePage({ currentUser, authReady }: { currentUser: AhaUser | null; authReady: boolean }) {
+function CreatePage({
+  currentUser,
+  authReady,
+  initialView = 'workspace',
+}: {
+  currentUser: AhaUser | null
+  authReady: boolean
+  initialView?: 'workspace' | 'earnings'
+}) {
   useEffect(() => {
     document.title = '创作中心 - Aha！灵光一现'
   }, [])
@@ -2773,7 +2860,8 @@ function CreatePage({ currentUser, authReady }: { currentUser: AhaUser | null; a
   return (
     <CreationCenterPage
       authReady={authReady}
-      currentUser={currentUser ? { name: currentUser.name, avatarUrl: currentUser.avatarUrl } : null}
+      currentUser={currentUser ? { name: currentUser.name, avatarUrl: currentUser.avatarUrl, isCreator: currentUser.isCreator } : null}
+      initialView={initialView}
     />
   )
 }
@@ -2909,6 +2997,7 @@ export function AhaApp() {
   useEffect(() => {
     if (route.pathname === '/memory/edit/page') navigate('/create', { replace: true })
     if (route.pathname === '/aha') navigate('/activity', { replace: true })
+    if (route.pathname === '/creator') navigate('/create', { replace: true })
   }, [route.pathname])
 
   const requireAuth = useCallback((message = '登录后才能继续') => {
@@ -2929,11 +3018,14 @@ export function AhaApp() {
   if (route.pathname === '/') content = <GalleryPage mode="home" />
   else if (route.pathname === '/featured') content = <GalleryPage mode="featured" />
   else if (workMatch || legacyWorkMatch) {
-    const highlightedCommentId = new URLSearchParams(route.search).get(HIGHLIGHT_COMMENT_PARAM)
+    const workSearchParams = new URLSearchParams(route.search)
+    const highlightedCommentId = workSearchParams.get(HIGHLIGHT_COMMENT_PARAM)
+    const returnHref = workSearchParams.get('from') === 'create-earnings' ? '/create?view=earnings' : '/'
     content = (
       <WorkDetailPage
         postIdValue={decodeURIComponent((workMatch ?? legacyWorkMatch)?.[1] ?? '')}
         highlightedCommentId={highlightedCommentId}
+        returnHref={returnHref}
         currentUser={currentUser}
         requireAuth={requireAuth}
         showNotice={showNotice}
@@ -2951,7 +3043,9 @@ export function AhaApp() {
       />
     )
   } else if (route.pathname === '/create' || route.pathname === '/memory/edit/page') {
-    content = <CreatePage currentUser={currentUser} authReady={authReady} />
+    const createSearchParams = new URLSearchParams(route.search)
+    const initialView = createSearchParams.get('view') === 'earnings' ? 'earnings' : 'workspace'
+    content = <CreatePage currentUser={currentUser} authReady={authReady} initialView={initialView} />
   } else if (route.pathname === '/brainstorm' || route.pathname === '/brainstorm/new' || brainstormMatch) {
     const highlightedCommentId = new URLSearchParams(route.search).get(HIGHLIGHT_COMMENT_PARAM)
     content = (

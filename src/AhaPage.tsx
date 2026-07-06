@@ -22,6 +22,7 @@ import {
   fetchMyPosts,
   importHtmlDraftProject,
   likeAhaActivitySubmission,
+  postRouteId,
   publishHtmlDraftSession,
   submitAhaActivitySubmission,
   submitAhaRegistration,
@@ -125,6 +126,10 @@ function postId(post: ApiPost) {
   return String(post.id)
 }
 
+function postDetailRouteId(post: ApiPost) {
+  return postRouteId(post)
+}
+
 function postTitle(post: ApiPost) {
   return compact(post.title || post.excerpt || post.plain_body || post.body || '', 34) || '未命名作品'
 }
@@ -218,8 +223,10 @@ function isHtmlProjectPost(post: ApiPost) {
   return (
     post.content_type === 'HTML' ||
     post.content_type === 'AI_TOOL' ||
+    post.content_type === 'AI_SKILL' ||
     post.contentType === 'HTML' ||
     post.contentType === 'AI_TOOL' ||
+    post.contentType === 'AI_SKILL' ||
     post.type === 'html' ||
     Boolean(post.web_project_render_url || post.webProjectRenderUrl || post.project_files?.length)
   )
@@ -265,7 +272,7 @@ function ActivityWorkCard({
   onShare: (submission: ActivitySubmission) => void
 }) {
   const post = submission.post
-  const id = postId(post)
+  const id = postDetailRouteId(post)
   const cover = postCover(post)
   const author = postAuthor(post)
   const liked = submission.votedByMe
@@ -699,7 +706,7 @@ export function AhaPage({ showNotice }: { showNotice?: (text: string, kind?: Act
   }
 
   const shareSubmission = async (submission: ActivitySubmission) => {
-    const id = postId(submission.post)
+    const id = postDetailRouteId(submission.post)
     const url = `${window.location.origin}/works/${encodeURIComponent(id)}`
     const text = `${postTitle(submission.post)} [Aha！用AI心想事成]点击体验朋友的AI作品！ ${url}`
     try {
@@ -823,7 +830,7 @@ export function AhaPage({ showNotice }: { showNotice?: (text: string, kind?: Act
                   </div>
                   {reviewSuggestion ? <p>{reviewSuggestion}</p> : null}
                   {mySubmission.status === 'approved' ? (
-                    <a href={`/works/${encodeURIComponent(mySubmission.postId)}`} target="_blank" rel="noreferrer">
+                    <a href={`/works/${encodeURIComponent(postDetailRouteId(mySubmission.post))}`} target="_blank" rel="noreferrer">
                       查看作品 <ExternalLink size={14} />
                     </a>
                   ) : null}
@@ -902,7 +909,7 @@ export function AhaPage({ showNotice }: { showNotice?: (text: string, kind?: Act
 
   const renderAwardCard = (award: ActivityAward) => {
     const cover = postCover(award.post)
-    const id = postId(award.post)
+    const id = postDetailRouteId(award.post)
     const author = award.winnerName || postAuthor(award.post)
     const avatar = award.winnerAvatarUrl ?? postAuthorAvatar(award.post)
     const detailPath = `/works/${encodeURIComponent(id)}`

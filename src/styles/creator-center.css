@@ -1,0 +1,594 @@
+.creator-center-page {
+  --creator-grid-columns: repeat(3, minmax(0, 1fr));
+  width: min(100%, 1280px);
+  min-height: 100%;
+  display: grid;
+  align-content: start;
+  gap: 22px;
+  margin-inline: auto;
+  padding: clamp(28px, 4vw, 54px);
+  color: var(--aha-ink);
+}
+
+.creator-center-page.is-embedded {
+  width: min(100%, 1200px);
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.creator-center-hero {
+  width: min(100%, 1200px);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(320px, 448px);
+  align-items: end;
+  gap: 28px;
+}
+
+.creator-center-hero > div:first-child {
+  min-width: 0;
+  display: grid;
+  gap: 7px;
+}
+
+.creator-center-hero span {
+  color: var(--aha-red);
+  font-size: 13px;
+  font-weight: 850;
+}
+
+.creator-center-hero h1 {
+  margin: 0;
+  color: var(--aha-ink);
+  font-size: clamp(26px, 3vw, 38px);
+  line-height: 1.12;
+  letter-spacing: 0;
+}
+
+.creator-metric-grid {
+  width: min(100%, 1200px);
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.creator-metric-card {
+  min-width: 0;
+  display: grid;
+  gap: 7px;
+  padding: 18px 20px;
+  border: 1px solid rgba(25, 26, 31, .09);
+  border-radius: 18px;
+  background: rgba(255, 255, 255, .88);
+  box-shadow: 0 18px 50px rgba(20, 20, 20, .05);
+}
+
+.creator-metric-card header {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.creator-metric-card header span,
+.creator-metric-card em {
+  color: var(--aha-muted);
+  font-style: normal;
+  font-size: 13px;
+}
+
+.creator-metric-card header button {
+  min-height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: #171717;
+  color: #fff;
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 820;
+}
+
+.creator-metric-card strong {
+  color: #171717;
+  font-size: 34px;
+  line-height: 1;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+
+.creator-money-value {
+  min-width: 0;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+}
+
+.creator-money-value small {
+  color: currentColor;
+  font-family: "Noto Sans SC", "Microsoft YaHei UI", system-ui, sans-serif;
+  font-size: .52em;
+  font-weight: 850;
+}
+
+.creator-serif-number {
+  font-family: Georgia, "Times New Roman", "Noto Serif SC", "Songti SC", serif;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+}
+
+.creator-work-grid {
+  width: min(100%, 1200px);
+  display: grid;
+  grid-template-columns: var(--creator-grid-columns);
+  gap: 34px 28px;
+}
+
+.creator-payout-card,
+.creator-ledger-panel {
+  width: min(100%, 1200px);
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid rgba(25, 26, 31, .09);
+  border-radius: 18px;
+  background: rgba(255, 255, 255, .88);
+  box-shadow: 0 18px 50px rgba(20, 20, 20, .05);
+}
+
+.creator-payout-card header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.creator-payout-card header span,
+.creator-ledger-panel > button span {
+  color: var(--aha-ink);
+  font-size: 14px;
+  font-weight: 850;
+}
+
+.creator-payout-card header em,
+.creator-ledger-panel > button em {
+  color: var(--aha-muted);
+  font-style: normal;
+  font-size: 12px;
+  font-weight: 760;
+}
+
+.creator-payout-card > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 12px;
+}
+
+.creator-payout-card label {
+  min-width: 0;
+  display: grid;
+  gap: 6px;
+  color: var(--aha-muted);
+  font-size: 12px;
+  font-weight: 760;
+}
+
+.creator-payout-card input {
+  min-width: 0;
+  height: 40px;
+  padding: 0 12px;
+  border: 1px solid rgba(25, 26, 31, .1);
+  border-radius: 12px;
+  outline: 0;
+  background: rgba(255, 255, 255, .74);
+  color: var(--aha-ink);
+  font: inherit;
+}
+
+.creator-payout-card input:focus {
+  border-color: rgba(198, 57, 48, .48);
+}
+
+.creator-payout-card button,
+.creator-ledger-panel > button {
+  min-height: 40px;
+  border: 0;
+  border-radius: 12px;
+  background: #171717;
+  color: #fff;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 820;
+}
+
+.creator-payout-card button:disabled {
+  cursor: not-allowed;
+  opacity: .5;
+}
+
+.creator-ledger-panel > button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 12px;
+  background: rgba(25, 26, 31, .035);
+  color: var(--aha-ink);
+}
+
+.creator-ledger-list {
+  display: grid;
+  gap: 8px;
+}
+
+.creator-ledger-list > span {
+  padding: 12px;
+  color: var(--aha-muted);
+  font-size: 13px;
+}
+
+.creator-ledger-list article {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(25, 26, 31, .04);
+}
+
+.creator-ledger-list article strong,
+.creator-ledger-list article span,
+.creator-ledger-list article em {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.creator-ledger-list article strong {
+  color: var(--aha-ink);
+  font-size: 13px;
+}
+
+.creator-ledger-list article span,
+.creator-ledger-list article em {
+  color: var(--aha-muted);
+  font-style: normal;
+  font-size: 12px;
+  font-weight: 760;
+}
+
+.creator-work-summary {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+}
+
+.creator-work-summary h2 {
+  min-height: auto;
+  margin-bottom: 0;
+}
+
+.creator-work-summary h2 > span:first-child {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.creator-work-lychee {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--aha-muted);
+  white-space: nowrap;
+  margin: 10px 2px 0;
+  justify-self: end;
+}
+
+.creator-work-lychee img {
+  width: 22px;
+  height: 22px;
+  flex: 0 0 auto;
+  object-fit: contain;
+}
+
+.creator-work-lychee strong {
+  color: #171717;
+  font-size: 16px;
+  line-height: 1.15;
+  font-weight: 760;
+}
+
+.creator-work-lychee em {
+  color: var(--aha-muted);
+  font-style: normal;
+  font-size: 13px;
+  font-weight: 760;
+}
+
+.creator-center-alert,
+.creator-center-empty,
+.creator-center-state {
+  width: min(100%, 1200px);
+  border: 1px solid rgba(25, 26, 31, .1);
+  border-radius: 18px;
+  background: rgba(255, 255, 255, .86);
+  color: var(--aha-muted);
+}
+
+.creator-center-alert {
+  margin: 0;
+  padding: 13px 16px;
+  font-size: 14px;
+}
+
+.creator-center-empty {
+  grid-column: 1 / -1;
+  display: grid;
+  place-items: center;
+  min-height: 160px;
+}
+
+.creator-center-state {
+  min-height: 320px;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 10px;
+  margin-inline: auto;
+  padding: 42px;
+  text-align: center;
+}
+
+.creator-center-state strong {
+  color: var(--aha-ink);
+  font-size: 18px;
+}
+
+.creator-center-state a,
+.creator-center-state button {
+  min-height: 38px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 999px;
+  background: #171717;
+  color: #fff;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 780;
+  text-decoration: none;
+}
+
+.creator-application-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(16, 17, 20, .46);
+}
+
+.creator-application-dialog {
+  position: relative;
+  width: min(100%, 420px);
+  display: grid;
+  gap: 13px;
+  padding: 22px;
+  border: 1px solid rgba(25, 26, 31, .12);
+  border-radius: 18px;
+  background: #fff;
+  color: #171717;
+  box-shadow: 0 28px 80px rgba(0, 0, 0, .2);
+}
+
+.creator-application-dialog > button {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: #6c7078;
+  cursor: pointer;
+}
+
+.creator-application-dialog h2,
+.creator-application-dialog p {
+  margin: 0;
+}
+
+.creator-application-dialog h2 {
+  padding-right: 36px;
+  font-size: 19px;
+}
+
+.creator-application-dialog label {
+  min-width: 0;
+  display: grid;
+  gap: 7px;
+  color: #5f636c;
+  font-size: 13px;
+  font-weight: 760;
+}
+
+.creator-application-dialog input,
+.creator-application-dialog textarea {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid rgba(25, 26, 31, .12);
+  border-radius: 12px;
+  outline: 0;
+  background: rgba(25, 26, 31, .04);
+  color: #171717;
+  font: 14px/1.5 "Noto Sans SC", "Microsoft YaHei UI", system-ui, sans-serif;
+}
+
+.creator-application-dialog input {
+  height: 40px;
+  padding: 0 12px;
+}
+
+.creator-application-dialog textarea {
+  min-height: 116px;
+  resize: vertical;
+  padding: 10px 12px;
+}
+
+.creator-application-dialog input:focus,
+.creator-application-dialog textarea:focus {
+  border-color: rgba(25, 26, 31, .28);
+}
+
+.creator-application-dialog p {
+  color: #626672;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.creator-application-dialog footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.creator-application-dialog footer button {
+  min-width: 76px;
+  height: 38px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(25, 26, 31, .08);
+  color: #171717;
+  cursor: pointer;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 760;
+}
+
+.creator-application-dialog footer button:last-child {
+  background: #171717;
+  color: #fff;
+}
+
+.creator-application-dialog button:disabled {
+  cursor: not-allowed;
+  opacity: .54;
+}
+
+@media (max-width: 960px) {
+  .creator-center-page {
+    --creator-grid-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .creator-center-hero {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 900px) {
+  .creator-center-page {
+    padding: 24px;
+  }
+}
+
+@media (max-width: 620px) {
+  .creator-center-page {
+    --creator-grid-columns: 1fr;
+  }
+
+  .creator-metric-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .creator-center-hero h1 {
+    font-size: 26px;
+  }
+
+  .creator-payout-card > div,
+  .creator-ledger-list article {
+    grid-template-columns: 1fr;
+  }
+}
+
+:root[data-theme="night"] .creator-center-page {
+  color: #f5f2ec;
+}
+
+:root[data-theme="night"] .creator-center-hero h1,
+:root[data-theme="night"] .creator-metric-card strong,
+:root[data-theme="night"] .creator-work-lychee strong,
+:root[data-theme="night"] .creator-center-state strong {
+  color: #f5f2ec;
+}
+
+:root[data-theme="night"] .creator-metric-card header button {
+  background: #f5f2ec;
+  color: #111216;
+}
+
+:root[data-theme="night"] .creator-metric-card,
+:root[data-theme="night"] .creator-payout-card,
+:root[data-theme="night"] .creator-ledger-panel,
+:root[data-theme="night"] .creator-center-alert,
+:root[data-theme="night"] .creator-center-empty,
+:root[data-theme="night"] .creator-center-state {
+  border-color: rgba(245, 242, 236, .12);
+  background: rgba(31, 29, 26, .86);
+}
+
+:root[data-theme="night"] .creator-payout-card input,
+:root[data-theme="night"] .creator-ledger-panel > button,
+:root[data-theme="night"] .creator-ledger-list article {
+  border-color: rgba(245, 242, 236, .12);
+  background: rgba(245, 242, 236, .06);
+  color: #f5f2ec;
+}
+
+:root[data-theme="night"] .creator-application-dialog {
+  border-color: rgba(245, 242, 236, .12);
+  background: #1b1c20;
+  color: #f5f2ec;
+}
+
+:root[data-theme="night"] .creator-application-dialog > button,
+:root[data-theme="night"] .creator-application-dialog label,
+:root[data-theme="night"] .creator-application-dialog p {
+  color: rgba(245, 242, 236, .66);
+}
+
+:root[data-theme="night"] .creator-application-dialog input,
+:root[data-theme="night"] .creator-application-dialog textarea {
+  border-color: rgba(245, 242, 236, .12);
+  background: rgba(245, 242, 236, .08);
+  color: #f5f2ec;
+}
+
+:root[data-theme="night"] .creator-application-dialog footer button {
+  background: rgba(245, 242, 236, .1);
+  color: #f5f2ec;
+}
+
+:root[data-theme="night"] .creator-application-dialog footer button:last-child,
+:root[data-theme="night"] .creator-center-state button {
+  background: #f5f2ec;
+  color: #111216;
+}
+
+:root[data-theme="night"] .creator-work-lychee em {
+  color: #c8c0b4;
+}

@@ -44,7 +44,9 @@ import {
   fetchAiWorkspaceFiles,
   fetchAiWorkspaceModelOptions,
   generateAiWorkspaceImage,
+  moveAiWorkspaceFile,
   publishAiWorkspace,
+  publishAiSkill,
   runAiWorkspaceRuntimeChat,
   runAiWorkspaceRuntimeImage,
   sendAiWorkspaceMessage,
@@ -54,14 +56,17 @@ import {
   updateAiWorkspaceAiEnabled,
   updateAiWorkspaceDescription,
   updateAiWorkspaceTitle,
+  type AiSkillCategory,
   type AiToolGalleryTag,
   type AiToolVisibility,
   type AiWorkspaceModelOption,
   type AiWorkspaceModelTier,
   type AiWorkspaceEvent,
   type AiWorkspaceFile,
+  type AiWorkspaceContextPath,
   type AiWorkspacePreviewToken,
   type AiWorkspaceProject,
+  type PublishAiSkillResponse,
   type PublishAiWorkspaceResponse,
 } from '../../lib/aiWorkspaceApi'
 import {
@@ -215,6 +220,7 @@ type PublishForm = {
   title: string
   description: string
   galleryTag: AiToolGalleryTag | ''
+  skillCategory: AiSkillCategory | ''
   visibility: AiToolVisibility | ''
   sourceDir?: string
   entryPath?: string
@@ -242,6 +248,13 @@ type ComposeImageDraft = {
 type FileDeleteMenuState = {
   path: string
   confirming: boolean
+}
+
+type FileMoveDialogState = {
+  path: string
+  mode: 'rename' | 'move'
+  targetPath: string
+  overwriteConfirming: boolean
 }
 
 type WorkspaceDownloadCacheEntry = {
@@ -304,8 +317,7 @@ const previewTokenRenewRetryMs = 60 * 1000
 const previewInvalidReloadCooldownMs = 15_000
 
 const modelTierHints: Record<string, string> = {
-  FAST: '适合简单任务，无法识图',
-  MEDIUM: '日常任务推荐',
+  MEDIUM: '适合轻量任务',
   HIGH: '适合中等任务的智能',
   ULTRA: '最智能，最昂贵',
 }
@@ -324,6 +336,15 @@ const publishTagOptions: Array<{ value: AiToolGalleryTag; label: string }> = [
   { value: 'EXPERIMENT', label: '实验项目' },
 ]
 
+const skillCategoryOptions: Array<{ value: AiSkillCategory; label: string }> = [
+  { value: 'ECOMMERCE_IMAGE', label: '电商出图' },
+  { value: 'WECHAT_LAYOUT', label: '公众号排版' },
+  { value: 'DESIGN_RETOUCH', label: '设计修图' },
+  { value: 'DOCUMENT_WORKFLOW', label: '文档工作流' },
+  { value: 'DATA_ANALYSIS', label: '数据分析' },
+  { value: 'OTHER', label: '其他' },
+]
+
 function projectEditorHref(workspaceId: string) {
   return `/create/projects/${encodeURIComponent(workspaceId)}/editor`
 }
@@ -340,6 +361,7 @@ function publishFormSignature(workspaceId: string, form: PublishForm, cover: Pub
     title: form.title.trim(),
     description: form.description.trim(),
     galleryTag: form.galleryTag,
+    skillCategory: form.skillCategory,
     visibility: form.visibility,
     sourceDir: form.sourceDir?.trim() ?? '',
     entryPath: form.entryPath?.trim() ?? '',
@@ -383,6 +405,30 @@ function preserveText(value: string | null | undefined, max: number) {
 
 function isRunningStatus(status: string | null | undefined) {
   return (status ?? '').trim().toUpperCase() === 'RUNNING'
+}
+
+function workspaceKind(project: AiWorkspaceProject | null) {
+  return String(project?.workspace_kind ?? 'CREATION').toUpperCase()
+}
+
+function buildMoveTarget(sourcePath: string, targetDirectoryPath: string) {
+  const name = cleanProjectPath(sourcePath).split('/').filter(Boolean).pop()
+  if (!name) return ''
+  const directory = cleanProjectPath(targetDirectoryPath)
+  return directory ? `${directory}/${name}` : name
+}
+
+function buildRenameTarget(sourcePath: string, newName: string) {
+  const cleanName = cleanProjectPath(newName).split('/').filter(Boolean).pop() || ''
+  if (!cleanName) return ''
+  const parentPath = parentPathFromPath(sourcePath)
+  return parentPath ? `${parentPath}/${cleanName}` : cleanName
+}
+
+function isPathWithin(path: string, parentPath: string) {
+  const cleanPath = cleanProjectPath(path)
+  const cleanParent = cleanProjectPath(parentPath)
+  return cleanPath === cleanParent || cleanPath.startsWith(`${cleanParent}/`)
 }
 
 function terminalStatus(type: string) {
@@ -560,6 +606,71 @@ function isHiddenPathPart(part: string) {
 
 function isHiddenWorkspacePath(path: string) {
   return cleanProjectPath(path).split('/').some(isHiddenPathPart)
+}
+
+function isProtectedWorkspacePath(path: string) {
+  const cleanPath = cleanProjectPath(path)
+  const [root] = cleanPath.split('/')
+  return isHiddenWorkspacePath(cleanPath)
+    || root === 'node_modules'
+    || cleanPath === 'AGENTS.md'
+    || cleanPath === 'aha-ai.json'
+}
+
+function isContextSelectableWorkspaceFile(file: AiWorkspaceFile) {
+  return Boolean(cleanProjectPath(file.path)) && !isProtectedWorkspacePath(file.path)
+}
+
+function workspaceFileContextType(file: AiWorkspaceFile): AiWorkspaceContextPath['type'] {
+  return file.type === 'dir' ? 'directory' : 'file'
+}
+
+function workspaceContextToken(file: AiWorkspaceFile) {
+  const path = cleanProjectPath(file.path)
+  return `@${file.type === 'dir' ? `${path}/` : path}`
+}
+
+function contextTriggerRange(value: string, caretPosition: number | null | undefined) {
+  const caret = Math.max(0, Math.min(caretPosition ?? value.length, value.length))
+  const beforeCaret = value.slice(0, caret)
+  const match = /(^|\s)@[^\s]*$/.exec(beforeCaret)
+  if (!match) return null
+  const prefixLength = match[1]?.length ?? 0
+  return {
+    start: caret - match[0].length + prefixLength,
+    end: caret,
+  }
+}
+
+function contextQuery(value: string, caretPosition: number | null | undefined) {
+  const range = contextTriggerRange(value, caretPosition)
+  if (!range) return ''
+  return value.slice(range.start + 1, range.end).toLowerCase()
+}
+
+function hasActiveContextTrigger(value: string, caretPosition: number | null | undefined) {
+  return Boolean(contextTriggerRange(value, caretPosition))
+}
+
+function contextFileMatchRank(file: AiWorkspaceFile, query: string) {
+  if (!query) return 0
+  const path = cleanProjectPath(file.path).toLowerCase()
+  const name = fileNameFromPath(path).toLowerCase()
+  if (name.startsWith(query)) return 0
+  if (path.startsWith(query)) return 1
+  if (name.includes(query)) return 2
+  if (path.includes(query)) return 3
+  return 4
+}
+
+function sortContextFiles(files: AiWorkspaceFile[], query: string) {
+  return [...files].sort((left, right) => {
+    const leftRank = contextFileMatchRank(left, query)
+    const rightRank = contextFileMatchRank(right, query)
+    if (leftRank !== rightRank) return leftRank - rightRank
+    if (left.type !== right.type) return left.type === 'dir' ? -1 : 1
+    return left.path.localeCompare(right.path)
+  })
 }
 
 function parentPathFromPath(path: string) {
@@ -934,6 +1045,12 @@ function writeWorkspaceModelTier(workspaceId: string, tier: AiWorkspaceModelTier
   }
 }
 
+function visibleModelOptions(options: AiWorkspaceModelOption[]) {
+  return options
+    .filter((option) => option.tier !== 'FAST')
+    .map((option) => option.tier === 'MEDIUM' ? { ...option, label: '低' } : option)
+}
+
 function modelTierFromWorkspaceEvents(events: AiWorkspaceEvent[], options: AiWorkspaceModelOption[]) {
   for (let index = events.length - 1; index >= 0; index -= 1) {
     const payload = events[index].payload
@@ -957,13 +1074,11 @@ function modelTierFromWorkspaceMessages(events: AiWorkspaceEvent[], options: AiW
 function preferredDefaultModelTier(
   options: AiWorkspaceModelOption[],
   defaultTier: AiWorkspaceModelTier | '',
-  preferMedium: boolean,
 ) {
-  if (preferMedium) {
-    const medium = options.find((option) => option.tier === 'MEDIUM')?.tier
-    if (medium) return medium
-  }
-  return defaultTier || options.find((option) => option.default)?.tier || ''
+  const high = options.find((option) => option.tier === 'HIGH')?.tier
+  if (high) return high
+  if (defaultTier && options.some((option) => option.tier === defaultTier)) return defaultTier
+  return options.find((option) => option.default)?.tier || options[0]?.tier || ''
 }
 
 function imagePreviewLocalCacheKey(workspaceId: string, image: ImageResultDisplay) {
@@ -2735,6 +2850,9 @@ function friendlyError(error: unknown) {
   if (raw.includes('AI_WORKSPACE_BINARY_FILE')) return '这个文件不是文本文件，可以下载后查看。'
   if (raw.includes('AI_WORKSPACE_FILE_TOO_LARGE')) return '这个文件太大，不能直接预览。'
   if (raw.includes('AI_WORKSPACE_PREVIEW_TOKEN_INVALID')) return '预览链接已过期，请刷新预览。'
+  if (raw.includes('AI_WORKSPACE_CONTEXT_PATH_NOT_FOUND')) return '引用的文件已不存在，请刷新文件树后重选。'
+  if (raw.includes('AI_WORKSPACE_CONTEXT_PATH_INVALID')) return '不能引用系统目录或平台配置文件。'
+  if (raw.includes('AI_WORKSPACE_CONTEXT_PATH_TYPE_MISMATCH')) return '引用文件类型已变化，请刷新文件树后重选。'
   if (raw.includes('STATIC_TOOL_POLICY_VIOLATION')) return raw.replace(/^.*STATIC_TOOL_POLICY_VIOLATION:\s*/, '')
   if (raw.includes('UNAUTHORIZED')) return '登录状态已失效，请重新登录。'
   return raw.replace(/^.* 返回 \d+:\s*/, '')
@@ -2815,6 +2933,12 @@ export function AiProjectEditorPage({
   const [fileReadError, setFileReadError] = useState('')
   const [fileDeleteMenu, setFileDeleteMenu] = useState<FileDeleteMenuState | null>(null)
   const [fileDeletingPath, setFileDeletingPath] = useState('')
+  const [fileMoveDialog, setFileMoveDialog] = useState<FileMoveDialogState | null>(null)
+  const [fileMovingPath, setFileMovingPath] = useState('')
+  const [fileDraggingPath, setFileDraggingPath] = useState('')
+  const [contextMenuOpen, setContextMenuOpen] = useState(false)
+  const [contextPaths, setContextPaths] = useState<AiWorkspaceContextPath[]>([])
+  const [contextCaret, setContextCaret] = useState<number | null>(null)
   const [previewEntryUrl, setPreviewEntryUrl] = useState('')
   const [previewError, setPreviewError] = useState('')
   const [previewReloadNonce, setPreviewReloadNonce] = useState(0)
@@ -2855,11 +2979,12 @@ export function AiProjectEditorPage({
     title: '',
     description: '',
     galleryTag: '',
+    skillCategory: '',
     visibility: '',
   })
   const [publishCover, setPublishCover] = useState<PublishCoverDraft | null>(null)
   const [coverDragActive, setCoverDragActive] = useState(false)
-  const [publishResult, setPublishResult] = useState<PublishAiWorkspaceResponse | null>(null)
+  const [publishResult, setPublishResult] = useState<PublishAiWorkspaceResponse | PublishAiSkillResponse | null>(null)
   const shellRef = useRef<HTMLElement | null>(null)
   const threadRef = useRef<HTMLDivElement | null>(null)
   const workspaceRef = useRef<HTMLElement | null>(null)
@@ -2920,6 +3045,10 @@ export function AiProjectEditorPage({
   const sortedFiles = useMemo(() => sortFiles(files), [files])
   const fileTreeRows = useMemo(() => buildFileTreeRows(files, collapsedFileDirs), [collapsedFileDirs, files])
   const selectedFile = sortedFiles.find((file) => file.path === selectedPath) ?? null
+  const currentWorkspaceKind = workspaceKind(project)
+  const isSkillAuthoringWorkspace = currentWorkspaceKind === 'SKILL_AUTHORING'
+  const isSkillUsageWorkspace = currentWorkspaceKind === 'SKILL_USAGE'
+  const canManageFiles = Boolean(workspaceId) && !running
   const threadItems = useMemo(() => visibleThreadItems(threadItemsFromEvents(events, running, nowMs)), [events, nowMs, running])
   const liveRunningStatus = useMemo(
     () => liveRunningStatusFromThread(events, threadItems, running, nowMs, currentFileActivity),
@@ -2934,6 +3063,15 @@ export function AiProjectEditorPage({
   const selectedModelOption = useMemo(() => (
     modelOptions.find((option) => option.tier === selectedModelTier) ?? modelOptions[0] ?? null
   ), [modelOptions, selectedModelTier])
+  const selectableContextFiles = useMemo(
+    () => sortedFiles.filter(isContextSelectableWorkspaceFile),
+    [sortedFiles],
+  )
+  const canOpenContextMenu = Boolean(workspaceId && !running && selectableContextFiles.length)
+  const rankedContextFiles = useMemo(() => {
+    const query = contextQuery(input, contextCaret)
+    return sortContextFiles(selectableContextFiles, query).slice(0, 80)
+  }, [contextCaret, input, selectableContextFiles])
   const isAiWorkspace = project?.ai_enabled === true || runtimeConfigDetected || files.some((file) => file.type === 'file' && ['aha-ai.json', 'lychee-ai.json'].includes(file.path))
 
   useEffect(() => {
@@ -2950,9 +3088,13 @@ export function AiProjectEditorPage({
   useEffect(() => {
     setFileDeleteMenu((current) => {
       if (!current) return null
-      return files.some((file) => file.path === current.path && file.type !== 'dir') ? current : null
+      return files.some((file) => file.path === current.path) ? current : null
     })
   }, [files])
+
+  useEffect(() => {
+    if (!canOpenContextMenu && contextMenuOpen) setContextMenuOpen(false)
+  }, [canOpenContextMenu, contextMenuOpen])
 
   const toggleFileDir = useCallback((path: string) => {
     const cleanPath = cleanProjectPath(path)
@@ -2967,6 +3109,28 @@ export function AiProjectEditorPage({
       return next
     })
   }, [])
+
+  function applyFileSnapshot(nextFiles: AiWorkspaceFile[], focusPath?: string, previewMode: PreviewRefreshMode = 'queued') {
+    const sorted = sortFiles(nextFiles)
+    filesSignatureRef.current = fileTreeSignature(sorted)
+    filesByPathRef.current = fileMapByPath(sorted)
+    setFiles(sorted)
+    if (focusPath) {
+      const cleanFocusPath = cleanProjectPath(focusPath)
+      const focusFile = sorted.find((file) => cleanProjectPath(file.path) === cleanFocusPath)
+      if (focusFile?.type === 'file') void loadSelectedFile(workspaceId, focusFile.path)
+    }
+    if (workspaceId) refreshPreviewRef.current(workspaceId, { reload: previewMode !== 'token', silent: previewMode === 'token' })
+  }
+
+  function clearSelectedFileView() {
+    selectedFileLoadIdRef.current += 1
+    setSelectedPath('')
+    setSelectedContent('')
+    setFileReadError('')
+    setSelectedImageLoading(false)
+    clearSelectedImagePreview()
+  }
 
   const refreshLycheeBalance = useCallback(async () => {
     const requestId = lycheeRequestIdRef.current + 1
@@ -3009,14 +3173,15 @@ export function AiProjectEditorPage({
     fetchAiWorkspaceModelOptions()
       .then((payload) => {
         if (!alive) return
-        setModelOptions(payload.options)
+        const nextOptions = visibleModelOptions(payload.options)
+        setModelOptions(nextOptions)
         setSelectedModelTier((current) => {
           const workspaceChanged = modelTierWorkspaceRef.current !== nextWorkspaceId
           modelTierWorkspaceRef.current = nextWorkspaceId
-          const stored = readWorkspaceModelTier(nextWorkspaceId, payload.options)
+          const stored = readWorkspaceModelTier(nextWorkspaceId, nextOptions)
           if (stored) return stored
-          if (!workspaceChanged && current && payload.options.some((option) => option.tier === current)) return current
-          return preferredDefaultModelTier(payload.options, payload.default_tier, true)
+          if (!workspaceChanged && current && nextOptions.some((option) => option.tier === current)) return current
+          return preferredDefaultModelTier(nextOptions, payload.default_tier)
         })
       })
       .catch((error) => {
@@ -4038,35 +4203,89 @@ export function AiProjectEditorPage({
     addComposeImageFiles(droppedFiles)
   }
 
+  function insertContextPath(file: AiWorkspaceFile) {
+    if (!isContextSelectableWorkspaceFile(file)) return
+    const cleanPath = cleanProjectPath(file.path)
+    const token = workspaceContextToken(file)
+    const textarea = composeTextareaRef.current
+    const start = textarea?.selectionStart ?? input.length
+    const end = textarea?.selectionEnd ?? input.length
+    const activeTrigger = contextTriggerRange(input, start)
+    const replaceStart = activeTrigger?.start ?? start
+    const replaceEnd = activeTrigger ? Math.max(activeTrigger.end, end) : end
+    const before = input.slice(0, replaceStart)
+    const after = input.slice(replaceEnd)
+    const needsLeadingSpace = Boolean(before && !/\s$/.test(before))
+    const needsTrailingSpace = Boolean(after && !/^\s/.test(after))
+    const nextInput = `${before}${needsLeadingSpace ? ' ' : ''}${token}${needsTrailingSpace ? ' ' : ''}${after}`
+    const cursor = before.length + (needsLeadingSpace ? 1 : 0) + token.length + (needsTrailingSpace ? 1 : 0)
+    setInput(nextInput)
+    setContextPaths((current) => {
+      const next = current.filter((item) => cleanProjectPath(item.path) !== cleanPath)
+      next.push({ path: cleanPath, type: workspaceFileContextType(file) })
+      return next.slice(-20)
+    })
+    setContextCaret(null)
+    setContextMenuOpen(false)
+    window.setTimeout(() => {
+      const nextTextarea = composeTextareaRef.current
+      nextTextarea?.focus()
+      nextTextarea?.setSelectionRange(cursor, cursor)
+    }, 0)
+  }
+
   function workspaceUploadTargetPath() {
+    if (isSkillAuthoringWorkspace && !selectedFile) return ''
     if (!selectedFile) return ''
     if (selectedFile.type === 'dir') return cleanProjectPath(selectedFile.path)
     return parentPathFromPath(selectedFile.path)
   }
 
-  async function uploadWorkspaceFiles(files: FileList | null) {
+  function workspaceUploadRelativePaths(files: File[], targetPath: string) {
+    const relativePaths = files.map((file) => cleanProjectPath((file as File & { webkitRelativePath?: string }).webkitRelativePath || ''))
+    if (!relativePaths.some(Boolean)) return undefined
+    return files.map((file, index) => {
+      const relativePath = relativePaths[index] || cleanProjectPath(file.name)
+      return cleanProjectPath(targetPath ? `${targetPath}/${relativePath}` : relativePath)
+    })
+  }
+
+  async function uploadWorkspaceFileList(files: File[]) {
     if (!workspaceId || fileUploading) return
     if (running) {
       showNotice?.('任务运行中，暂不能上传文件', 'error')
       return
     }
-    const selected = Array.from(files ?? [])
+    const selected = files
     if (!selected.length) {
       showNotice?.('请选择文件', 'error')
       return
     }
     const targetPath = workspaceUploadTargetPath()
+    const paths = workspaceUploadRelativePaths(selected, targetPath)
     setFileUploading(true)
     setImageMenuOpen(false)
     try {
       const result = await uploadAiWorkspaceFiles(workspaceId, {
         files: selected,
-        target_path: targetPath || undefined,
-        extract_zip: false,
+        paths,
+        target_path: paths || isSkillAuthoringWorkspace ? undefined : targetPath || undefined,
+        extract_zip: true,
       })
       const firstPath = result.files.find((file) => file.type === 'file')?.path
-      showNotice?.(`已上传 ${result.file_count} 个文件`)
-      appendLocalLog(`文件已上传${targetPath ? `到 ${targetPath}` : '到根目录'}`)
+      const statusCounts = result.files.reduce<Record<string, number>>((counts, file) => {
+        const status = file.upload_status || file.uploadStatus || 'created'
+        counts[status] = (counts[status] ?? 0) + 1
+        return counts
+      }, {})
+      const statusNote = [
+        statusCounts.overwritten ? `覆盖 ${statusCounts.overwritten}` : '',
+        statusCounts.renamed ? `重命名 ${statusCounts.renamed}` : '',
+        statusCounts.skipped ? `跳过 ${statusCounts.skipped}` : '',
+      ].filter(Boolean).join('，')
+      const uploadTargetLabel = targetPath || (isSkillAuthoringWorkspace ? 'uploads/' : '根目录')
+      showNotice?.(`文件已上传到 ${uploadTargetLabel}${statusNote ? `，${statusNote}` : ''}`)
+      appendLocalLog(`文件已上传到 ${uploadTargetLabel}`)
       await refreshFiles(workspaceId, firstPath, 'queued')
     } catch (error) {
       notifyError(`文件上传失败：${friendlyError(error)}`)
@@ -4076,40 +4295,140 @@ export function AiProjectEditorPage({
     }
   }
 
+  async function uploadWorkspaceFiles(files: FileList | null) {
+    await uploadWorkspaceFileList(Array.from(files ?? []))
+  }
+
+  function openWorkspaceUploadPicker() {
+    workspaceFileInputRef.current?.click()
+  }
+
   function openFileDeleteMenu(path: string) {
     const cleanPath = cleanProjectPath(path)
-    if (!cleanPath || isHiddenWorkspacePath(cleanPath)) return
+    if (!cleanPath || isProtectedWorkspacePath(cleanPath) || !canManageFiles) return
     setFileDeleteMenu({ path: cleanPath, confirming: false })
   }
 
   async function deleteWorkspaceFile(path: string) {
     const cleanPath = cleanProjectPath(path)
     if (!workspaceId || !cleanPath || fileDeletingPath) return
+    if (!canManageFiles) {
+      showNotice?.('任务运行中，稍后再试', 'error')
+      return
+    }
     setFileDeletingPath(cleanPath)
     try {
-      await deleteAiWorkspaceFile(workspaceId, cleanPath)
+      const result = await deleteAiWorkspaceFile(workspaceId, cleanPath)
       Array.from(workspaceDownloadCacheRef.current.keys()).forEach((key) => {
         if (!key.startsWith(workspaceDownloadCachePrefix(workspaceId, cleanPath))) return
         const entry = workspaceDownloadCacheRef.current.get(key)
         if (entry?.previewUrl) URL.revokeObjectURL(entry.previewUrl)
         workspaceDownloadCacheRef.current.delete(key)
       })
-      if (selectedPathRef.current === cleanPath) {
-        selectedFileLoadIdRef.current += 1
-        setSelectedPath('')
-        setSelectedContent('')
-        setFileReadError('')
-        setSelectedImageLoading(false)
-        clearSelectedImagePreview()
-      }
+      if (isPathWithin(selectedPathRef.current, cleanPath)) clearSelectedFileView()
       setFileDeleteMenu(null)
-      showNotice?.('文件已删除')
-      await refreshFiles(workspaceId, undefined, 'queued')
+      showNotice?.(result.deleted_count > 1 ? '目录已删除' : '文件已删除')
+      if (result.files.length) applyFileSnapshot(result.files)
+      else await refreshFiles(workspaceId, undefined, 'queued')
     } catch (error) {
       notifyError(`删除失败：${friendlyError(error)}`)
     } finally {
       setFileDeletingPath('')
     }
+  }
+
+  function openFileRenameDialog(path: string) {
+    const cleanPath = cleanProjectPath(path)
+    if (!cleanPath || isProtectedWorkspacePath(cleanPath) || !canManageFiles) return
+    setFileMoveDialog({
+      path: cleanPath,
+      mode: 'rename',
+      targetPath: fileNameFromPath(cleanPath),
+      overwriteConfirming: false,
+    })
+    setFileDeleteMenu(null)
+  }
+
+  function openFileMoveDialog(path: string) {
+    const cleanPath = cleanProjectPath(path)
+    if (!cleanPath || isProtectedWorkspacePath(cleanPath) || !canManageFiles) return
+    setFileMoveDialog({
+      path: cleanPath,
+      mode: 'move',
+      targetPath: cleanPath,
+      overwriteConfirming: false,
+    })
+    setFileDeleteMenu(null)
+  }
+
+  async function moveWorkspaceFile(fromPath: string, toPath: string, overwrite = false) {
+    const cleanFromPath = cleanProjectPath(fromPath)
+    const cleanToPath = cleanProjectPath(toPath)
+    if (!workspaceId || !cleanFromPath || !cleanToPath || fileMovingPath) return
+    if (!canManageFiles) {
+      showNotice?.('任务运行中，稍后再试', 'error')
+      return
+    }
+    if (cleanFromPath === cleanToPath) {
+      setFileMoveDialog(null)
+      return
+    }
+    setFileMovingPath(cleanFromPath)
+    try {
+      const result = await moveAiWorkspaceFile(workspaceId, {
+        from_path: cleanFromPath,
+        to_path: cleanToPath,
+        overwrite,
+      })
+      Array.from(workspaceDownloadCacheRef.current.keys()).forEach((key) => {
+        if (!key.startsWith(workspaceDownloadCachePrefix(workspaceId, cleanFromPath))) return
+        const entry = workspaceDownloadCacheRef.current.get(key)
+        if (entry?.previewUrl) URL.revokeObjectURL(entry.previewUrl)
+        workspaceDownloadCacheRef.current.delete(key)
+      })
+      const selected = selectedPathRef.current
+      if (selected === cleanFromPath) {
+        setSelectedPath(result.to_path)
+      } else if (selected.startsWith(`${cleanFromPath}/`)) {
+        setSelectedPath(`${result.to_path}/${selected.slice(cleanFromPath.length + 1)}`)
+      }
+      setFileMoveDialog(null)
+      showNotice?.(result.overwritten ? '已覆盖并移动' : '文件已移动')
+      if (result.files.length) applyFileSnapshot(result.files, result.to_path)
+      else await refreshFiles(workspaceId, result.to_path, 'queued')
+    } catch (error) {
+      const message = friendlyError(error)
+      if (message.includes('AI_WORKSPACE_FILE_ALREADY_EXISTS')) {
+        setFileMoveDialog((current) => current && current.path === cleanFromPath ? { ...current, overwriteConfirming: true } : current)
+      } else {
+        notifyError(`移动失败：${message}`)
+      }
+    } finally {
+      setFileMovingPath('')
+    }
+  }
+
+  async function submitFileMoveDialog() {
+    const dialog = fileMoveDialog
+    if (!dialog) return
+    const targetPath = dialog.mode === 'rename'
+      ? buildRenameTarget(dialog.path, dialog.targetPath)
+      : cleanProjectPath(dialog.targetPath)
+    if (!targetPath) {
+      showNotice?.('请输入有效路径', 'error')
+      return
+    }
+    await moveWorkspaceFile(dialog.path, targetPath, dialog.overwriteConfirming)
+  }
+
+  function handleFileDropOnDirectory(event: ReactDragEvent<HTMLDivElement>, targetDirectoryPath: string) {
+    const sourcePath = event.dataTransfer.getData('text/plain') || fileDraggingPath
+    setFileDraggingPath('')
+    if (!sourcePath || !targetDirectoryPath || !canManageFiles) return
+    event.preventDefault()
+    const targetPath = buildMoveTarget(sourcePath, targetDirectoryPath)
+    if (!targetPath || cleanProjectPath(sourcePath) === targetPath) return
+    void moveWorkspaceFile(sourcePath, targetPath, false)
   }
 
   function openImageGenerateDialog() {
@@ -4251,11 +4570,32 @@ export function AiProjectEditorPage({
     setPublishOpen(false)
   }
 
+  function contextTokenPresent(prompt: string, contextPath: AiWorkspaceContextPath) {
+    const token = `@${cleanProjectPath(contextPath.path)}`
+    return prompt.includes(token)
+  }
+
+  function currentPromptContextPaths(prompt: string) {
+    const filesByPath = filesByPathRef.current
+    return contextPaths
+      .map((item) => ({
+        path: cleanProjectPath(item.path),
+        type: item.type === 'dir' ? 'directory' : item.type,
+      }))
+      .filter((item) => {
+        const file = filesByPath.get(item.path)
+        return file && isContextSelectableWorkspaceFile(file) && contextTokenPresent(prompt, item)
+      })
+      .slice(0, 20)
+  }
+
   async function sendPrompt() {
     const prompt = input.trim()
     const images = composeImagesRef.current
     if ((!prompt && !images.length) || running || !workspaceId) return
     const imageDrafts = [...images]
+    const promptContextPaths = currentPromptContextPaths(prompt)
+    const previousContextPaths = contextPaths
     const localAttachments = imageDrafts.map((image, index) => ({
       path: `local-preview-${image.id || index}.${uploadImageExtension(image.file)}`,
       size: typeof image.file.size === 'number' ? image.file.size : null,
@@ -4264,6 +4604,8 @@ export function AiProjectEditorPage({
     }))
     setRunning(true)
     setInput('')
+    setContextPaths([])
+    setContextMenuOpen(false)
     appendLocalUserMessage(prompt, localAttachments)
     composeImagesRef.current = []
     setComposeImages([])
@@ -4318,8 +4660,9 @@ export function AiProjectEditorPage({
       const result = await sendAiWorkspaceMessage(workspaceId, {
         prompt: finalPrompt,
         model_tier: messageModelTier,
-        mode: staticToolMode,
-        constraints: staticToolConstraints,
+        mode: isSkillUsageWorkspace ? 'skill' : staticToolMode,
+        constraints: isSkillUsageWorkspace ? '请优先把最终结果放在 outputs/ 目录。' : staticToolConstraints,
+        context_paths: promptContextPaths.length ? promptContextPaths : undefined,
       })
       writeWorkspaceModelTier(workspaceId, result.model_tier || messageModelTier || '')
       if (typeof result.remaining_lychee_count === 'number' && Number.isFinite(result.remaining_lychee_count)) {
@@ -4328,8 +4671,13 @@ export function AiProjectEditorPage({
     } catch (error) {
       setRunning(false)
       setInput(prompt)
+      setContextPaths(previousContextPaths)
       composeImagesRef.current = imageDrafts
       setComposeImages(imageDrafts)
+      const rawError = error instanceof Error ? error.message : String(error)
+      if (rawError.includes('AI_WORKSPACE_CONTEXT_PATH_NOT_FOUND') || rawError.includes('AI_WORKSPACE_CONTEXT_PATH_TYPE_MISMATCH')) {
+        void refreshFiles(workspaceId, undefined, 'token')
+      }
       notifyError(`发送失败：${friendlyError(error)}`)
     }
   }
@@ -4369,6 +4717,7 @@ export function AiProjectEditorPage({
       title: (latestProject?.title ?? '').trim(),
       description: (latestProject?.description ?? '').trim(),
       galleryTag: '',
+      skillCategory: isSkillAuthoringWorkspace ? 'OTHER' : '',
       visibility: '',
       ...pickPublishEntry(latestFiles),
     })
@@ -4412,7 +4761,11 @@ export function AiProjectEditorPage({
       showNotice?.('请填写简介', 'error')
       return
     }
-    if (!publishForm.galleryTag) {
+    if (isSkillAuthoringWorkspace && !publishForm.skillCategory) {
+      showNotice?.('请选择 Skill 分类', 'error')
+      return
+    }
+    if (!isSkillAuthoringWorkspace && !publishForm.galleryTag) {
       showNotice?.('请选择标签', 'error')
       return
     }
@@ -4420,7 +4773,7 @@ export function AiProjectEditorPage({
       showNotice?.('请选择可见性', 'error')
       return
     }
-    if (!selectedCover) {
+    if (!isSkillAuthoringWorkspace && !selectedCover) {
       showNotice?.('请上传封面图片', 'error')
       return
     }
@@ -4436,7 +4789,7 @@ export function AiProjectEditorPage({
     try {
       await syncPublishWorkspaceMeta(workspaceId, publishForm)
       let coverPath: string | undefined
-      if (selectedCover.source === 'local') {
+      if (selectedCover?.source === 'local') {
         if (!selectedCover.file) throw new Error('封面文件无效')
         const uploaded = await uploadAiWorkspaceFiles(workspaceId, {
           files: [selectedCover.file],
@@ -4450,22 +4803,31 @@ export function AiProjectEditorPage({
         appendLocalLog(`封面已上传到 ${uploadedCoverPath}`)
         await refreshFiles(workspaceId, uploadedCoverPath, 'queued')
       }
-      const result = await publishAiWorkspace(workspaceId, {
-        title: publishForm.title,
-        description: publishForm.description,
-        gallery_tag: publishForm.galleryTag || undefined,
-        visibility: publishForm.visibility || undefined,
-        source_dir: publishEntry.sourceDir,
-        entry_path: publishEntry.entryPath,
-        cover_path: coverPath,
-      })
+      const result = isSkillAuthoringWorkspace
+        ? await publishAiSkill(workspaceId, {
+          title: publishForm.title,
+          description: publishForm.description,
+          category: publishForm.skillCategory || undefined,
+          visibility: publishForm.visibility || undefined,
+          cover_path: coverPath,
+        })
+        : await publishAiWorkspace(workspaceId, {
+          title: publishForm.title,
+          description: publishForm.description,
+          gallery_tag: publishForm.galleryTag || undefined,
+          visibility: publishForm.visibility || undefined,
+          source_dir: publishEntry.sourceDir,
+          entry_path: publishEntry.entryPath,
+          cover_path: coverPath,
+        })
       setPublishResult(result)
       lastPublishedSignatureRef.current = publishSignature
       clearPublishCover()
       setPublishOpen(false)
-      showNotice?.('工具已发布')
+      showNotice?.(isSkillAuthoringWorkspace ? 'Skill 已发布' : '工具已发布')
       if (result.post_id !== undefined && result.post_id !== null) {
-        window.location.href = `/works/${encodeURIComponent(String(result.post_id))}`
+        const nextPostId = result.post_public_id ?? result.postPublicId ?? result.post_id
+        window.location.href = `/works/${encodeURIComponent(String(nextPostId))}`
         return
       }
       void loadWorkspace(workspaceId)
@@ -4524,7 +4886,9 @@ export function AiProjectEditorPage({
   }
 
   async function copyPublishedUrl(url: string) {
-    const href = new URL(url, window.location.origin).href
+    const href = url.startsWith('http://') || url.startsWith('https://')
+      ? url
+      : new URL(url, window.location.origin).href
     try {
       await navigator.clipboard.writeText(href)
       showNotice?.('链接已复制')
@@ -4551,7 +4915,13 @@ export function AiProjectEditorPage({
   }
 
   const sendDisabled = !workspaceId || (!running && !input.trim() && composeImages.length === 0)
-  const publishedHref = publishResult?.render_url ? new URL(publishResult.render_url, window.location.origin).href : ''
+  const publishPostId = publishResult?.post_public_id ?? publishResult?.postPublicId ?? publishResult?.post_id
+  const publishedRenderUrl = publishResult && 'render_url' in publishResult ? publishResult.render_url : ''
+  const publishedHref = publishPostId
+    ? `${window.location.origin}/works/${encodeURIComponent(String(publishPostId))}`
+    : publishedRenderUrl
+      ? new URL(publishedRenderUrl, window.location.origin).href
+      : ''
 
   return (
     <section
@@ -4599,51 +4969,97 @@ export function AiProjectEditorPage({
             </>
           ) : (
             <article className="ai-editor-message is-system">
-              <p>描述你想做的工具，AI 会在工作区里生成文件。</p>
+              <p>{isSkillUsageWorkspace ? '上传你的原始文件，或直接描述希望这个 Skill 完成什么。' : isSkillAuthoringWorkspace ? '编辑 SKILL.md，完成后发布 Skill。' : '描述你想做的工具，AI 会在工作区里生成文件。'}</p>
             </article>
           )}
         </div>
 
-        <form
-          className={`ai-editor-compose ${composeDragActive ? 'is-drag-active' : ''}`}
-          onSubmit={(event) => {
-            event.preventDefault()
-            void sendPrompt()
-          }}
-        >
-          {composeImages.length ? (
-            <div className="ai-editor-compose-images" aria-label="待发送图片">
-              {composeImages.map((image) => (
-                <figure className="ai-editor-compose-image" key={image.id}>
-                  <img src={image.previewUrl} alt={image.file.name || '待发送图片'} />
-                  <button
-                    type="button"
-                    aria-label={`删除 ${image.file.name || '图片'}`}
-                    disabled={running}
-                    onClick={() => removeComposeImage(image.id)}
-                  >
-                    <X size={14} aria-hidden="true" />
+        <div className="ai-editor-compose-area">
+          {contextMenuOpen ? (
+            <div className="ai-editor-context-menu" role="listbox" aria-label="选择工作区文件">
+              {rankedContextFiles.length ? rankedContextFiles.map((file) => {
+                const isDirectory = file.type === 'dir'
+                return (
+                  <button type="button" role="option" onClick={() => insertContextPath(file)} key={file.path}>
+                    {isDirectory ? <FolderOpen size={15} /> : <FileText size={15} />}
+                    <span>{file.path}{isDirectory ? '/' : ''}</span>
                   </button>
-                </figure>
-              ))}
+                )
+              }) : <span className="ai-editor-context-empty">暂无可引用文件</span>}
             </div>
           ) : null}
-          <textarea
-            ref={composeTextareaRef}
-            aria-label="输入需求"
-            value={input}
-            onChange={(event) => setInput(event.currentTarget.value)}
-            onPaste={handleComposePaste}
-            onKeyDown={(event) => {
-              if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
+          <form
+            className={`ai-editor-compose ${composeDragActive ? 'is-drag-active' : ''}`}
+            onSubmit={(event) => {
               event.preventDefault()
               void sendPrompt()
             }}
-            placeholder="脑洞、创意、想法..."
-            rows={3}
-          />
+          >
+            {composeImages.length ? (
+              <div className="ai-editor-compose-images" aria-label="待发送图片">
+                {composeImages.map((image) => (
+                  <figure className="ai-editor-compose-image" key={image.id}>
+                    <img src={image.previewUrl} alt={image.file.name || '待发送图片'} />
+                    <button
+                      type="button"
+                      aria-label={`删除 ${image.file.name || '图片'}`}
+                      disabled={running}
+                      onClick={() => removeComposeImage(image.id)}
+                    >
+                      <X size={14} aria-hidden="true" />
+                    </button>
+                  </figure>
+                ))}
+              </div>
+            ) : null}
+            <textarea
+              ref={composeTextareaRef}
+              aria-label="输入需求"
+              value={input}
+              onChange={(event) => {
+                const value = event.currentTarget.value
+                const caret = event.currentTarget.selectionStart
+                setInput(value)
+                setContextCaret(caret)
+                setContextMenuOpen(canOpenContextMenu && hasActiveContextTrigger(value, caret))
+              }}
+              onClick={(event) => {
+                const caret = event.currentTarget.selectionStart
+                setContextCaret(caret)
+                setContextMenuOpen(canOpenContextMenu && hasActiveContextTrigger(event.currentTarget.value, caret))
+              }}
+              onKeyUp={(event) => {
+                const caret = event.currentTarget.selectionStart
+                setContextCaret(caret)
+                setContextMenuOpen(canOpenContextMenu && hasActiveContextTrigger(event.currentTarget.value, caret))
+              }}
+              onPaste={handleComposePaste}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape' && contextMenuOpen) {
+                  event.preventDefault()
+                  setContextMenuOpen(false)
+                  return
+                }
+                if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
+                event.preventDefault()
+                void sendPrompt()
+              }}
+              placeholder={isSkillUsageWorkspace ? '描述你希望这个 Skill 帮你完成什么...' : '脑洞、创意、想法...'}
+              rows={3}
+            />
           <footer>
             <span className="ai-editor-run-meta">
+              <button
+                type="button"
+                className="ai-editor-context-trigger"
+                aria-label="引用工作区文件"
+                aria-haspopup="listbox"
+                aria-expanded={contextMenuOpen}
+                disabled={!canOpenContextMenu}
+                onClick={() => setContextMenuOpen((open) => canOpenContextMenu && !open)}
+              >
+                @
+              </button>
               <div className="ai-editor-image-tools" ref={imageToolsRef}>
                 <button
                   type="button"
@@ -4669,16 +5085,17 @@ export function AiProjectEditorPage({
                         onChange={(event) => void uploadWorkspaceImages(event.currentTarget.files)}
                       />
                     </label>
-                    <label role="menuitem">
+                    <button type="button" role="menuitem" onClick={openWorkspaceUploadPicker}>
                       <Upload size={15} aria-hidden="true" />
-                      <span>上传文件</span>
-                      <input
-                        ref={workspaceFileInputRef}
-                        type="file"
-                        multiple
-                        onChange={(event) => void uploadWorkspaceFiles(event.currentTarget.files)}
-                      />
-                    </label>
+                      <span>上传文件或文件夹</span>
+                    </button>
+                    <input
+                      ref={workspaceFileInputRef}
+                      type="file"
+                      multiple
+                      {...{ webkitdirectory: '', directory: '' }}
+                      onChange={(event) => void uploadWorkspaceFiles(event.currentTarget.files)}
+                    />
                     <button type="button" role="menuitem" onClick={openImageGenerateDialog}>
                       <Sparkles size={15} aria-hidden="true" />
                       <span>AI生成图片</span>
@@ -4747,7 +5164,8 @@ export function AiProjectEditorPage({
               </button>
             </span>
           </footer>
-        </form>
+          </form>
+        </div>
       </aside>
 
       <div
@@ -4854,9 +5272,9 @@ export function AiProjectEditorPage({
                 </div>
               ) : null}
             </div>
-            <button type="button" className="ai-editor-publish" aria-label="发布" onClick={() => void openPublishDialog()} disabled={publishing || running || !workspaceId}>
+            <button type="button" className="ai-editor-publish" aria-label={isSkillAuthoringWorkspace ? '发布 Skill' : '发布'} onClick={() => void openPublishDialog()} disabled={publishing || running || !workspaceId}>
               {publishing ? <Loader2 className="ai-editor-spinner" size={17} /> : <Upload size={17} />}
-              <span className="ai-editor-toolbar-tooltip">发布</span>
+              <span className="ai-editor-toolbar-tooltip">{isSkillAuthoringWorkspace ? '发布 Skill' : '发布'}</span>
             </button>
           </div>
         </header>
@@ -4905,21 +5323,32 @@ export function AiProjectEditorPage({
                     const isDirectory = file.type === 'dir'
                     const isSelected = selectedFile?.path === file.path
                     const canToggle = isDirectory && row.hasChildren
-                    const canDelete = !isDirectory && !isHiddenWorkspacePath(file.path)
+                    const canFileAction = !isProtectedWorkspacePath(file.path) && canManageFiles
                     const deleteOpen = fileDeleteMenu?.path === file.path
                     const deleteConfirming = Boolean(deleteOpen && fileDeleteMenu?.confirming)
                     const deleting = fileDeletingPath === file.path
+                    const moving = fileMovingPath === file.path
                     return (
                       <div
                         className={[
                           'ai-editor-file-tree-row',
                           deleteOpen ? 'has-actions' : '',
+                          fileDraggingPath === file.path ? 'is-dragging' : '',
                         ].filter(Boolean).join(' ')}
                         key={file.path}
                         onContextMenu={(event) => {
-                          if (!canDelete) return
+                          if (!canFileAction) return
                           event.preventDefault()
                           openFileDeleteMenu(file.path)
+                        }}
+                        onDragOver={(event) => {
+                          if (!isDirectory || !fileDraggingPath || !canManageFiles) return
+                          event.preventDefault()
+                          event.dataTransfer.dropEffect = 'move'
+                        }}
+                        onDrop={(event) => {
+                          if (!isDirectory) return
+                          handleFileDropOnDirectory(event, file.path)
                         }}
                       >
                         <button
@@ -4931,6 +5360,14 @@ export function AiProjectEditorPage({
                             row.collapsed ? 'is-collapsed' : '',
                           ].filter(Boolean).join(' ')}
                           style={{ '--file-depth': row.depth } as CSSProperties}
+                          draggable={canFileAction}
+                          onDragStart={(event) => {
+                            if (!canFileAction) return
+                            setFileDraggingPath(file.path)
+                            event.dataTransfer.effectAllowed = 'move'
+                            event.dataTransfer.setData('text/plain', file.path)
+                          }}
+                          onDragEnd={() => setFileDraggingPath('')}
                           onClick={() => {
                             if (deleteOpen) setFileDeleteMenu(null)
                             if (isDirectory) {
@@ -4951,20 +5388,38 @@ export function AiProjectEditorPage({
                           <span className="ai-editor-file-name">{row.label}</span>
                         </button>
                         {deleteOpen ? (
-                          <button
-                            type="button"
-                            className={`ai-editor-file-delete ${deleteConfirming ? 'is-confirming' : ''}`}
-                            disabled={deleting}
-                            onClick={() => {
-                              if (!deleteConfirming) {
-                                setFileDeleteMenu({ path: file.path, confirming: true })
-                                return
-                              }
-                              void deleteWorkspaceFile(file.path)
-                            }}
-                          >
-                            {deleting ? '删除中' : deleteConfirming ? '确认删除' : '删除'}
-                          </button>
+                          <span className="ai-editor-file-actions">
+                            <button
+                              type="button"
+                              className="ai-editor-file-action"
+                              disabled={deleting || moving}
+                              onClick={() => openFileRenameDialog(file.path)}
+                            >
+                              重命名
+                            </button>
+                            <button
+                              type="button"
+                              className="ai-editor-file-action"
+                              disabled={deleting || moving}
+                              onClick={() => openFileMoveDialog(file.path)}
+                            >
+                              移动
+                            </button>
+                            <button
+                              type="button"
+                              className={`ai-editor-file-delete ${deleteConfirming ? 'is-confirming' : ''}`}
+                              disabled={deleting || moving}
+                              onClick={() => {
+                                if (!deleteConfirming) {
+                                  setFileDeleteMenu({ path: file.path, confirming: true })
+                                  return
+                                }
+                                void deleteWorkspaceFile(file.path)
+                              }}
+                            >
+                              {deleting ? '删除中' : deleteConfirming ? isDirectory ? '确认删目录' : '确认删除' : '删除'}
+                            </button>
+                          </span>
                         ) : null}
                       </div>
                     )
@@ -5115,6 +5570,42 @@ export function AiProjectEditorPage({
         </div>
       ) : null}
 
+      {fileMoveDialog ? (
+        <div className="ai-publish-overlay" role="presentation" onMouseDown={() => !fileMovingPath && setFileMoveDialog(null)}>
+          <section
+            className="ai-publish-dialog ai-file-move-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="ai-file-move-title"
+            onMouseDown={(event) => event.stopPropagation()}
+          >
+            <button type="button" aria-label="关闭" onClick={() => setFileMoveDialog(null)} disabled={Boolean(fileMovingPath)}>
+              <X size={18} />
+            </button>
+            <h2 id="ai-file-move-title">{fileMoveDialog.mode === 'rename' ? '重命名' : '移动'}</h2>
+            <label>
+              <span>{fileMoveDialog.mode === 'rename' ? '新名称' : '目标完整路径'}</span>
+              <input
+                value={fileMoveDialog.targetPath}
+                maxLength={500}
+                autoFocus
+                onChange={(event) => setFileMoveDialog((current) => current ? { ...current, targetPath: event.currentTarget.value, overwriteConfirming: false } : current)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') void submitFileMoveDialog()
+                }}
+              />
+            </label>
+            {fileMoveDialog.overwriteConfirming ? <p>目标位置已有同名文件，确认后会覆盖。</p> : null}
+            <footer>
+              <button type="button" onClick={() => setFileMoveDialog(null)} disabled={Boolean(fileMovingPath)}>取消</button>
+              <button type="button" onClick={() => void submitFileMoveDialog()} disabled={Boolean(fileMovingPath) || !fileMoveDialog.targetPath.trim()}>
+                {fileMovingPath ? '处理中' : fileMoveDialog.overwriteConfirming ? '确认覆盖' : '确定'}
+              </button>
+            </footer>
+          </section>
+        </div>
+      ) : null}
+
       {publishOpen ? (
         <div className="ai-publish-overlay" role="presentation" onMouseDown={closePublishDialog}>
           <section
@@ -5127,7 +5618,7 @@ export function AiProjectEditorPage({
             <button type="button" aria-label="关闭" onClick={closePublishDialog} disabled={publishing}>
               <X size={18} />
             </button>
-            <h2 id="ai-publish-title">发布</h2>
+            <h2 id="ai-publish-title">{isSkillAuthoringWorkspace ? '发布 Skill' : '发布'}</h2>
             <label>
               <span>名称</span>
               <input value={publishForm.title} maxLength={120} onChange={(event) => updatePublishTextField('title', event.currentTarget.value)} />
@@ -5136,26 +5627,49 @@ export function AiProjectEditorPage({
               <span>简介</span>
               <textarea value={publishForm.description} maxLength={1000} rows={3} onChange={(event) => updatePublishTextField('description', event.currentTarget.value)} />
             </label>
-            <fieldset className="ai-publish-tags">
-              <legend>标签</legend>
-              <div>
-                {publishTagOptions.map((option) => {
-                  const active = publishForm.galleryTag === option.value
-                  return (
-                    <button
-                      type="button"
-                      role="radio"
-                      aria-checked={active}
-                      className={active ? 'is-active' : ''}
-                      onClick={() => setPublishForm((current) => ({ ...current, galleryTag: option.value }))}
-                      key={option.value}
-                    >
-                      <span>{option.label}</span>
-                    </button>
-                  )
-                })}
-              </div>
-            </fieldset>
+            {isSkillAuthoringWorkspace ? (
+              <fieldset className="ai-publish-tags">
+                <legend>分类</legend>
+                <div>
+                  {skillCategoryOptions.map((option) => {
+                    const active = publishForm.skillCategory === option.value
+                    return (
+                      <button
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        className={active ? 'is-active' : ''}
+                        onClick={() => setPublishForm((current) => ({ ...current, skillCategory: option.value }))}
+                        key={option.value}
+                      >
+                        <span>{option.label}</span>
+                      </button>
+                    )
+                  })}
+                </div>
+              </fieldset>
+            ) : (
+              <fieldset className="ai-publish-tags">
+                <legend>标签</legend>
+                <div>
+                  {publishTagOptions.map((option) => {
+                    const active = publishForm.galleryTag === option.value
+                    return (
+                      <button
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        className={active ? 'is-active' : ''}
+                        onClick={() => setPublishForm((current) => ({ ...current, galleryTag: option.value }))}
+                        key={option.value}
+                      >
+                        <span>{option.label}</span>
+                      </button>
+                    )
+                  })}
+                </div>
+              </fieldset>
+            )}
             <div className="ai-publish-visibility" role="radiogroup" aria-label="可见性">
               {visibilityOptions.map((option) => {
                 const Icon = option.icon
@@ -5222,7 +5736,7 @@ export function AiProjectEditorPage({
                     <ExternalLink size={16} />
                     <span>打开</span>
                   </a>
-                  <button type="button" onClick={() => void copyPublishedUrl(publishResult.render_url)}>
+                  <button type="button" onClick={() => void copyPublishedUrl(publishedHref)}>
                     <Copy size={16} />
                     <span>复制链接</span>
                   </button>
@@ -5232,7 +5746,7 @@ export function AiProjectEditorPage({
             <footer>
               <button type="button" onClick={closePublishDialog} disabled={publishing}>取消</button>
               <button type="button" onClick={() => void submitPublish()} disabled={publishing}>
-                {publishing ? '发布中' : '发布'}
+                {publishing ? '发布中' : isSkillAuthoringWorkspace ? '发布 Skill' : '发布'}
               </button>
             </footer>
           </section>

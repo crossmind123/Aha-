@@ -14,12 +14,22 @@ export type AiToolCategory = 'ARTWORK' | 'PROFILE' | 'UTILITY' | 'GAME' | 'EXPER
 export type AiToolGalleryTag = 'AI_TOOL' | 'PROFILE' | 'WEB_GAME' | 'ARTWORK' | 'EXPERIMENT' | (string & {})
 export type AiWorkspaceModelTier = 'FAST' | 'MEDIUM' | 'HIGH' | 'ULTRA' | (string & {})
 export type AiWorkspaceSort = 'updated_desc' | 'updated_asc' | 'created_desc' | 'created_asc' | 'title_asc' | 'title_desc'
+export type AiWorkspaceKind = 'CREATION' | 'SKILL_AUTHORING' | 'SKILL_USAGE' | (string & {})
+export type AiSkillCategory = 'ECOMMERCE_IMAGE' | 'WECHAT_LAYOUT' | 'DESIGN_RETOUCH' | 'DOCUMENT_WORKFLOW' | 'DATA_ANALYSIS' | 'OTHER' | (string & {})
 
 export type AiWorkspaceProject = {
   workspace_id: string
   title: string
   description?: string | null
   ai_enabled?: boolean
+  workspace_kind?: AiWorkspaceKind
+  source_skill?: {
+    skill_id?: string | null
+    skillId?: string | null
+    version_id?: string | null
+    versionId?: string | null
+    title?: string | null
+  } | null
   cover_url: string | null
   status: AiWorkspaceStatus
   codex_thread_id: string | null
@@ -55,6 +65,8 @@ export type AiWorkspaceFile = {
   type: 'file' | 'dir' | (string & {})
   size: number
   updated_at: string
+  upload_status?: 'created' | 'overwritten' | 'renamed' | 'skipped' | (string & {})
+  uploadStatus?: 'created' | 'overwritten' | 'renamed' | 'skipped' | (string & {})
 }
 
 export type AiWorkspaceDetail = {
@@ -95,6 +107,8 @@ export type CreateAiWorkspaceInput = {
   description?: string
   ai_enabled?: boolean
   aiEnabled?: boolean
+  workspace_kind?: AiWorkspaceKind
+  workspaceKind?: AiWorkspaceKind
   ai_runtime?: AiRuntimeConfig
   aiRuntime?: AiRuntimeConfig
 }
@@ -118,6 +132,13 @@ export type SendAiWorkspaceMessageInput = {
   mode?: string
   instructions?: string
   constraints?: string
+  context_paths?: AiWorkspaceContextPath[]
+  contextPaths?: AiWorkspaceContextPath[]
+}
+
+export type AiWorkspaceContextPath = {
+  path: string
+  type?: 'file' | 'directory' | 'dir' | (string & {})
 }
 
 export type SendAiWorkspaceMessageResponse = {
@@ -142,6 +163,8 @@ export type UploadAiWorkspaceFilesInput = {
   paths?: string[]
   target_path?: string
   extract_zip?: boolean
+  conflict_strategy?: 'overwrite' | 'rename' | 'skip' | (string & {})
+  conflictStrategy?: 'overwrite' | 'rename' | 'skip' | (string & {})
 }
 
 export type UploadAiWorkspaceFilesResponse = {
@@ -184,6 +207,8 @@ export type PublishAiWorkspaceInput = {
 
 export type PublishAiWorkspaceResponse = {
   post_id?: number
+  post_public_id?: string | null
+  postPublicId?: string | null
   tool_id: string
   version_id: string
   render_url: string
@@ -192,6 +217,53 @@ export type PublishAiWorkspaceResponse = {
   file_count: number
   total_bytes: number
   status: string
+}
+
+export type PublishAiSkillInput = {
+  title?: string
+  description?: string
+  category?: AiSkillCategory
+  visibility?: AiToolVisibility
+  cover_path?: string
+}
+
+export type PublishAiSkillResponse = {
+  post_id?: number
+  post_public_id?: string | null
+  postPublicId?: string | null
+  skill_id: string
+  version_id: string
+  use_url?: string | null
+  useUrl?: string | null
+  cover_url?: string | null
+  file_count: number
+  total_bytes: number
+  status: string
+}
+
+export type UseAiSkillInput = {
+  title?: string
+  version_id?: string
+  versionId?: string
+}
+
+export type MoveAiWorkspaceFileInput = {
+  from_path: string
+  to_path: string
+  overwrite?: boolean
+}
+
+export type MoveAiWorkspaceFileResponse = {
+  from_path: string
+  to_path: string
+  overwritten: boolean
+  files: AiWorkspaceFile[]
+}
+
+export type DeleteAiWorkspaceFileResponse = {
+  deleted_path: string
+  deleted_count: number
+  files: AiWorkspaceFile[]
 }
 
 export type AiWorkspaceListParams = {
@@ -213,6 +285,8 @@ export type AiToolListParams = {
 export type AiToolSummary = {
   tool_id: string
   post_id: number
+  post_public_id?: string | null
+  postPublicId?: string | null
   user_id: number
   title: string
   description: string | null
@@ -224,6 +298,7 @@ export type AiToolSummary = {
   active_version_id: string
   latest_version_no: number
   render_url: string
+  renderUrl?: string
   created_at: string
   updated_at: string
 }
@@ -364,6 +439,28 @@ function readOptionalBooleanField(record: Record<string, unknown>, ...keys: stri
   return undefined
 }
 
+function normalizeAiWorkspaceFile(value: unknown): AiWorkspaceFile | null {
+  if (!isRecord(value)) return null
+  const path = readStringField(value, 'path')
+  if (!path) return null
+  const rawType = readStringField(value, 'type')
+  const type = rawType === 'directory' ? 'dir' : rawType || 'file'
+  const size = typeof value.size === 'number' && Number.isFinite(value.size) ? value.size : 0
+  return {
+    path,
+    type,
+    size,
+    updated_at: readStringField(value, 'updated_at', 'updatedAt') || '',
+    upload_status: readStringField(value, 'upload_status', 'uploadStatus') || undefined,
+    uploadStatus: readStringField(value, 'uploadStatus', 'upload_status') || undefined,
+  }
+}
+
+function normalizeAiWorkspaceFiles(value: unknown): AiWorkspaceFile[] {
+  if (!Array.isArray(value)) return []
+  return value.map(normalizeAiWorkspaceFile).filter((file): file is AiWorkspaceFile => Boolean(file))
+}
+
 function normalizePageResponse<T>(payload: unknown, page: number, size: number): PageResponse<T> {
   if (isRecord(payload) && Array.isArray(payload.items)) {
     return {
@@ -403,6 +500,8 @@ function normalizeAiWorkspaceProject(value: unknown): AiWorkspaceProject | null 
       ? readNullableStringField(value, 'description', 'workspaceDescription')
       : undefined,
     ai_enabled: readOptionalBooleanField(value, 'ai_enabled', 'aiEnabled'),
+    workspace_kind: readStringField(value, 'workspace_kind', 'workspaceKind') || 'CREATION',
+    source_skill: isRecord(value.source_skill) ? value.source_skill : isRecord(value.sourceSkill) ? value.sourceSkill : null,
     cover_url: readNullableStringField(value, 'cover_url', 'coverUrl'),
     status: readStringField(value, 'status') || 'IDLE',
     codex_thread_id: readNullableStringField(value, 'codex_thread_id', 'codexThreadId'),
@@ -558,12 +657,14 @@ export async function fetchAiWorkspaces(params: AiWorkspaceListParams = {}): Pro
 export async function createAiWorkspace(input: CreateAiWorkspaceInput = {}): Promise<AiWorkspaceProject> {
   const aiEnabled = input.ai_enabled ?? input.aiEnabled
   const aiRuntime = input.ai_runtime ?? input.aiRuntime
+  const workspaceKind = input.workspace_kind ?? input.workspaceKind
   const payload = await apiFetch('/api/ai-workspaces', {
     method: 'POST',
     body: JSON.stringify({
       title: input.title?.trim() || undefined,
       description: input.description?.trim() || undefined,
       ai_enabled: aiEnabled,
+      workspace_kind: workspaceKind,
       ai_runtime: aiRuntime,
     }),
   })
@@ -614,7 +715,7 @@ export async function fetchAiWorkspace(workspaceId: string): Promise<AiWorkspace
   return {
     project: normalizeAiWorkspaceProjectOrThrow(payload.project),
     events: Array.isArray(payload.events) ? payload.events : [],
-    files: Array.isArray(payload.files) ? payload.files : [],
+    files: normalizeAiWorkspaceFiles(payload.files),
     running: Boolean(payload.running),
   }
 }
@@ -632,6 +733,7 @@ export async function sendAiWorkspaceMessage(
       mode: payload.mode?.trim() || undefined,
       instructions: payload.instructions?.trim() || undefined,
       constraints: payload.constraints?.trim() || undefined,
+      context_paths: payload.context_paths ?? payload.contextPaths ?? undefined,
     }),
   })) as SendAiWorkspaceMessageResponse
 }
@@ -649,10 +751,13 @@ export async function uploadAiWorkspaceFiles(
   input.paths?.forEach((path) => data.append('paths', path))
   if (input.target_path !== undefined) data.append('target_path', input.target_path)
   if (input.extract_zip !== undefined) data.append('extract_zip', String(input.extract_zip))
-  return (await apiFetch(workspacePath(workspaceId, '/uploads'), {
+  const conflictStrategy = input.conflict_strategy ?? input.conflictStrategy
+  if (conflictStrategy !== undefined) data.append('conflict_strategy', conflictStrategy)
+  const payload = await apiFetch(workspacePath(workspaceId, '/uploads'), {
     method: 'POST',
     body: data,
-  })) as UploadAiWorkspaceFilesResponse
+  }) as UploadAiWorkspaceFilesResponse
+  return { ...payload, files: normalizeAiWorkspaceFiles(payload.files) }
 }
 
 export async function generateAiWorkspaceImage(
@@ -679,7 +784,7 @@ export async function fetchAiWorkspaceFiles(
 ): Promise<AiWorkspaceFile[]> {
   const query = buildQuery({ hidden: options.hidden ?? false })
   const payload = await apiFetch(workspacePath(workspaceId, `/files?${query}`))
-  return Array.isArray(payload) ? payload as AiWorkspaceFile[] : []
+  return normalizeAiWorkspaceFiles(payload)
 }
 
 export async function fetchAiWorkspaceFile(workspaceId: string, path: string): Promise<string> {
@@ -688,9 +793,34 @@ export async function fetchAiWorkspaceFile(workspaceId: string, path: string): P
   return res.text()
 }
 
-export async function deleteAiWorkspaceFile(workspaceId: string, path: string): Promise<void> {
+export async function deleteAiWorkspaceFile(workspaceId: string, path: string): Promise<DeleteAiWorkspaceFileResponse> {
   const query = buildQuery({ path })
-  await apiFetch(workspacePath(workspaceId, `/file?${query}`), { method: 'DELETE' })
+  const payload = await apiFetch(workspacePath(workspaceId, `/file?${query}`), { method: 'DELETE' }) as Partial<DeleteAiWorkspaceFileResponse>
+  return {
+    deleted_path: payload.deleted_path ?? path,
+    deleted_count: typeof payload.deleted_count === 'number' ? payload.deleted_count : 0,
+    files: normalizeAiWorkspaceFiles(payload.files),
+  }
+}
+
+export async function moveAiWorkspaceFile(
+  workspaceId: string,
+  input: MoveAiWorkspaceFileInput,
+): Promise<MoveAiWorkspaceFileResponse> {
+  const payload = await apiFetch(workspacePath(workspaceId, '/file/move'), {
+    method: 'PATCH',
+    body: JSON.stringify({
+      from_path: input.from_path,
+      to_path: input.to_path,
+      overwrite: input.overwrite ?? false,
+    }),
+  }) as Partial<MoveAiWorkspaceFileResponse>
+  return {
+    from_path: payload.from_path ?? input.from_path,
+    to_path: payload.to_path ?? input.to_path,
+    overwritten: Boolean(payload.overwritten),
+    files: normalizeAiWorkspaceFiles(payload.files),
+  }
 }
 
 export function aiWorkspacePreviewPath(workspaceId: string, path = '') {
@@ -744,6 +874,33 @@ export async function publishAiWorkspace(
       cover_path: input.cover_path?.trim() || undefined,
     }),
   })) as PublishAiWorkspaceResponse
+}
+
+export async function publishAiSkill(
+  workspaceId: string,
+  input: PublishAiSkillInput,
+): Promise<PublishAiSkillResponse> {
+  return (await apiFetch(workspacePath(workspaceId, '/publish-skill'), {
+    method: 'POST',
+    body: JSON.stringify({
+      title: input.title?.trim() || undefined,
+      description: input.description?.trim() || undefined,
+      category: input.category || undefined,
+      visibility: input.visibility || undefined,
+      cover_path: input.cover_path?.trim() || undefined,
+    }),
+  })) as PublishAiSkillResponse
+}
+
+export async function useAiSkill(skillId: string, input: UseAiSkillInput = {}): Promise<AiWorkspaceProject> {
+  const payload = await apiFetch(`/api/ai-skills/${encodeURIComponent(skillId)}/use`, {
+    method: 'POST',
+    body: JSON.stringify({
+      title: input.title?.trim() || undefined,
+      version_id: input.version_id || input.versionId || undefined,
+    }),
+  })
+  return normalizeAiWorkspaceProjectOrThrow(payload)
 }
 
 export async function runAiWorkspaceRuntimeChat(workspaceId: string, payload: Record<string, unknown>): Promise<AiRuntimeResponse> {

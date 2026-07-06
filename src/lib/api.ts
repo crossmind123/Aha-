@@ -35,6 +35,9 @@ export type UserMe = {
   lychee_count: number
   created_at: string | null
   is_admin: boolean
+  is_creator: boolean
+  ai_treasure_engineer: boolean
+  creator_status: string | null
   membership: PaymentMembership | null
 }
 
@@ -169,6 +172,15 @@ type ApiUserProfile = {
   lychee_count?: number
   created_at?: string
   is_admin?: boolean
+  is_creator?: boolean
+  isCreator?: boolean
+  ai_treasure_engineer?: boolean
+  aiTreasureEngineer?: boolean
+  creator?: boolean
+  creator_status?: string | null
+  creatorStatus?: string | null
+  roles?: string[]
+  role?: string | null
   membership?: PaymentMembership | null
 }
 
@@ -196,11 +208,12 @@ export type PostCategory = 'SECOND_HAND' | 'TUTORING' | 'QNA' | 'RENTAL' | 'OTHE
 export type AiPostCategory = 'ARTWORK' | 'PROFILE' | 'UTILITY' | 'GAME' | 'EXPERIMENT'
 export type PostStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'DELETED'
 export type PostSort = 'latest' | 'hot' | 'featured'
-export type PostContentType = 'TEXT' | 'HTML' | 'AI_TOOL'
+export type PostContentType = 'TEXT' | 'HTML' | 'AI_TOOL' | 'AI_SKILL'
 
 export type PostListParams = {
   campusId?: string
   category?: PostCategory | AiPostCategory | string | null
+  contentType?: PostContentType | string | null
   featured?: boolean
   gallery_tag?: string | null
   sort?: PostSort
@@ -226,6 +239,118 @@ export type MyPostsParams = {
   page?: number
   size?: number
   fresh?: boolean
+}
+
+export type CreatorOverviewResponse = {
+  aiTreasureEngineer: boolean
+  ai_treasure_engineer?: boolean
+  publishedWorkCount: number
+  published_work_count?: number
+  totalConsumedLychee: number
+  total_consumed_lychee?: number
+  totalGrossRevenueCents: number
+  total_gross_revenue_cents?: number
+  totalPlatformCostCents: number
+  total_platform_cost_cents?: number
+  totalProfitCents: number
+  total_profit_cents?: number
+  totalEarningsCents: number
+  total_earnings_cents?: number
+  availableEarningsCents: number
+  available_earnings_cents?: number
+  paidEarningsCents: number
+  paid_earnings_cents?: number
+  payoutAccountConfigured: boolean
+  payout_account_configured?: boolean
+}
+
+export type CreatorWorkResponse = {
+  toolId: string
+  tool_id?: string
+  title: string
+  description: string | null
+  coverUrl: string | null
+  cover_url?: string | null
+  renderUrl: string
+  render_url?: string
+  visibility: 'PUBLIC' | 'PRIVATE' | string
+  consumedLychee: number
+  consumed_lychee?: number
+  grossRevenueCents: number
+  gross_revenue_cents?: number
+  platformCostCents: number
+  platform_cost_cents?: number
+  profitCents: number
+  profit_cents?: number
+  earningsCents: number
+  earnings_cents?: number
+  updatedAt: string
+  updated_at?: string
+}
+
+export type CreatorPayoutAccountResponse = {
+  alipayAccount: string | null
+  alipayRealName: string | null
+  alipayUpdatedAt: string | null
+}
+
+export type CreatorEarningResponse = {
+  id: number
+  toolId: string
+  toolTitle: string
+  consumerUserId: number
+  grossLycheeAmount: number
+  grossRevenueCents: number
+  platformCostCents: number
+  profitCents: number
+  creatorShareBps: number
+  creatorAmountCents: number
+  status: 'EARNED' | 'PAID' | 'VOIDED' | string
+  earnedAt: string
+}
+
+export type CreatorPayoutResponse = {
+  id: number
+  creatorUserId: number
+  amountCents: number
+  alipayAccount: string
+  alipayRealName: string
+  status: 'PAID' | string
+  paidAt: string
+  operatorUserId: number
+  externalTradeNo: string | null
+  note: string | null
+  createdAt: string
+}
+
+export type CreatorWorksParams = {
+  keyword?: string
+  page?: number
+  size?: number
+  fresh?: boolean
+}
+
+export type CreatorEarningsParams = {
+  toolId?: string
+  page?: number
+  size?: number
+  fresh?: boolean
+}
+
+export type CreatorPayoutsParams = {
+  page?: number
+  size?: number
+  fresh?: boolean
+}
+
+export type CreatorApplicationResponse = {
+  id?: string | number
+  status?: 'PENDING' | 'APPROVED' | 'REJECTED' | string
+  wechatId?: string | null
+  wechat_id?: string | null
+  reason?: string | null
+  createdAt?: string | null
+  created_at?: string | null
 }
 
 export type CommentSort = 'latest' | 'earliest' | 'hot'
@@ -263,6 +388,10 @@ export type UpdatePostInput = {
 export type ApiPostAiTool = {
   tool_id?: string | null
   toolId?: string | null
+  post_id?: string | number | null
+  postId?: string | number | null
+  post_public_id?: string | null
+  postPublicId?: string | null
   render_url?: string | null
   renderUrl?: string | null
   category?: string | null
@@ -273,8 +402,32 @@ export type ApiPostAiTool = {
   coverUrl?: string | null
 }
 
+export type ApiPostAiSkill = {
+  skill_id?: string | null
+  skillId?: string | null
+  post_id?: string | number | null
+  postId?: string | number | null
+  post_public_id?: string | null
+  postPublicId?: string | null
+  title?: string | null
+  description?: string | null
+  category?: string | null
+  cover_url?: string | null
+  coverUrl?: string | null
+  active_version_id?: string | null
+  activeVersionId?: string | null
+  use_url?: string | null
+  useUrl?: string | null
+  usage_count?: number | null
+  usageCount?: number | null
+  updated_at?: string | null
+  updatedAt?: string | null
+}
+
 export type ApiPost = {
   id: string | number
+  public_id?: string | null
+  publicId?: string | null
   campus_id: string
   year?: number
   month?: number
@@ -300,6 +453,8 @@ export type ApiPost = {
   web_project_render_url?: string | null
   ai_tool?: ApiPostAiTool | null
   aiTool?: ApiPostAiTool | null
+  ai_skill?: ApiPostAiSkill | null
+  aiSkill?: ApiPostAiSkill | null
   external_scripts?: string[] | null
   external_stylesheets?: string[] | null
   external_assets?: string[] | null
@@ -334,6 +489,32 @@ export type ApiPost = {
   draft_public_id?: string | null
   sourceDraftId?: string | number | null
   source_draft_id?: string | number | null
+}
+
+function routeIdString(value: unknown) {
+  if (typeof value === 'string' && value.trim()) return value.trim()
+  if (typeof value === 'number' && Number.isFinite(value)) return String(value)
+  return ''
+}
+
+function routeIdFromSource(source: unknown, ...keys: string[]) {
+  if (!source || typeof source !== 'object') return ''
+  const record = source as Record<string, unknown>
+  for (const key of keys) {
+    const value = routeIdString(record[key])
+    if (value) return value
+  }
+  return ''
+}
+
+export function postRouteId(post: ApiPost) {
+  return routeIdFromSource(post.aiTool, 'postPublicId')
+    || routeIdFromSource(post.ai_tool, 'post_public_id', 'postPublicId')
+    || routeIdFromSource(post.aiSkill, 'postPublicId')
+    || routeIdFromSource(post.ai_skill, 'postPublicId', 'post_public_id')
+    || routeIdString(post.publicId)
+    || routeIdString(post.public_id)
+    || routeIdString(post.id)
 }
 
 function normalizeReviewStatus(status: string | null | undefined) {
@@ -624,6 +805,7 @@ export type HtmlDraftSessionUpdateInput = {
 
 export type HtmlDraftPublishResponse = {
   postId: number | null
+  postPublicId: string | null
   updateSubmissionId: number | null
   postStatus: string
   updateStatus: string | null
@@ -928,6 +1110,8 @@ type ApiHtmlDraftJobResponse = ApiHtmlDraftResponse & {
 
 type ApiHtmlDraftPublishResponse = {
   post_id?: number | null
+  post_public_id?: string | null
+  postPublicId?: string | null
   update_submission_id?: number | null
   post_status?: string | null
   update_status?: string | null
@@ -1713,6 +1897,19 @@ function normalizeApiErrorDetail(path: string, detail: string) {
 function mapUserProfile(user: ApiUserProfile): UserMe {
   const account = user.phone ?? user.email ?? ''
   const displayName = user.nickname ?? user.display_name ?? account
+  const creatorStatus = user.creator_status ?? user.creatorStatus ?? null
+  const roles = Array.isArray(user.roles) ? user.roles.map((role) => role.trim().toUpperCase()) : []
+  const role = user.role?.trim().toUpperCase() ?? ''
+  const isCreator = Boolean(
+    user.is_creator
+    || user.isCreator
+    || user.ai_treasure_engineer
+    || user.aiTreasureEngineer
+    || user.creator
+    || creatorStatus?.trim().toUpperCase() === 'ACTIVE'
+    || roles.includes('CREATOR')
+    || role === 'CREATOR',
+  )
   return {
     id: String(user.id),
     email: account,
@@ -1722,6 +1919,9 @@ function mapUserProfile(user: ApiUserProfile): UserMe {
     lychee_count: user.lychee_count ?? 0,
     created_at: user.created_at ?? null,
     is_admin: user.is_admin ?? false,
+    is_creator: isCreator,
+    ai_treasure_engineer: Boolean(user.ai_treasure_engineer || user.aiTreasureEngineer || isCreator),
+    creator_status: creatorStatus,
     membership: user.membership ?? null,
   }
 }
@@ -2053,7 +2253,29 @@ function normalizePageResponse<T>(payload: unknown, page: number, size: number):
       has_next: false,
     }
   }
-  return payload as PageResponse<T>
+  if (payload && typeof payload === 'object') {
+    const record = payload as Record<string, unknown>
+    const items = Array.isArray(record.items) ? record.items as T[] : []
+    return {
+      items,
+      page: typeof record.page === 'number' ? record.page : page,
+      size: typeof record.size === 'number' ? record.size : size,
+      total_elements: typeof record.total_elements === 'number'
+        ? record.total_elements
+        : typeof record.totalElements === 'number'
+          ? record.totalElements
+          : items.length,
+      total_pages: typeof record.total_pages === 'number'
+        ? record.total_pages
+        : typeof record.totalPages === 'number'
+          ? record.totalPages
+          : (items.length > 0 ? 1 : 0),
+      has_next: typeof record.has_next === 'boolean'
+        ? record.has_next
+        : Boolean(record.hasNext),
+    }
+  }
+  return { items: [], page, size, total_elements: 0, total_pages: 0, has_next: false }
 }
 
 function titleFromText(text: string, defaultTitle: string) {
@@ -2231,6 +2453,7 @@ function mapHtmlDraftJobResponse(payload: ApiHtmlDraftJobResponse): HtmlDraftJob
 function mapHtmlDraftPublishResponse(payload: ApiHtmlDraftPublishResponse): HtmlDraftPublishResponse {
   return {
     postId: payload.post_id ?? null,
+    postPublicId: payload.post_public_id ?? payload.postPublicId ?? payload.post?.public_id ?? payload.post?.publicId ?? null,
     updateSubmissionId: payload.update_submission_id ?? null,
     postStatus: payload.post_status ?? '',
     updateStatus: payload.update_status ?? null,
@@ -2579,7 +2802,7 @@ export async function updatePost(postId: string, body: UpdatePostInput): Promise
     }
   }
   if (body.contentType !== 'HTML') body.images?.forEach((image) => data.append('images', image))
-  const post = (await apiFetch(`/api/posts/${postId}`, {
+  const post = (await apiFetch(`/api/posts/${encodeURIComponent(postId)}`, {
     method: 'PATCH',
     body: data,
   })) as ApiPost
@@ -2590,7 +2813,7 @@ export async function updatePost(postId: string, body: UpdatePostInput): Promise
 
 export async function deletePost(postId: string) {
   try {
-    return await apiFetch(`/api/posts/${postId}`, { method: 'DELETE' })
+    return await apiFetch(`/api/posts/${encodeURIComponent(postId)}`, { method: 'DELETE' })
   } finally {
     invalidatePostCaches(postId)
   }
@@ -2888,7 +3111,7 @@ export async function submitFeedback(input: SubmitFeedbackInput): Promise<Feedba
 }
 
 export async function fetchPostDetail(postId: string): Promise<ApiPost> {
-  return cachedRequest(cacheKey('post-detail', { postId }), 10 * MINUTE, () => fetchJson<ApiPost>(`/api/posts/${postId}`, { auth: 'optional' }))
+  return cachedRequest(cacheKey('post-detail', { postId }), 10 * MINUTE, () => fetchJson<ApiPost>(`/api/posts/${encodeURIComponent(postId)}`, { auth: 'optional' }))
 }
 
 export async function searchPosts(params: PostSearchParams): Promise<PageResponse<ApiPost>> {
@@ -2899,6 +3122,7 @@ export async function searchPosts(params: PostSearchParams): Promise<PageRespons
     keyword: params.keyword,
     placeId: params.placeId,
     category: params.category,
+    contentType: params.contentType,
     featured: params.featured,
     gallery_tag: params.gallery_tag,
     sort: params.sort ?? 'latest',
@@ -2915,6 +3139,7 @@ export async function fetchPosts(params: PostListParams = {}): Promise<PageRespo
   const query = buildQuery({
     campusId: params.campusId ? backendCampusId(params.campusId) : undefined,
     category: params.category,
+    contentType: params.contentType,
     featured: params.featured,
     gallery_tag: params.gallery_tag,
     sort: params.sort ?? 'latest',
@@ -2937,6 +3162,140 @@ export async function fetchMyPosts(params: MyPostsParams = {}): Promise<PageResp
   const value = await loader()
   writeCache(key, value)
   return value
+}
+
+function normalizeCreatorOverview(raw: CreatorOverviewResponse): CreatorOverviewResponse {
+  return {
+    aiTreasureEngineer: Boolean(raw.aiTreasureEngineer ?? raw.ai_treasure_engineer),
+    publishedWorkCount: cleanNumber(raw.publishedWorkCount ?? raw.published_work_count, 0),
+    totalConsumedLychee: cleanNumber(raw.totalConsumedLychee ?? raw.total_consumed_lychee, 0),
+    totalGrossRevenueCents: cleanNumber(raw.totalGrossRevenueCents ?? raw.total_gross_revenue_cents, 0),
+    totalPlatformCostCents: cleanNumber(raw.totalPlatformCostCents ?? raw.total_platform_cost_cents, 0),
+    totalProfitCents: cleanNumber(raw.totalProfitCents ?? raw.total_profit_cents, 0),
+    totalEarningsCents: cleanNumber(raw.totalEarningsCents ?? raw.total_earnings_cents, 0),
+    availableEarningsCents: cleanNumber(raw.availableEarningsCents ?? raw.available_earnings_cents, 0),
+    paidEarningsCents: cleanNumber(raw.paidEarningsCents ?? raw.paid_earnings_cents, 0),
+    payoutAccountConfigured: Boolean(raw.payoutAccountConfigured ?? raw.payout_account_configured),
+  }
+}
+
+function normalizeCreatorWork(raw: CreatorWorkResponse): CreatorWorkResponse {
+  return {
+    toolId: cleanText(raw.toolId ?? raw.tool_id),
+    title: cleanText(raw.title) || '未命名作品',
+    description: cleanText(raw.description) || null,
+    coverUrl: cleanText(raw.coverUrl ?? raw.cover_url) || null,
+    renderUrl: cleanText(raw.renderUrl ?? raw.render_url),
+    visibility: raw.visibility || 'PRIVATE',
+    consumedLychee: cleanNumber(raw.consumedLychee ?? raw.consumed_lychee, 0),
+    grossRevenueCents: cleanNumber(raw.grossRevenueCents ?? raw.gross_revenue_cents, 0),
+    platformCostCents: cleanNumber(raw.platformCostCents ?? raw.platform_cost_cents, 0),
+    profitCents: cleanNumber(raw.profitCents ?? raw.profit_cents, 0),
+    earningsCents: cleanNumber(raw.earningsCents ?? raw.earnings_cents, 0),
+    updatedAt: cleanText(raw.updatedAt ?? raw.updated_at),
+  }
+}
+
+export async function fetchCreatorOverview(params: { fresh?: boolean } = {}): Promise<CreatorOverviewResponse> {
+  const key = cacheKey('creator-overview')
+  const loader = async () => normalizeCreatorOverview(await fetchJson<CreatorOverviewResponse>('/api/creator/me/overview'))
+  if (!params.fresh) return cachedRequest(key, MINUTE, loader)
+  const value = await loader()
+  writeCache(key, value)
+  return value
+}
+
+export async function fetchCreatorWorks(params: CreatorWorksParams = {}): Promise<PageResponse<CreatorWorkResponse>> {
+  const page = params.page ?? 0
+  const size = pageSize(params.size)
+  const query = buildQuery({
+    keyword: params.keyword?.trim() || undefined,
+    page,
+    size,
+  })
+  const key = cacheKey('creator-works-v2', { query })
+  const loader = async () => {
+    const value = normalizePageResponse<CreatorWorkResponse>(await apiFetch(`/api/creator/me/works?${query}`), page, size)
+    return { ...value, items: value.items.map(normalizeCreatorWork).filter((item) => item.toolId) }
+  }
+  if (!params.fresh) return cachedRequest(key, MINUTE, loader)
+  const value = await loader()
+  writeCache(key, value)
+  return value
+}
+
+export async function fetchCreatorPayoutAccount(params: { fresh?: boolean } = {}): Promise<CreatorPayoutAccountResponse> {
+  const key = cacheKey('creator-payout-account')
+  const loader = () => fetchJson<CreatorPayoutAccountResponse>('/api/creator/me/payout-account')
+  if (!params.fresh) return cachedRequest(key, MINUTE, loader)
+  const value = await loader()
+  writeCache(key, value)
+  return value
+}
+
+export async function fetchCreatorEarnings(params: CreatorEarningsParams = {}): Promise<PageResponse<CreatorEarningResponse>> {
+  const page = params.page ?? 0
+  const size = pageSize(params.size)
+  const query = buildQuery({
+    toolId: params.toolId,
+    page,
+    size,
+  })
+  const key = cacheKey('creator-earnings', { query })
+  const loader = async () => normalizePageResponse<CreatorEarningResponse>(
+    await apiFetch(`/api/creator/me/earnings?${query}`),
+    page,
+    size,
+  )
+  if (!params.fresh) return cachedRequest(key, MINUTE, loader)
+  const value = await loader()
+  writeCache(key, value)
+  return value
+}
+
+export async function fetchCreatorPayouts(params: CreatorPayoutsParams = {}): Promise<PageResponse<CreatorPayoutResponse>> {
+  const page = params.page ?? 0
+  const size = pageSize(params.size)
+  const query = buildQuery({ page, size })
+  const key = cacheKey('creator-payouts', { query })
+  const loader = async () => normalizePageResponse<CreatorPayoutResponse>(
+    await apiFetch(`/api/creator/me/payouts?${query}`),
+    page,
+    size,
+  )
+  if (!params.fresh) return cachedRequest(key, MINUTE, loader)
+  const value = await loader()
+  writeCache(key, value)
+  return value
+}
+
+export async function updateCreatorPayoutAccount(input: {
+  alipayAccount: string
+  alipayRealName: string
+}): Promise<CreatorPayoutAccountResponse> {
+  const value = await fetchJson<CreatorPayoutAccountResponse>('/api/creator/me/payout-account', {
+    method: 'PUT',
+    body: JSON.stringify({
+      alipayAccount: input.alipayAccount.trim(),
+      alipayRealName: input.alipayRealName.trim(),
+    }),
+  })
+  writeCache(cacheKey('creator-payout-account'), value)
+  removeCacheByMatch(['creator-overview'])
+  return value
+}
+
+export async function applyCreatorCertification(input: {
+  wechatId: string
+  reason: string
+}): Promise<CreatorApplicationResponse> {
+  return fetchJson<CreatorApplicationResponse>('/api/creator/me/applications', {
+    method: 'POST',
+    body: JSON.stringify({
+      wechat_id: input.wechatId.trim(),
+      reason: input.reason.trim(),
+    }),
+  })
 }
 
 export async function fetchMyLikedPosts(params: Omit<MyPostsParams, 'status'> = {}): Promise<PageResponse<ApiPost>> {
@@ -2990,7 +3349,7 @@ export async function fetchPostComments(postId: string, params: PostCommentsPara
     size,
   })
   const loader = async () => {
-    const payload = (await apiFetch(`/api/posts/${postId}/comments?${query}`, { auth: 'optional' })) as ApiComment[] | { items: ApiComment[] }
+    const payload = (await apiFetch(`/api/posts/${encodeURIComponent(postId)}/comments?${query}`, { auth: 'optional' })) as ApiComment[] | { items: ApiComment[] }
     const items = Array.isArray(payload) ? payload : payload.items ?? []
     return items.map(mapComment)
   }
@@ -3000,7 +3359,7 @@ export async function fetchPostComments(postId: string, params: PostCommentsPara
 
 export async function createPostComment(postId: string, body: string | CreateCommentInput): Promise<ApiComment | null> {
   const input = typeof body === 'string' ? { content: body } : body
-  const payload = (await apiFetch(`/api/posts/${postId}/comments`, {
+  const payload = (await apiFetch(`/api/posts/${encodeURIComponent(postId)}/comments`, {
     method: 'POST',
     body: JSON.stringify({
       content: input.content ?? input.body ?? '',

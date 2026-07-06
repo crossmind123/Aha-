@@ -677,14 +677,15 @@ body:has(.aha-app-shell),
 
 .aha-detail-return {
   width: max-content;
-  min-height: 36px;
+  min-height: 28px;
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  margin-bottom: 16px;
+  margin-bottom: 12px;
   color: #5f626b;
   text-decoration: none;
   font-weight: 760;
+  font-size: 14px;
 }
 
 .aha-detail-return:hover {
@@ -719,15 +720,12 @@ body:has(.aha-app-shell),
   padding: 24px;
 }
 
-.aha-work-titlebar h1 {
-  font-size: clamp(24px, 3.2vw, 40px);
+.aha-work-titlebar > div:first-child {
+  min-width: 0;
 }
 
-.aha-work-titlebar span {
-  display: inline-block;
-  margin-top: 8px;
-  color: var(--aha-muted);
-  font-size: 13px;
+.aha-work-titlebar h1 {
+  font-size: clamp(24px, 3.2vw, 40px);
 }
 
 .aha-author-compact {
@@ -792,6 +790,64 @@ body:has(.aha-app-shell),
   color: #fff;
 }
 
+.aha-skill-overview {
+  min-height: 280px;
+  display: grid;
+  grid-template-columns: minmax(220px, 36%) minmax(0, 1fr);
+  gap: 22px;
+  margin: 0 24px;
+  padding: 22px;
+  border-radius: 18px;
+  background: #f6f7f9;
+}
+
+.aha-skill-overview > img,
+.aha-skill-overview > span {
+  width: 100%;
+  min-width: 0;
+  aspect-ratio: 4 / 3;
+  display: grid;
+  place-items: center;
+  border-radius: 14px;
+  background: #fff;
+  color: var(--aha-red);
+  object-fit: cover;
+}
+
+.aha-skill-overview > div {
+  min-width: 0;
+  display: grid;
+  align-content: center;
+  gap: 12px;
+}
+
+.aha-skill-overview strong {
+  color: var(--aha-ink);
+  font-size: 24px;
+}
+
+.aha-skill-overview p {
+  margin: 0;
+  color: #44464d;
+  line-height: 1.8;
+}
+
+.aha-skill-overview footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.aha-skill-overview em {
+  padding: 6px 10px;
+  border-radius: 999px;
+  background: #fff;
+  color: var(--aha-muted);
+  font-style: normal;
+  font-size: 13px;
+  font-weight: 760;
+}
+
 .aha-work-actions {
   display: flex;
   align-items: center;
@@ -821,6 +877,15 @@ body:has(.aha-app-shell),
 .aha-work-actions .is-active {
   background: var(--aha-red-soft);
   color: var(--aha-red);
+}
+
+.aha-work-published {
+  display: inline-flex;
+  align-items: center;
+  min-height: 38px;
+  color: var(--aha-muted);
+  font-size: 13px;
+  white-space: nowrap;
 }
 
 .aha-work-actions .aha-experience-button {
@@ -1917,6 +1982,12 @@ body:has(.aha-app-shell),
   }
 
   .aha-work-frame-wrap {
+    margin: 0;
+    border-radius: 0;
+  }
+
+  .aha-skill-overview {
+    grid-template-columns: 1fr;
     margin: 0;
     border-radius: 0;
   }
