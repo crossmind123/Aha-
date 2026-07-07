@@ -16,7 +16,7 @@ AI 工作区接口用于让登录用户创建一个独立工作区，通过 Code
 基础域名：
 
 ```text
-https://lychee-memoir.cn
+https://aha-idea.com
 ```
 
 接口前缀：
@@ -284,7 +284,7 @@ Authorization: Bearer <jwt>
   "content_type": "application/javascript; charset=utf-8",
   "size_bytes": 4821,
   "sha256": "b2d0...",
-  "url": "https://assets.lychee-memoir.cn/ai-tools/...",
+  "url": "https://aha-idea.com/ai-tools/...",
   "executable_resource": true,
   "risk_flags": ["executable_static_resource"]
 }
@@ -759,7 +759,7 @@ Content-Type: multipart/form-data
 文件夹上传示例：
 
 ```bash
-curl -X POST "https://lychee-memoir.cn/api/ai-workspaces/$WORKSPACE_ID/uploads" \
+curl -X POST "https://aha-idea.com/api/ai-workspaces/$WORKSPACE_ID/uploads" \
   -H "Authorization: Bearer $TOKEN" \
   -F "files=@./site/index.html" \
   -F "paths=site/index.html" \
@@ -770,7 +770,7 @@ curl -X POST "https://lychee-memoir.cn/api/ai-workspaces/$WORKSPACE_ID/uploads" 
 zip 解压示例：
 
 ```bash
-curl -X POST "https://lychee-memoir.cn/api/ai-workspaces/$WORKSPACE_ID/uploads" \
+curl -X POST "https://aha-idea.com/api/ai-workspaces/$WORKSPACE_ID/uploads" \
   -H "Authorization: Bearer $TOKEN" \
   -F "files=@./materials.zip" \
   -F "target_path=materials" \
@@ -1197,7 +1197,7 @@ connect-src 'none';
 object-src 'none';
 base-uri 'self';
 form-action 'none';
-frame-ancestors 'self' https://lychee-memoir.cn http://lychee-memoir.cn http://localhost:* http://127.0.0.1:*
+frame-ancestors 'self' https://aha-idea.com http://aha-idea.com http://localhost:* http://127.0.0.1:*
 ```
 
 重要限制：
@@ -1273,7 +1273,7 @@ GET /api/ai-tools/2dd34c1d-50aa-4e33-9b7a-0ea55e102d62/versions/f0d8a7d7-1d02-4d
 创建工作区：
 
 ```bash
-curl -X POST "https://lychee-memoir.cn/api/ai-workspaces" \
+curl -X POST "https://aha-idea.com/api/ai-workspaces" \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"title":"番茄钟工具"}'
@@ -1282,7 +1282,7 @@ curl -X POST "https://lychee-memoir.cn/api/ai-workspaces" \
 发送消息：
 
 ```bash
-curl -X POST "https://lychee-memoir.cn/api/ai-workspaces/$WORKSPACE_ID/messages" \
+curl -X POST "https://aha-idea.com/api/ai-workspaces/$WORKSPACE_ID/messages" \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"prompt":"帮我做一个多文件番茄钟小工具，数据存在 localStorage。"}'
@@ -1291,14 +1291,14 @@ curl -X POST "https://lychee-memoir.cn/api/ai-workspaces/$WORKSPACE_ID/messages"
 查看文件树：
 
 ```bash
-curl "https://lychee-memoir.cn/api/ai-workspaces/$WORKSPACE_ID/files" \
+curl "https://aha-idea.com/api/ai-workspaces/$WORKSPACE_ID/files" \
   -H "Authorization: Bearer $TOKEN"
 ```
 
 上传图片或文件夹文件：
 
 ```bash
-curl -X POST "https://lychee-memoir.cn/api/ai-workspaces/$WORKSPACE_ID/uploads" \
+curl -X POST "https://aha-idea.com/api/ai-workspaces/$WORKSPACE_ID/uploads" \
   -H "Authorization: Bearer $TOKEN" \
   -F "files=@./cover.png" \
   -F "paths=assets/cover.png"
@@ -1307,7 +1307,7 @@ curl -X POST "https://lychee-memoir.cn/api/ai-workspaces/$WORKSPACE_ID/uploads" 
 生成 AI 图片到工作区：
 
 ```bash
-curl -X POST "https://lychee-memoir.cn/api/ai-workspaces/$WORKSPACE_ID/images/generate" \
+curl -X POST "https://aha-idea.com/api/ai-workspaces/$WORKSPACE_ID/images/generate" \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
@@ -1322,7 +1322,7 @@ curl -X POST "https://lychee-memoir.cn/api/ai-workspaces/$WORKSPACE_ID/images/ge
 发布：
 
 ```bash
-curl -X POST "https://lychee-memoir.cn/api/ai-workspaces/$WORKSPACE_ID/publish" \
+curl -X POST "https://aha-idea.com/api/ai-workspaces/$WORKSPACE_ID/publish" \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
@@ -1338,9 +1338,9 @@ curl -X POST "https://lychee-memoir.cn/api/ai-workspaces/$WORKSPACE_ID/publish" 
 访问公开工具：
 
 ```bash
-curl "https://lychee-memoir.cn/api/ai-tools"
-curl "https://lychee-memoir.cn/api/ai-tools/$TOOL_ID"
-curl "https://lychee-memoir.cn/api/ai-tools/$TOOL_ID/render"
+curl "https://aha-idea.com/api/ai-tools"
+curl "https://aha-idea.com/api/ai-tools/$TOOL_ID"
+curl "https://aha-idea.com/api/ai-tools/$TOOL_ID/render"
 ```
 
 ## 10. 运行环境说明
@@ -1399,7 +1399,7 @@ lychee-image --prompt "暖色插画头像" --out assets/avatar.png --size "1024x
 | `AI_WORKSPACE_CODEX_MODEL_HIGH` | `gpt-5.4` | 高档真实模型名，仅后端使用 |
 | `AI_WORKSPACE_CODEX_MODEL_ULTRA` | `gpt-5.5` | 超高档真实模型名，仅后端使用 |
 | `AI_WORKSPACE_CODEX_MODEL_DEFAULT_TIER` | `FAST` | 默认模型档位 |
-| `AI_WORKSPACE_OPENAI_BASE_URL` | `https://ai.lychee-memoir.cn/v1` | sub2api base url |
+| `AI_WORKSPACE_OPENAI_BASE_URL` | `https://aha-idea.com/v1` | sub2api base url |
 | `AI_WORKSPACE_OPENAI_API_KEY` | 空 | 模型 API key，只在服务器环境变量中配置 |
 | `AI_WORKSPACE_TOOL_BASE_URL` | `http://host.docker.internal:8080` | Codex 容器访问后端内部工具接口的地址 |
 | `AI_WORKSPACE_SANDBOX` | `danger-full-access` | Codex 内层 sandbox；线上使用 `danger-full-access`，安全边界由只挂载当前工作区的 Docker 容器承担 |

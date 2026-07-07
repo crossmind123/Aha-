@@ -1,7 +1,7 @@
 server {
     listen 80;
     listen [::]:80;
-    server_name lychee-memoir.cn www.lychee-memoir.cn;
+    server_name aha-idea.com;
 
     return 301 https://$host$request_uri;
 }
@@ -9,10 +9,10 @@ server {
 server {
     listen 443 ssl http2;
     listen [::]:443 ssl http2;
-    server_name lychee-memoir.cn www.lychee-memoir.cn;
+    server_name aha-idea.com;
 
-    ssl_certificate /etc/letsencrypt/live/lychee-memoir.cn/fullchain.pem;
-    ssl_certificate_key /etc/letsencrypt/live/lychee-memoir.cn/privkey.pem;
+    ssl_certificate /etc/letsencrypt/live/aha-idea.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/aha-idea.com/privkey.pem;
 
     root /var/www/szu-memoir;
     index index.html;

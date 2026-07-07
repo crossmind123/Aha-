@@ -13,13 +13,14 @@ import {
   fetchCreatorOverview,
   fetchCreatorPayoutAccount,
   fetchCreatorWorks,
-  normalizeBackendDocumentUrl,
+  submitCreatorPayoutRequest,
   updateCreatorPayoutAccount,
   type CreatorEarningResponse,
   type CreatorOverviewResponse,
   type CreatorPayoutAccountResponse,
   type CreatorWorkResponse,
 } from '../../lib/api'
+import { AhaToast, type AhaToastKind } from '../../AhaToast'
 
 type CreatorCenterUser = {
   name: string
@@ -50,12 +51,8 @@ function formatDateTime(value: string | null | undefined) {
   return date.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
 }
 
-function workHref(work: CreatorWorkResponse) {
-  return `/works/${encodeURIComponent(work.toolId)}?from=create-earnings`
-}
-
 function workCoverUrl(work: CreatorWorkResponse) {
-  return normalizeBackendDocumentUrl(work.coverUrl) ?? work.coverUrl
+  return work.coverUrl
 }
 
 function CreatorMetricCard({
@@ -94,7 +91,7 @@ function CreatorWorkCard({ work }: { work: CreatorWorkResponse }) {
   const coverUrl = workCoverUrl(work)
   return (
     <article className="create-work-card creator-work-card">
-      <a className="create-work-open" href={workHref(work)}>
+      <div className="create-work-open" role="group" aria-label={work.title}>
         <div className="aha-work-cover">
           {coverUrl ? (
             <img src={coverUrl} alt="" loading="lazy" />
@@ -113,7 +110,7 @@ function CreatorWorkCard({ work }: { work: CreatorWorkResponse }) {
             <em>灵感</em>
           </span>
         </div>
-      </a>
+      </div>
     </article>
   )
 }
@@ -122,7 +119,12 @@ function creatorErrorText(error: unknown) {
   const raw = error instanceof Error ? error.message : String(error)
   if (raw.includes('CREATOR_CENTER_FORBIDDEN') || raw.includes('返回 403')) return '当前账号还不是 AI 宝藏工程师。'
   if (raw.includes('UNAUTHORIZED') || raw.includes('返回 401')) return '登录状态已失效，请重新登录。'
-  return raw.replace(/^.* 返回 \d+:\s*/, '') || '创作者中心加载失败'
+  if (raw.includes('ALREADY_CREATOR')) return '当前账号已经是平台认证创作者。'
+  if (raw.includes('CREATOR_APPLICATION_PENDING')) return '你的申请已经提交，正在等待审核。'
+  if (raw.includes('WECHAT') || raw.includes('wechat_id')) return '请填写微信号。'
+  if (raw.includes('REASON') || raw.includes('reason')) return '请填写申请原因。'
+  const message = raw.replace(/^.* 返回 \d+:\s*/, '').trim()
+  return message.replace(/^[A-Z0-9_]+:\s*/, '') || '创作者中心加载失败'
 }
 
 export function CreatorCenterPage({
@@ -144,7 +146,9 @@ export function CreatorCenterPage({
   const [earnings, setEarnings] = useState<CreatorEarningResponse[]>([])
   const [earningsOpen, setEarningsOpen] = useState(false)
   const [earningsLoading, setEarningsLoading] = useState(false)
-  const [payoutFormOpen, setPayoutFormOpen] = useState(false)
+  const [payoutDialogOpen, setPayoutDialogOpen] = useState(false)
+  const [payoutSubmitted, setPayoutSubmitted] = useState(false)
+  const [payoutMessage, setPayoutMessage] = useState<{ text: string; kind: AhaToastKind } | null>(null)
   const [works, setWorks] = useState<CreatorWorkResponse[]>([])
   const [loading, setLoading] = useState(false)
   const [forbidden, setForbidden] = useState(false)
@@ -177,8 +181,8 @@ export function CreatorCenterPage({
     setForbidden(false)
     setError('')
     Promise.all([
-      fetchCreatorOverview({ fresh: true }),
-      fetchCreatorWorks({ keyword: activeQuery, page: 0, size: 50, fresh: true }),
+      fetchCreatorOverview(),
+      fetchCreatorWorks({ page: 0, size: 50 }),
       fetchCreatorPayoutAccount(),
     ])
       .then(([nextOverview, worksPage, nextPayoutAccount]) => {
@@ -206,7 +210,7 @@ export function CreatorCenterPage({
     return () => {
       alive = false
     }
-  }, [authReady, currentUser, activeQuery])
+  }, [authReady, currentUser])
 
   const visibleWorks = useMemo(() => {
     const keyword = activeQuery.trim().toLowerCase()
@@ -214,10 +218,35 @@ export function CreatorCenterPage({
     return works.filter((work) => work.title.toLowerCase().includes(keyword))
   }, [activeQuery, works])
 
-  async function savePayoutAccount() {
+  function openPayoutDialog() {
+    setPayoutSubmitted(false)
+    setPayoutMessage(null)
+    setPayoutDialogOpen(true)
+  }
+
+  function closePayoutDialog() {
     if (payoutSaving) return
+    setPayoutDialogOpen(false)
+    setPayoutSubmitted(false)
+    setPayoutMessage(null)
+    setPayoutForm({
+      alipayAccount: payoutAccount?.alipayAccount ?? '',
+      alipayRealName: payoutAccount?.alipayRealName ?? '',
+    })
+  }
+
+  async function submitPayoutRequest() {
+    if (payoutSaving) return
+    if (!payoutForm.alipayAccount.trim()) {
+      setPayoutMessage({ text: '支付宝账号不能为空', kind: 'error' })
+      return
+    }
+    if (!payoutForm.alipayRealName.trim()) {
+      setPayoutMessage({ text: '姓名不能为空', kind: 'error' })
+      return
+    }
     setPayoutSaving(true)
-    setError('')
+    setPayoutMessage(null)
     try {
       const nextAccount = await updateCreatorPayoutAccount(payoutForm)
       setPayoutAccount(nextAccount)
@@ -225,10 +254,16 @@ export function CreatorCenterPage({
         alipayAccount: nextAccount.alipayAccount ?? '',
         alipayRealName: nextAccount.alipayRealName ?? '',
       })
-      setOverview((current) => current ? { ...current, payoutAccountConfigured: true } : current)
-      setPayoutFormOpen(false)
+      await submitCreatorPayoutRequest()
+      const nextOverview = await fetchCreatorOverview({ fresh: true }).catch(() => null)
+      if (nextOverview) {
+        setOverview(nextOverview)
+      } else {
+        setOverview((current) => current ? { ...current, payoutAccountConfigured: true } : current)
+      }
+      setPayoutSubmitted(true)
     } catch (err) {
-      setError(creatorErrorText(err))
+      setPayoutMessage({ text: creatorErrorText(err), kind: 'error' })
     } finally {
       setPayoutSaving(false)
     }
@@ -327,7 +362,10 @@ export function CreatorCenterPage({
                   value={applicationForm.wechatId}
                   maxLength={80}
                   autoFocus
-                  onChange={(event) => setApplicationForm((current) => ({ ...current, wechatId: event.currentTarget.value }))}
+                  onChange={(event) => {
+                    const value = event.currentTarget.value
+                    setApplicationForm((current) => ({ ...current, wechatId: value }))
+                  }}
                 />
               </label>
               <label>
@@ -336,7 +374,10 @@ export function CreatorCenterPage({
                   value={applicationForm.reason}
                   maxLength={1000}
                   rows={5}
-                  onChange={(event) => setApplicationForm((current) => ({ ...current, reason: event.currentTarget.value }))}
+                  onChange={(event) => {
+                    const value = event.currentTarget.value
+                    setApplicationForm((current) => ({ ...current, reason: value }))
+                  }}
                 />
               </label>
               {applicationMessage ? <p>{applicationMessage}</p> : null}
@@ -377,9 +418,14 @@ export function CreatorCenterPage({
       <section className="creator-metric-grid" aria-label="创作者收益概览">
         <CreatorMetricCard
           label="总收益"
+          value={<CreatorMoneyValue cents={overview?.totalEarningsCents} />}
+          note="累计创作者收益"
+        />
+        <CreatorMetricCard
+          label="未提现"
           value={<CreatorMoneyValue cents={overview?.availableEarningsCents} />}
-          note="当前可提现金额"
-          action={<button type="button" onClick={() => setPayoutFormOpen((open) => !open)}>提现</button>}
+          note="当前未提现金额"
+          action={<button type="button" onClick={openPayoutDialog}>提现</button>}
         />
         <CreatorMetricCard
           label="用户消耗灵感"
@@ -388,36 +434,7 @@ export function CreatorCenterPage({
         />
       </section>
 
-      {payoutFormOpen ? (
-        <section className="creator-payout-card" aria-label="支付宝打款账号">
-          <header>
-            <span>请填写支付宝打款账号，姓名</span>
-            {payoutAccount?.alipayUpdatedAt ? <em>更新于 {formatDateTime(payoutAccount.alipayUpdatedAt)}</em> : null}
-          </header>
-          <div>
-            <label>
-              <span>支付宝账号</span>
-              <input
-                value={payoutForm.alipayAccount}
-                maxLength={128}
-                onChange={(event) => setPayoutForm((current) => ({ ...current, alipayAccount: event.currentTarget.value }))}
-              />
-            </label>
-            <label>
-              <span>姓名</span>
-              <input
-                value={payoutForm.alipayRealName}
-                maxLength={64}
-                onChange={(event) => setPayoutForm((current) => ({ ...current, alipayRealName: event.currentTarget.value }))}
-              />
-            </label>
-            <button type="button" disabled={payoutSaving || !payoutForm.alipayAccount.trim() || !payoutForm.alipayRealName.trim()} onClick={() => void savePayoutAccount()}>
-              {payoutSaving ? '保存中' : '保存'}
-            </button>
-          </div>
-        </section>
-      ) : null}
-      {error ? <p className="creator-center-alert">{error}</p> : null}
+      {error ? <AhaToast kind="error" variant="inline">{error}</AhaToast> : null}
 
       <section className="creator-ledger-panel" aria-label="收益明细">
         <button type="button" onClick={() => void toggleEarnings()}>
@@ -444,6 +461,66 @@ export function CreatorCenterPage({
         {!loading && !visibleWorks.length ? <div className="creator-center-empty">还没有匹配的作品</div> : null}
         {visibleWorks.map((work) => <CreatorWorkCard work={work} key={work.toolId} />)}
       </section>
+      {payoutDialogOpen ? (
+        <div className="creator-payout-overlay" role="presentation" onMouseDown={closePayoutDialog}>
+          <section
+            className="creator-payout-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="creator-payout-title"
+            onMouseDown={(event) => event.stopPropagation()}
+          >
+            <button type="button" aria-label="关闭" onClick={closePayoutDialog} disabled={payoutSaving}>
+              <X size={18} />
+            </button>
+            {payoutSubmitted ? (
+              <div className="creator-payout-done">
+                <h2 id="creator-payout-title">提现申请已提交</h2>
+                <p>提现将会在24小时内到账，请注意查收。</p>
+                <footer>
+                  <button type="button" onClick={closePayoutDialog}>确认</button>
+                </footer>
+              </div>
+            ) : (
+              <>
+                <h2 id="creator-payout-title">提现</h2>
+                <p>请填写支付宝打款账号，姓名。</p>
+                <label>
+                  <span>支付宝账号</span>
+                  <input
+                    value={payoutForm.alipayAccount}
+                    maxLength={128}
+                    autoFocus
+                    onChange={(event) => {
+                      const value = event.currentTarget.value
+                      setPayoutForm((current) => ({ ...current, alipayAccount: value }))
+                    }}
+                  />
+                </label>
+                <label>
+                  <span>姓名</span>
+                  <input
+                    value={payoutForm.alipayRealName}
+                    maxLength={64}
+                    onChange={(event) => {
+                      const value = event.currentTarget.value
+                      setPayoutForm((current) => ({ ...current, alipayRealName: value }))
+                    }}
+                  />
+                </label>
+                {payoutAccount?.alipayUpdatedAt ? <p>上次更新于 {formatDateTime(payoutAccount.alipayUpdatedAt)}</p> : null}
+                {payoutMessage ? <AhaToast kind={payoutMessage.kind} variant="inline">{payoutMessage.text}</AhaToast> : null}
+                <footer>
+                  <button type="button" onClick={closePayoutDialog} disabled={payoutSaving}>取消</button>
+                  <button type="button" disabled={payoutSaving || !payoutForm.alipayAccount.trim() || !payoutForm.alipayRealName.trim()} onClick={() => void submitPayoutRequest()}>
+                    {payoutSaving ? '提交中' : '提交'}
+                  </button>
+                </footer>
+              </>
+            )}
+          </section>
+        </div>
+      ) : null}
     </section>
   )
 }

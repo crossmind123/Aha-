@@ -405,7 +405,7 @@ Authorization: Bearer <accessToken>
   "campus_id": "szu",
   "place_id": null,
   "category": "OTHER",
-  "cover_image_url": "https://assets.lychee-memoir.cn/cover.jpg",
+  "cover_image_url": "https://aha-idea.com/cover.jpg",
   "activity_id": "aha-s1",
   "activity_submission": true
 }
@@ -462,7 +462,7 @@ Authorization: Bearer <accessToken>
       "id": 123,
       "title": "给自己写信的网页",
       "content_type": "HTML",
-      "cover_image_url": "https://assets.lychee-memoir.cn/cover.jpg",
+      "cover_image_url": "https://aha-idea.com/cover.jpg",
       "web_project_render_url": "/api/posts/123/render?v=3",
       "status": "APPROVED",
       "like_count": 18,
@@ -514,7 +514,7 @@ GET /api/activity/submissions?sort=random&page=0&size=24
         "title": "给自己写信的网页",
         "excerpt": "一个给未来自己的网页信箱。",
         "content_type": "HTML",
-        "cover_image_url": "https://assets.lychee-memoir.cn/cover.jpg",
+        "cover_image_url": "https://aha-idea.com/cover.jpg",
         "web_project_render_url": "/api/posts/123/render?v=3",
         "like_count": 18,
         "comment_count": 4,
@@ -522,7 +522,7 @@ GET /api/activity/submissions?sort=random&page=0&size=24
         "author": {
           "id": 1,
           "nickname": "荔枝同学",
-          "avatar_url": "https://assets.lychee-memoir.cn/avatar.jpg"
+          "avatar_url": "https://aha-idea.com/avatar.jpg"
         }
       }
     }
@@ -599,12 +599,12 @@ GET /api/activity/submissions?sort=random&page=0&size=24
       "winner": {
         "user_id": "user_001",
         "nickname": "荔枝同学",
-        "avatar_url": "https://assets.lychee-memoir.cn/avatar.jpg"
+        "avatar_url": "https://aha-idea.com/avatar.jpg"
       },
       "post": {
         "id": 123,
         "title": "给自己写信的网页",
-        "cover_image_url": "https://assets.lychee-memoir.cn/cover.jpg",
+        "cover_image_url": "https://aha-idea.com/cover.jpg",
         "web_project_render_url": "/api/posts/123/render?v=3",
         "like_count": 88
       },

@@ -37,6 +37,7 @@ import {
   type HtmlDraftSessionSummary,
   type UserMe,
 } from './lib/api'
+import { AhaToast, type AhaToastKind } from './AhaToast'
 
 const participationLabels: Record<ActivityParticipationMode, string> = {
   solo: '个人参加',
@@ -53,7 +54,7 @@ const submissionSourceLabels: Record<ActivitySubmissionSource, string> = {
 const defaultActivityReviewSuggestion = '作品目前还需要补充完善，请根据活动要求调整后重新提交。'
 
 type SubmissionMode = 'create_center' | 'upload_file'
-type ActivityNoticeKind = 'status' | 'error'
+type ActivityNoticeKind = AhaToastKind
 
 type CreateCenterProject = {
   id: string
@@ -786,8 +787,8 @@ export function AhaPage({ showNotice }: { showNotice?: (text: string, kind?: Act
                 <span>已报名：{activity.registration.nickname}</span>
               </div>
             ) : null}
-            {notice ? <p className="activity-notice" aria-live="polite">{notice}</p> : null}
-            {error ? <p className="activity-error" aria-live="polite">{error}</p> : null}
+            {notice ? <AhaToast variant="inline">{notice}</AhaToast> : null}
+            {error ? <AhaToast kind="error" variant="inline">{error}</AhaToast> : null}
             {activity.registration ? (() => {
               const groupQrUrl = activity.registration?.groupQrUrl || activity.groupQrUrl
               return groupQrUrl ? (
@@ -837,8 +838,8 @@ export function AhaPage({ showNotice }: { showNotice?: (text: string, kind?: Act
                 </div>
               ) : null
             })()}
-            {notice ? <p className="activity-notice" aria-live="polite">{notice}</p> : null}
-            {error ? <p className="activity-error" aria-live="polite">{error}</p> : null}
+            {notice ? <AhaToast variant="inline">{notice}</AhaToast> : null}
+            {error ? <AhaToast kind="error" variant="inline">{error}</AhaToast> : null}
             <button className="activity-primary-action" type="button" disabled={submissionButton.disabled} onClick={handleSubmissionAction}>
               {submissionButton.label}
             </button>
@@ -1028,7 +1029,7 @@ export function AhaPage({ showNotice }: { showNotice?: (text: string, kind?: Act
                 <span>作品方向</span>
                 <textarea value={registrationForm.projectIdea} onChange={(event) => setRegistrationForm({ ...registrationForm, projectIdea: event.target.value })} maxLength={240} placeholder="非必填：可以先写一个粗略想法，后续还可以继续打磨" />
               </label>
-              {error ? <p className="activity-error" aria-live="polite">{error}</p> : null}
+              {error ? <AhaToast kind="error" variant="inline">{error}</AhaToast> : null}
             </div>
             <footer className="activity-dialog-footer">
               <button className="activity-primary-action" type="submit" disabled={submitting}>
@@ -1112,7 +1113,7 @@ export function AhaPage({ showNotice }: { showNotice?: (text: string, kind?: Act
                 <span>作品简介</span>
                 <textarea value={submissionForm.excerpt} onChange={(event) => setSubmissionForm({ ...submissionForm, excerpt: event.target.value })} maxLength={280} placeholder="说明它解决了什么问题，以及你希望别人如何体验" />
               </label>
-              {error ? <p className="activity-error" aria-live="polite">{error}</p> : null}
+              {error ? <AhaToast kind="error" variant="inline">{error}</AhaToast> : null}
             </div>
             <footer className="activity-dialog-footer">
               <button className="activity-primary-action" type="submit" disabled={submitting}>

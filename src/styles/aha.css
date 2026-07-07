@@ -651,6 +651,10 @@ body:has(.aha-app-shell),
   background: #fff3f2;
 }
 
+.aha-main-surface > .aha-error-state {
+  min-height: 100%;
+}
+
 .aha-error-state button {
   min-height: 38px;
   padding: 0 16px;
@@ -1573,11 +1577,7 @@ body:has(.aha-app-shell),
 }
 
 .aha-toast {
-  position: fixed;
-  top: 18px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 110;
+  width: fit-content;
   max-width: min(520px, calc(100vw - 30px));
   padding: 12px 16px;
   border-radius: 999px;
@@ -1585,6 +1585,22 @@ body:has(.aha-app-shell),
   color: #fff;
   font-weight: 800;
   box-shadow: var(--aha-shadow);
+}
+
+.aha-toast.is-fixed {
+  position: fixed;
+  top: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 110;
+}
+
+.aha-toast.is-inline {
+  position: relative;
+  z-index: 1;
+  transform: none;
+  margin: 10px 0;
+  line-height: 1.35;
 }
 
 .aha-toast.is-error {
@@ -2203,7 +2219,6 @@ body:has(.aha-app-shell),
 .legal-nav a:hover,
 .feedback-upload svg,
 .subscription-eyebrow,
-.subscription-alert,
 .profile-route-page .profile-name-line button,
 .profile-route-page .profile-route-stats strong {
   color: var(--aha-legacy-red);
@@ -3150,13 +3165,6 @@ body:has(.aha-app-shell),
   color: #3a3a3d;
   font-size: 13px;
   font-weight: 760;
-}
-
-.subscription-alert {
-  border-color: rgba(255, 59, 48, 0.18);
-  border-radius: 8px;
-  background: rgba(255, 59, 48, 0.08);
-  color: var(--aha-legacy-red);
 }
 
 .subscription-status {
@@ -4307,13 +4315,6 @@ body:has(.aha-app-shell),
 
 .subscription-head-actions button:hover {
   color: var(--aha-legacy-red);
-}
-
-.aha-main-surface .subscription-alert {
-  width: 100%;
-  max-width: none;
-  margin: 0 0 14px;
-  border-radius: var(--subscription-radius);
 }
 
 .subscription-overview-card {

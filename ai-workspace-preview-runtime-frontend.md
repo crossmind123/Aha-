@@ -274,7 +274,7 @@ Content-Type: application/json
 
 ```json
 {
-  "imageUrl": "https://assets.lychee-memoir.cn/...",
+  "imageUrl": "https://aha-idea.com/...",
   "storageKey": "post-images/...",
   "chargedLychee": 7,
   "remainingLycheeCount": 492

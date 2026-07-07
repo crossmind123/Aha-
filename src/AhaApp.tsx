@@ -72,9 +72,11 @@ import {
   lycheeRuntimeRemainingBalance,
   normalizeLycheeRuntimeError,
   runtimeErrorCodeFromMessage,
+  type LycheeRuntimeRequestMessage,
   type LycheeRuntimeResponseMessage,
 } from './lib/aiRuntimeBridge'
 import { AHA_DEFAULT_CAMPUS_ID, AHA_DEFAULT_PLACE_ID, AHA_PUBLISH_CONTEXT } from './lib/publishContext'
+import { AhaToast, type AhaToastKind } from './AhaToast'
 
 const AccountRoutes = lazy(() => import('./AccountPages').then((module) => ({ default: module.AccountRoutes })))
 const AhaPage = lazy(() => import('./AhaPage').then((module) => ({ default: module.AhaPage })))
@@ -92,7 +94,7 @@ type RouteState = {
 
 type NoticeState = {
   text: string
-  kind: 'status' | 'error'
+  kind: AhaToastKind
 }
 
 type AhaUser = {
@@ -416,6 +418,49 @@ function isMessageEventSourceWindow(source: MessageEventSource | null): source i
   return Boolean(source && typeof (source as Window).postMessage === 'function' && 'closed' in source)
 }
 
+function originFromUrl(value: string) {
+  if (!value || typeof window === 'undefined') return ''
+  try {
+    return new URL(value, window.location.origin).origin
+  } catch {
+    return ''
+  }
+}
+
+function absoluteUrl(value: string) {
+  if (!value || typeof window === 'undefined') return value
+  try {
+    return new URL(value, window.location.origin).toString()
+  } catch {
+    return value
+  }
+}
+
+function isAhaAppsRenderUrl(value: string) {
+  if (!value || typeof window === 'undefined') return false
+  try {
+    const hostname = new URL(value, window.location.origin).hostname
+    return hostname.endsWith('.apps.aha-idea.com')
+  } catch {
+    return false
+  }
+}
+
+function workFrameSandbox(value: string, contentType: string) {
+  return [
+    'allow-scripts',
+    contentType === 'AI_TOOL' && isAhaAppsRenderUrl(value) ? 'allow-same-origin' : '',
+    'allow-forms',
+    'allow-popups',
+    'allow-popups-to-escape-sandbox',
+    'allow-downloads',
+    'allow-modals',
+    'allow-pointer-lock',
+    'allow-orientation-lock',
+    'allow-presentation',
+  ].filter(Boolean).join(' ')
+}
+
 function postAiTool(post: ApiPost) {
   return post.ai_tool ?? post.aiTool ?? null
 }
@@ -424,10 +469,8 @@ function postAiSkill(post: ApiPost) {
   return post.ai_skill ?? post.aiSkill ?? null
 }
 
-function renderUrlFromSource(source: unknown) {
-  if (!source || typeof source !== 'object') return ''
-  const record = source as Record<string, unknown>
-  return normalizeBackendDocumentUrl(optionalString(record.render_url) || optionalString(record.renderUrl)) ?? ''
+function postRenderUrl(post: ApiPost) {
+  return optionalString(post.renderUrl ?? post.render_url ?? null)
 }
 
 function aiToolIdFromSource(source: unknown) {
@@ -440,6 +483,10 @@ function aiToolIdFromRenderUrl(value: string) {
   if (!value) return ''
   try {
     const parsed = new URL(value, window.location.origin)
+    if (parsed.hostname.endsWith('.apps.aha-idea.com')) {
+      const toolId = parsed.hostname.slice(0, -'.apps.aha-idea.com'.length)
+      if (toolId) return decodeURIComponent(toolId)
+    }
     const match = parsed.pathname.match(/\/api\/ai-tools\/([^/]+)\/render(?:\/|$)?/)
     return match?.[1] ? decodeURIComponent(match[1]) : ''
   } catch {
@@ -452,25 +499,21 @@ function workAiToolId(post: ApiPost, renderUrl: string) {
   return aiToolIdFromSource(postAiTool(post)) || aiToolIdFromRenderUrl(renderUrl)
 }
 
-function workRenderUrl(post: ApiPost, aiTool?: AiToolSummary | null) {
-  return normalizeBackendDocumentUrl(
-      post.web_project_render_url
-      ?? post.webProjectRenderUrl
-      ?? null,
-    )
-    || renderUrlFromSource(postAiTool(post))
-    || renderUrlFromSource(aiTool)
-    || normalizeBackendDocumentUrl(
-      post.render_url
-      ?? post.renderUrl
-      ?? null,
-    )
-    || ''
+function workRenderUrl(post: ApiPost) {
+  return postRenderUrl(post)
+}
+
+function aiToolRuntimePayload(request: LycheeRuntimeRequestMessage) {
+  const payload = lycheeRuntimePayloadWithRequestId(request)
+  delete payload.toolId
+  delete payload.tool_id
+  return payload
 }
 
 function WorkPreviewFrame({
   src,
   title,
+  contentType,
   toolId,
   canUseRuntime,
   showNotice,
@@ -479,6 +522,7 @@ function WorkPreviewFrame({
 }: {
   src: string
   title: string
+  contentType: string
   toolId: string
   canUseRuntime: boolean
   showNotice: (text: string, kind?: NoticeState['kind']) => void
@@ -486,18 +530,22 @@ function WorkPreviewFrame({
   className?: string
 }) {
   const frameRef = useRef<HTMLIFrameElement | null>(null)
+  const frameSrc = absoluteUrl(src)
+  const frameOrigin = originFromUrl(frameSrc)
 
   useEffect(() => {
+    if (!frameSrc || !frameOrigin) return undefined
+
     async function handleRuntimeMessage(event: MessageEvent) {
       if (!isLycheeRuntimeRequestMessage(event.data)) return
       const frameWindow = frameRef.current?.contentWindow
       if (!frameWindow || event.source !== frameWindow || !isMessageEventSourceWindow(event.source)) return
+      if (event.origin !== frameOrigin) return
 
       const request = event.data
-      const requestSource = event.source
       if (!toolId) {
         const message = '当前作品没有可用 AI 工具。'
-        requestSource.postMessage({
+        frameWindow.postMessage({
           type: 'lychee_ai_runtime_response',
           requestId: request.requestId,
           ok: false,
@@ -506,12 +554,12 @@ function WorkPreviewFrame({
             message,
           },
           message,
-        } satisfies LycheeRuntimeResponseMessage, '*')
+        } satisfies LycheeRuntimeResponseMessage, frameOrigin)
         return
       }
       if (!canUseRuntime) {
         showNotice('请先登录后再使用 AI。')
-        requestSource.postMessage({
+        frameWindow.postMessage({
           type: 'lychee_ai_runtime_response',
           requestId: request.requestId,
           ok: false,
@@ -520,29 +568,29 @@ function WorkPreviewFrame({
             message: '请先登录后再使用 AI。',
           },
           message: '请先登录后再使用 AI。',
-        } satisfies LycheeRuntimeResponseMessage, '*')
+        } satisfies LycheeRuntimeResponseMessage, frameOrigin)
         return
       }
 
       try {
-        const payload = lycheeRuntimePayloadWithRequestId(request)
+        const payload = aiToolRuntimePayload(request)
         const result = request.capability === 'image'
           ? await runAiToolRuntimeImage(toolId, payload)
           : await runAiToolRuntimeChat(toolId, payload)
         const shouldRefreshUser = lycheeRuntimeRemainingBalance(result) !== null
-        requestSource.postMessage({
+        frameWindow.postMessage({
           type: 'lychee_ai_runtime_response',
           requestId: request.requestId,
           ok: true,
           payload: result,
           result,
-        } satisfies LycheeRuntimeResponseMessage, '*')
+        } satisfies LycheeRuntimeResponseMessage, frameOrigin)
         if (shouldRefreshUser) window.setTimeout(refreshCurrentUser, 0)
       } catch (error) {
         const message = normalizeLycheeRuntimeError(error)
         if (isLycheeRuntimeAuthError(error)) showNotice('请先登录后再使用 AI。')
         else if (message === '余额不足') showNotice('余额不足', 'error')
-        requestSource.postMessage({
+        frameWindow.postMessage({
           type: 'lychee_ai_runtime_response',
           requestId: request.requestId,
           ok: false,
@@ -551,13 +599,13 @@ function WorkPreviewFrame({
             message,
           },
           message,
-        } satisfies LycheeRuntimeResponseMessage, '*')
+        } satisfies LycheeRuntimeResponseMessage, frameOrigin)
       }
     }
 
     window.addEventListener('message', handleRuntimeMessage)
     return () => window.removeEventListener('message', handleRuntimeMessage)
-  }, [canUseRuntime, refreshCurrentUser, showNotice, toolId])
+  }, [canUseRuntime, frameOrigin, frameSrc, refreshCurrentUser, showNotice, toolId])
 
   if (!src) {
     return (
@@ -575,8 +623,8 @@ function WorkPreviewFrame({
       title={title}
       allow="fullscreen; autoplay; clipboard-read; clipboard-write; gamepad; accelerometer; gyroscope; magnetometer; xr-spatial-tracking"
       allowFullScreen
-      sandbox="allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads allow-modals allow-pointer-lock allow-orientation-lock allow-presentation"
-      src={src}
+      sandbox={workFrameSandbox(frameSrc, contentType)}
+      src={frameSrc}
     />
   )
 }
@@ -847,11 +895,15 @@ function isVisibleWorkPost(post: ApiPost, publicWorkIndex: PublicPublishedWorkIn
 }
 
 function isAiToolPost(post: ApiPost) {
-  return postContentType(post) === 'AI_TOOL'
+  const contentType = postContentType(post)
+  if (contentType) return contentType === 'AI_TOOL'
+  return Boolean(postAiTool(post))
 }
 
 function isAiSkillPost(post: ApiPost) {
-  return postContentType(post) === 'AI_SKILL'
+  const contentType = postContentType(post)
+  if (contentType) return contentType === 'AI_SKILL'
+  return Boolean(postAiSkill(post))
 }
 
 function channelMatches(post: ApiPost, channel: GalleryChannel, publicWorkIndex: PublicPublishedWorkIndex) {
@@ -1076,7 +1128,7 @@ function AhaAppShell({
         </div>
       </aside>
       <section className="aha-main-surface">
-        {notice ? <div className={`aha-toast is-${notice.kind}`}>{notice.text}</div> : null}
+        {notice ? <AhaToast kind={notice.kind}>{notice.text}</AhaToast> : null}
         {children}
       </section>
     </main>
@@ -1625,6 +1677,7 @@ function WorkDetailPage({
   if (!post) return <EmptyState icon={<Code2 size={26} />} title="作品不存在" body="这个作品可能已经被删除或还在审核中。" />
 
   const activePost = post
+  const activeContentType = postContentType(activePost)
   const renderUrl = workRenderUrl(activePost)
   const routePostId = postDetailRouteId(activePost) || postIdValue
   const isSkillPost = isAiSkillPost(activePost)
@@ -1776,13 +1829,14 @@ function WorkDetailPage({
     if (!requireAuth('登录后才能使用 Skill')) return
     const skillId = sourceStringField(aiSkill, 'skill_id', 'skillId')
     const versionId = sourceStringField(aiSkill, 'active_version_id', 'activeVersionId')
-    if (!skillId) {
+    const useUrl = sourceStringField(aiSkill, 'use_url', 'useUrl')
+    if (!useUrl) {
       showNotice('这个 Skill 暂时无法使用', 'error')
       return
     }
     setSkillUsing(true)
     try {
-      const workspace = await useAiSkill(skillId, {
+      const workspace = await useAiSkill(useUrl, {
         title: `${postTitle(activePost)} - 本次任务`,
         version_id: versionId || undefined,
       })
@@ -1831,6 +1885,7 @@ function WorkDetailPage({
               <WorkPreviewFrame
                 src={renderUrl}
                 title={`${postTitle(post)} 作品预览`}
+                contentType={activeContentType}
                 toolId={runtimeToolId}
                 canUseRuntime={Boolean(currentUser)}
                 showNotice={showNotice}
@@ -3079,7 +3134,7 @@ export function AhaApp() {
   if (fullBleed) {
     return (
       <>
-        {notice ? <div className={`aha-toast is-${notice.kind}`}>{notice.text}</div> : null}
+        {notice ? <AhaToast kind={notice.kind}>{notice.text}</AhaToast> : null}
         <Suspense fallback={<RouteLoadingFallback />}>
           {content}
         </Suspense>

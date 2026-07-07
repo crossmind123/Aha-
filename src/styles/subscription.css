@@ -320,26 +320,6 @@ body:has(.subscription-page),
   line-height: 1.8;
 }
 
-.subscription-alert {
-  width: fit-content;
-  max-width: min(520px, 100%);
-  margin: 18px 0 0;
-  padding: 9px 12px;
-  border: 1px solid rgba(120, 140, 93, .22);
-  border-radius: 8px;
-  background: rgba(120, 140, 93, .1);
-  color: var(--subscription-green-dark);
-  font-size: 14px;
-  font-weight: 750;
-  line-height: 1.55;
-}
-
-.subscription-alert.is-error {
-  border-color: rgba(217, 119, 87, .28);
-  background: rgba(217, 119, 87, .1);
-  color: var(--subscription-orange-dark);
-}
-
 .subscription-status {
   min-height: 230px;
   display: grid;

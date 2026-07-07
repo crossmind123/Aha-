@@ -40,6 +40,7 @@ import { createPortal } from 'react-dom'
 import { readTheme, writeTheme, type ThemeMode } from './theme'
 import { requestGuideAfterRegister } from './lib/tutorial'
 import { getImageUploadSizeIssue } from './lib/uploadLimits'
+import { AhaToast } from './AhaToast'
 
 type AuthView = 'login' | 'register' | 'reset'
 type CaptchaStatus = 'loading' | 'challenge' | 'verified' | 'error'
@@ -1371,7 +1372,7 @@ function ProfilePage({
               onViewPost={viewPost}
             />
           )}
-          {notice && <p className="profile-route-notice" role="status">{notice}</p>}
+          {notice ? <AhaToast variant="inline">{notice}</AhaToast> : null}
         </section>
       </section>
       {deleteTarget ? createPortal((

@@ -30,7 +30,7 @@ Authorization: Bearer <token>
   "place_id": "place-id",
   "category": "OTHER",
   "content_type": "TEXT",
-  "image_urls": ["https://assets.lychee-memoir.cn/posts/old.jpg"],
+  "image_urls": ["https://aha-idea.com/posts/old.jpg"],
   "pending_image_job_ids": ["6eab8149-6e8b-4796-9597-44c078dec714"],
   "updated_at": "2026-06-14T00:20:00"
 }
@@ -85,7 +85,7 @@ Content-Type: application/json
   "campus_id": "szu",
   "place_id": "place-id",
   "category": "OTHER",
-  "image_urls": ["https://assets.lychee-memoir.cn/posts/old.jpg"]
+  "image_urls": ["https://aha-idea.com/posts/old.jpg"]
 }
 ```
 
@@ -169,7 +169,7 @@ Content-Type: application/json
   "draft_campus_id": "szu",
   "draft_place_id": "place-id",
   "draft_category": "OTHER",
-  "draft_image_urls": ["https://assets.lychee-memoir.cn/posts/old.jpg"]
+  "draft_image_urls": ["https://aha-idea.com/posts/old.jpg"]
 }
 ```
 
@@ -264,7 +264,7 @@ draft_body=我正在写的帖子正文
 draft_campus_id=szu
 draft_place_id=place-id
 draft_category=OTHER
-draft_image_urls=https://assets.lychee-memoir.cn/posts/old.jpg
+draft_image_urls=https://aha-idea.com/posts/old.jpg
 ```
 
 如果 `draft_image_urls` 有多张，按 multipart 多值字段传：
@@ -295,7 +295,7 @@ Authorization: Bearer <token>
   "stage": "completed",
   "progress": 100,
   "message": "图片已生成。",
-  "image_url": "https://assets.lychee-memoir.cn/posts/...",
+  "image_url": "https://aha-idea.com/posts/...",
   "storage_key": "posts/...",
   "media_asset_id": 123,
   "optimized_prompt": "优化后的提示词",

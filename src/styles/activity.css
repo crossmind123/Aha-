@@ -323,9 +323,7 @@
   line-height: 1.15;
 }
 
-.activity-registration-note,
-.activity-notice,
-.activity-error {
+.activity-registration-note {
   margin: 0;
   border-radius: 16px;
   padding: 12px 13px;
@@ -338,17 +336,6 @@
   background: var(--aha-red-soft);
   color: var(--aha-red);
   font-weight: 760;
-}
-
-.activity-notice {
-  background: var(--aha-red-soft);
-  color: var(--aha-red);
-  font-weight: 760;
-}
-
-.activity-error {
-  background: rgba(198, 47, 39, 0.09);
-  color: #c62f27;
 }
 
 .activity-primary-action {
@@ -1094,7 +1081,6 @@
 
 :root[data-theme="night"] .activity-card-kicker span,
 :root[data-theme="night"] .activity-registration-note,
-:root[data-theme="night"] .activity-notice,
 :root[data-theme="night"] .activity-mode-options button.is-selected {
   background: rgba(255, 59, 48, 0.16);
   color: #ff766e;
@@ -1103,11 +1089,6 @@
 :root[data-theme="night"] .activity-empty-state svg {
   background: #f7f3ea;
   color: #10201d;
-}
-
-:root[data-theme="night"] .activity-error {
-  background: rgba(255, 87, 79, 0.14);
-  color: #ff8a84;
 }
 
 :root[data-theme="night"] .activity-primary-action {

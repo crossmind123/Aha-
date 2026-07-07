@@ -1180,12 +1180,6 @@
   display: none;
 }
 
-.profile-route-page .profile-route-notice {
-  top: 18px;
-  right: 18px;
-  color: var(--account-text);
-}
-
 .create-delete-overlay.account-delete-confirm-overlay,
 .create-delete-overlay.account-post-delete-overlay {
   z-index: 220;

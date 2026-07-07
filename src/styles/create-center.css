@@ -2985,6 +2985,235 @@ body:has(.ai-project-editor) {
   min-height: 138px;
 }
 
+.ai-skill-import-dialog {
+  width: min(100%, 520px);
+}
+
+.ai-skill-tutorial-page {
+  --skill-tutorial-paper: #fafafa;
+  --skill-tutorial-ink: #171717;
+  --skill-tutorial-body: #28292f;
+  --skill-tutorial-muted: #70727a;
+  --skill-tutorial-logo: url("/aha-logo-horizontal.svg");
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  overflow-y: auto;
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  padding: 72px 40px 96px;
+  background: var(--skill-tutorial-paper);
+  color: var(--skill-tutorial-ink);
+  scrollbar-width: thin;
+}
+
+.ai-skill-tutorial-page .ai-skill-tutorial-content {
+  width: min(880px, 100%);
+  display: grid;
+  gap: 76px;
+  font-family: "Bahnschrift Light", "Bahnschrift", "YouYuan", "幼圆", "Microsoft YaHei UI", "Noto Sans SC", "PingFang SC", system-ui, sans-serif;
+  color: var(--skill-tutorial-ink);
+  letter-spacing: 0;
+}
+
+.ai-skill-tutorial-page .ai-skill-tutorial-opening,
+.ai-skill-tutorial-page .ai-skill-tutorial-copy {
+  min-width: 0;
+}
+
+.ai-skill-tutorial-page .ai-skill-tutorial-content h2,
+.ai-skill-tutorial-page .ai-skill-tutorial-content h3,
+.ai-skill-tutorial-page .ai-skill-tutorial-content h1,
+.ai-skill-tutorial-page .ai-skill-tutorial-content p,
+.ai-skill-tutorial-page .ai-skill-tutorial-content blockquote,
+.ai-skill-tutorial-page .ai-skill-tutorial-content ul,
+.ai-skill-tutorial-page .ai-skill-tutorial-content footer {
+  margin: 0;
+}
+
+.ai-skill-tutorial-page .ai-skill-tutorial-logo {
+  width: 174px;
+  height: 55px;
+  display: block;
+  margin: 0 auto 72px;
+  background-image: var(--skill-tutorial-logo);
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: contain;
+}
+
+.ai-skill-tutorial-page .ai-skill-tutorial-kicker {
+  margin-bottom: 24px;
+  color: var(--skill-tutorial-muted);
+  font-size: 20px;
+  font-weight: 420;
+  line-height: 1;
+  text-align: center;
+}
+
+.ai-skill-tutorial-page .ai-skill-tutorial-content h1 {
+  max-width: 760px;
+  margin: 0 auto;
+  color: var(--skill-tutorial-ink);
+  font-size: 62px;
+  font-weight: 520;
+  line-height: 1.15;
+  text-align: center;
+}
+
+.ai-skill-tutorial-page .ai-skill-tutorial-lead {
+  max-width: 720px;
+  margin: 48px auto 0;
+  color: var(--skill-tutorial-body);
+  font-size: 27px;
+  font-weight: 360;
+  line-height: 1.76;
+  text-align: left;
+}
+
+.ai-skill-tutorial-page .ai-skill-tutorial-content p,
+.ai-skill-tutorial-page .ai-skill-tutorial-content li {
+  color: var(--skill-tutorial-body);
+  font-size: 25px;
+  font-weight: 360;
+  line-height: 1.84;
+}
+
+.ai-skill-tutorial-page .ai-skill-tutorial-copy {
+  width: min(720px, 100%);
+  margin: 0 auto;
+  display: grid;
+  gap: 26px;
+}
+
+.ai-skill-tutorial-page .ai-skill-tutorial-content blockquote {
+  margin: 8px 0 10px;
+  padding-left: 20px;
+  border-left: 5px solid var(--skill-tutorial-ink);
+  color: var(--skill-tutorial-ink);
+  font-size: 34px;
+  font-weight: 520;
+  line-height: 1.42;
+}
+
+.ai-skill-tutorial-page .ai-skill-tutorial-statement {
+  margin-top: 44px;
+  color: var(--skill-tutorial-ink);
+  font-size: 35px;
+  font-weight: 520;
+  line-height: 1.36;
+}
+
+.ai-skill-tutorial-page .ai-skill-tutorial-statement:first-child {
+  margin-top: 0;
+}
+
+.ai-skill-tutorial-page .ai-skill-tutorial-content ul {
+  display: grid;
+  gap: 16px;
+  padding-left: 26px;
+}
+
+.ai-skill-tutorial-page .ai-skill-tutorial-content li::marker {
+  color: var(--skill-tutorial-ink);
+}
+
+.ai-skill-tutorial-page .ai-skill-tutorial-content footer {
+  color: var(--skill-tutorial-muted);
+  font-size: 22px;
+  font-weight: 360;
+  line-height: 1;
+  text-align: center;
+}
+
+.ai-skill-import-dialog h2,
+.ai-skill-import-dialog p {
+  padding-right: 40px;
+}
+
+.ai-skill-import-dropzone {
+  min-height: 210px;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 10px;
+  padding: 26px;
+  border: 1.5px dashed rgba(25, 26, 31, .2);
+  border-radius: 16px;
+  background: rgba(25, 26, 31, .035);
+  color: #171717;
+  cursor: pointer;
+  text-align: center;
+  transition: border-color .18s ease, background .18s ease, transform .18s ease;
+}
+
+.ai-skill-import-dropzone:hover,
+.ai-skill-import-dropzone:focus-within,
+.ai-skill-import-dropzone.is-drag-active {
+  border-color: rgba(25, 26, 31, .58);
+  background: rgba(25, 26, 31, .06);
+  transform: translateY(-1px);
+}
+
+.ai-skill-import-dropzone input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.ai-skill-import-dropzone > span {
+  width: 54px;
+  height: 54px;
+  display: grid;
+  place-items: center;
+  border-radius: 18px;
+  background: #171717;
+  color: #fff;
+}
+
+.ai-skill-import-dropzone strong {
+  color: #171717;
+  font-size: 16px;
+}
+
+.ai-skill-import-dropzone small {
+  max-width: 320px;
+  color: #666b75;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.ai-skill-import-actions {
+  display: flex;
+  justify-content: center;
+  margin-top: -2px;
+}
+
+.ai-skill-import-actions .ai-skill-import-later {
+  position: static;
+  width: max-content;
+  padding: 2px 4px;
+  border: 0;
+  background: transparent;
+  color: #6c7078;
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 760;
+}
+
+.ai-skill-import-actions .ai-skill-import-later:hover,
+.ai-skill-import-actions .ai-skill-import-later:focus-visible {
+  color: #171717;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 .ai-publish-visibility,
 .ai-publish-tags,
 .ai-publish-paths {
@@ -3302,6 +3531,39 @@ body:has(.ai-project-editor) {
   .ai-editor-file-resizer {
     display: none;
   }
+
+  .ai-skill-tutorial-page {
+    padding: 48px 24px 72px;
+  }
+
+  .ai-skill-tutorial-page .ai-skill-tutorial-content {
+    gap: 56px;
+  }
+
+  .ai-skill-tutorial-page .ai-skill-tutorial-logo {
+    margin-bottom: 52px;
+  }
+
+  .ai-skill-tutorial-page .ai-skill-tutorial-content h1 {
+    font-size: 48px;
+  }
+
+  .ai-skill-tutorial-page .ai-skill-tutorial-lead {
+    font-size: 24px;
+  }
+
+  .ai-skill-tutorial-page .ai-skill-tutorial-content p,
+  .ai-skill-tutorial-page .ai-skill-tutorial-content li {
+    font-size: 22px;
+  }
+
+  .ai-skill-tutorial-page .ai-skill-tutorial-statement {
+    font-size: 30px;
+  }
+
+  .ai-skill-tutorial-page .ai-skill-tutorial-content blockquote {
+    font-size: 29px;
+  }
 }
 
 @media (max-width: 620px) {
@@ -3359,6 +3621,27 @@ body:has(.ai-project-editor) {
   .ai-publish-visibility,
   .ai-publish-paths {
     grid-template-columns: 1fr;
+  }
+
+  .ai-skill-tutorial-page .ai-skill-tutorial-content h1 {
+    font-size: 40px;
+  }
+
+  .ai-skill-tutorial-page .ai-skill-tutorial-lead {
+    font-size: 21px;
+  }
+
+  .ai-skill-tutorial-page .ai-skill-tutorial-content p,
+  .ai-skill-tutorial-page .ai-skill-tutorial-content li {
+    font-size: 19px;
+  }
+
+  .ai-skill-tutorial-page .ai-skill-tutorial-statement {
+    font-size: 26px;
+  }
+
+  .ai-skill-tutorial-page .ai-skill-tutorial-content blockquote {
+    font-size: 25px;
   }
 }
 
@@ -3779,6 +4062,14 @@ body:has(.ai-project-editor) {
   box-shadow: 0 10px 24px rgba(0, 0, 0, .36);
 }
 
+:root[data-theme="night"] .ai-skill-tutorial-page {
+  --skill-tutorial-paper: #111216;
+  --skill-tutorial-ink: #f5f2ec;
+  --skill-tutorial-body: rgba(245, 242, 236, .82);
+  --skill-tutorial-muted: rgba(245, 242, 236, .54);
+  --skill-tutorial-logo: url("/aha-logo-horizontal-night.svg");
+}
+
 :root[data-theme="night"] .ai-editor-toolbar button.is-active {
   background: #f5f2ec;
   color: #111216;
@@ -3838,6 +4129,35 @@ body:has(.ai-project-editor) {
   border-color: rgba(245, 242, 236, .12);
   background: rgba(245, 242, 236, .08);
   color: #f5f2ec;
+}
+
+:root[data-theme="night"] .ai-skill-import-dropzone {
+  border-color: rgba(245, 242, 236, .18);
+  background: rgba(245, 242, 236, .06);
+  color: #f5f2ec;
+}
+
+:root[data-theme="night"] .ai-skill-import-dropzone:hover,
+:root[data-theme="night"] .ai-skill-import-dropzone:focus-within,
+:root[data-theme="night"] .ai-skill-import-dropzone.is-drag-active {
+  border-color: rgba(245, 242, 236, .5);
+  background: rgba(245, 242, 236, .1);
+}
+
+:root[data-theme="night"] .ai-skill-import-dropzone > span {
+  background: #f5f2ec;
+  color: #111216;
+}
+
+:root[data-theme="night"] .ai-skill-import-dropzone strong,
+:root[data-theme="night"] .ai-skill-import-actions .ai-skill-import-later:hover,
+:root[data-theme="night"] .ai-skill-import-actions .ai-skill-import-later:focus-visible {
+  color: #f5f2ec;
+}
+
+:root[data-theme="night"] .ai-skill-import-dropzone small,
+:root[data-theme="night"] .ai-skill-import-actions .ai-skill-import-later {
+  color: rgba(245, 242, 236, .66);
 }
 
 :root[data-theme="night"] .ai-publish-tags button,

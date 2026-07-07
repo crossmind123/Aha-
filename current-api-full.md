@@ -11,8 +11,8 @@
 生产环境：
 
 ```text
-https://lychee-memoir.cn
-https://www.lychee-memoir.cn
+https://aha-idea.com
+https://aha-idea.com
 ```
 
 本文路径均以 `/api/...` 表示。
@@ -293,7 +293,7 @@ Content-Type: multipart/form-data
     "id": 1,
     "phone": "17366754206",
     "nickname": "Ice",
-    "avatarUrl": "https://assets.lychee-memoir.cn/...",
+    "avatarUrl": "https://aha-idea.com/...",
     "lycheeCount": 100,
     "createdAt": "2026-06-18T18:00:00",
     "membership": null
@@ -396,7 +396,7 @@ Authorization: Bearer <accessToken>
   "id": 1,
   "phone": "17366754206",
   "nickname": "Ice",
-  "avatarUrl": "https://assets.lychee-memoir.cn/...",
+  "avatarUrl": "https://aha-idea.com/...",
   "lycheeCount": 88,
   "createdAt": "2026-06-18T18:00:00",
   "membership": {
@@ -496,7 +496,7 @@ Authorization: Bearer <accessToken>
 
 ```json
 {
-  "url": "https://assets.lychee-memoir.cn/posts/...",
+  "url": "https://aha-idea.com/posts/...",
   "key": "posts/..."
 }
 ```
@@ -752,7 +752,7 @@ Authorization: Bearer <accessToken>
   "campusId": "szu",
   "placeId": "place-id",
   "category": "OTHER",
-  "imageUrls": ["https://assets.lychee-memoir.cn/posts/a.jpg"]
+  "imageUrls": ["https://aha-idea.com/posts/a.jpg"]
 }
 ```
 
@@ -847,7 +847,7 @@ GET /api/posts?campusId=szu&category=OTHER&sort=latest&page=0&size=20
       "contentType": "HTML",
       "title": "网页标题",
       "excerpt": "摘要",
-      "coverImageUrl": "https://assets.lychee-memoir.cn/cover.jpg",
+      "coverImageUrl": "https://aha-idea.com/cover.jpg",
       "images": [],
       "reviewRequired": true,
       "riskFlags": [],
@@ -913,7 +913,7 @@ GET /api/posts/{postId}
   "reviewRequired": true,
   "riskFlags": [],
   "mirroredAssets": [],
-  "coverImageUrl": "https://assets.lychee-memoir.cn/cover.jpg",
+  "coverImageUrl": "https://aha-idea.com/cover.jpg",
   "images": [],
   "status": "APPROVED",
   "rejectReason": null,
@@ -1084,7 +1084,7 @@ Authorization: Bearer <accessToken>
   "files": [
     {"path": "index.html", "language": "html", "content": "..."}
   ],
-  "imageUrls": ["https://assets.lychee-memoir.cn/posts/a.jpg"],
+  "imageUrls": ["https://aha-idea.com/posts/a.jpg"],
   "stylePackageId": "campus_night_cinematic",
   "campusId": "szu",
   "placeId": "place-id"
@@ -1435,7 +1435,7 @@ Authorization: Bearer <accessToken>
   "campusId": "szu",
   "placeId": "place-id",
   "category": "OTHER",
-  "coverImageUrl": "https://assets.lychee-memoir.cn/cover.jpg"
+  "coverImageUrl": "https://aha-idea.com/cover.jpg"
 }
 ```
 
@@ -1491,7 +1491,7 @@ GET /api/html-templates?campus_id=szu&keyword=荔枝&page=0&size=20
       "placeName": "汇紫楼C座",
       "title": "荔枝熟啦",
       "description": "岭南夏日校园风模板",
-      "coverImageUrl": "https://assets.lychee-memoir.cn/cover.jpg",
+      "coverImageUrl": "https://aha-idea.com/cover.jpg",
       "html": null,
       "plainBody": "模板摘要...",
       "featured": true,
@@ -2181,7 +2181,7 @@ GET /api/activity/submissions?sort=random&page=0&size=24
 {
   "id": 123,
   "title": "给自己写信的网页",
-  "cover_image_url": "https://assets.lychee-memoir.cn/cover.jpg",
+  "cover_image_url": "https://aha-idea.com/cover.jpg",
   "web_project_render_url": "/api/posts/123/render?v=3",
   "like_count": 18,
   "comment_count": 4,
@@ -2189,7 +2189,7 @@ GET /api/activity/submissions?sort=random&page=0&size=24
   "author": {
     "id": 1,
     "nickname": "荔枝同学",
-    "avatar_url": "https://assets.lychee-memoir.cn/avatar.jpg"
+    "avatar_url": "https://aha-idea.com/avatar.jpg"
   }
 }
 ```
@@ -2550,7 +2550,7 @@ GET /api/media/**
 
 免登录。
 
-生产通常使用 OSS / `assets.lychee-memoir.cn`，前端不应手写 `/api/media` 依赖。
+生产通常使用 OSS / `aha-idea.com`，前端不应手写 `/api/media` 依赖。
 
 ## 17. 前端重点接入建议
 

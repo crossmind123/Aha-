@@ -30,7 +30,7 @@
 
 当前公示联系方式如下：
 
-联系邮箱：contact@lychee-memoir.cn
+联系邮箱：contact@aha-idea.com
 
 客服及投诉联系方式：微信号 `w24335990`
 

@@ -892,8 +892,9 @@ export async function publishAiSkill(
   })) as PublishAiSkillResponse
 }
 
-export async function useAiSkill(skillId: string, input: UseAiSkillInput = {}): Promise<AiWorkspaceProject> {
-  const payload = await apiFetch(`/api/ai-skills/${encodeURIComponent(skillId)}/use`, {
+export async function useAiSkill(useUrl: string | undefined, input: UseAiSkillInput = {}): Promise<AiWorkspaceProject> {
+  if (!useUrl?.trim()) throw new Error('Skill 使用入口不存在')
+  const payload = await apiFetch(useUrl.trim(), {
     method: 'POST',
     body: JSON.stringify({
       title: input.title?.trim() || undefined,

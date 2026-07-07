@@ -15,6 +15,7 @@ const HTML_DRAFT_REQUEST_TIMEOUT_MS = 600 * 1000
 type ApiRequestInit = RequestInit & {
   timeoutMs?: number
   auth?: boolean | 'optional'
+  suppressAuthClear?: boolean
 }
 
 function resolveApiBaseUrl() {
@@ -168,10 +169,15 @@ type ApiUserProfile = {
   email?: string
   nickname?: string | null
   display_name?: string | null
-  avatar_url: string | null
+  displayName?: string | null
+  avatar_url?: string | null
+  avatarUrl?: string | null
   lychee_count?: number
+  lycheeCount?: number
   created_at?: string
+  createdAt?: string
   is_admin?: boolean
+  isAdmin?: boolean
   is_creator?: boolean
   isCreator?: boolean
   ai_treasure_engineer?: boolean
@@ -185,9 +191,17 @@ type ApiUserProfile = {
 }
 
 type AuthSessionResponse = {
-  access_token: string
+  accessToken?: string
+  access_token?: string
+  refreshToken?: string
   refresh_token?: string
+  accessTokenExpireAt?: string
+  access_token_expire_at?: string
   user?: ApiUserProfile
+}
+
+function isAuthSessionResponse(response: AuthSessionResponse | ApiUserProfile): response is AuthSessionResponse {
+  return 'accessToken' in response || 'access_token' in response || 'refreshToken' in response || 'refresh_token' in response
 }
 
 export type CaptchaConfig = {
@@ -267,6 +281,10 @@ export type CreatorOverviewResponse = {
 export type CreatorWorkResponse = {
   toolId: string
   tool_id?: string
+  postId?: string | number | null
+  post_id?: string | number | null
+  postPublicId?: string | null
+  post_public_id?: string | null
   title: string
   description: string | null
   coverUrl: string | null
@@ -290,8 +308,11 @@ export type CreatorWorkResponse = {
 
 export type CreatorPayoutAccountResponse = {
   alipayAccount: string | null
+  alipay_account?: string | null
   alipayRealName: string | null
+  alipay_real_name?: string | null
   alipayUpdatedAt: string | null
+  alipay_updated_at?: string | null
 }
 
 export type CreatorEarningResponse = {
@@ -323,6 +344,35 @@ export type CreatorPayoutResponse = {
   createdAt: string
 }
 
+export type CreatorPayoutRequestResponse = {
+  id: number
+  creatorUserId: number
+  creator_user_id?: number
+  amountCents: number
+  amount_cents?: number
+  alipayAccount: string
+  alipay_account?: string
+  alipayRealName: string
+  alipay_real_name?: string
+  status: 'PENDING' | 'PAID' | 'REJECTED' | string
+  payoutId: number | null
+  payout_id?: number | null
+  requestNote: string | null
+  request_note?: string | null
+  reviewedBy: string | null
+  reviewed_by?: string | null
+  reviewNote: string | null
+  review_note?: string | null
+  reviewedAt: string | null
+  reviewed_at?: string | null
+  paidAt: string | null
+  paid_at?: string | null
+  createdAt: string
+  created_at?: string
+  updatedAt: string
+  updated_at?: string
+}
+
 export type CreatorWorksParams = {
   keyword?: string
   page?: number
@@ -345,12 +395,16 @@ export type CreatorPayoutsParams = {
 
 export type CreatorApplicationResponse = {
   id?: string | number
+  userId?: string | number | null
+  user_id?: string | number | null
   status?: 'PENDING' | 'APPROVED' | 'REJECTED' | string
   wechatId?: string | null
   wechat_id?: string | null
   reason?: string | null
   createdAt?: string | null
   created_at?: string | null
+  updatedAt?: string | null
+  updated_at?: string | null
 }
 
 export type CommentSort = 'latest' | 'earliest' | 'hot'
@@ -1546,7 +1600,104 @@ function setRefreshToken(token: string | null | undefined) {
   else localStorage.removeItem(REFRESH_TOKEN_KEY)
 }
 
+function maskAuthDebugValue(value: unknown): unknown {
+  if (typeof value === 'string') {
+    if (value.length > 24) return `${value.slice(0, 10)}...${value.slice(-6)}`
+    return value
+  }
+  if (Array.isArray(value)) return value.map(maskAuthDebugValue)
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [
+      key,
+      /password|captcha/i.test(key) ? '<redacted>' : maskAuthDebugValue(item),
+    ]))
+  }
+  return value
+}
+
+function isLoginDebugEnabled() {
+  if (!import.meta.env.DEV || typeof window === 'undefined') return
+  return window.localStorage.getItem('aha:debug-login') === '1'
+}
+
+function writeLoginDebugSnapshot(stage: string, value: unknown) {
+  if (!isLoginDebugEnabled()) return
+  window.sessionStorage.setItem('aha:debug-login-response', JSON.stringify({
+    stage,
+    at: new Date().toISOString(),
+    value: maskAuthDebugValue(value),
+    tokenSaved: Boolean(window.localStorage.getItem(TOKEN_KEY)),
+    refreshTokenSaved: Boolean(window.localStorage.getItem(REFRESH_TOKEN_KEY)),
+  }, null, 2))
+}
+
+function appendLoginDebugEvent(stage: string, value: unknown) {
+  if (!isLoginDebugEnabled()) return
+  const key = 'aha:debug-login-events'
+  let events: unknown[] = []
+  try {
+    const raw = window.sessionStorage.getItem(key)
+    events = raw ? JSON.parse(raw) as unknown[] : []
+  } catch {
+    events = []
+  }
+  events.push({
+    stage,
+    at: new Date().toISOString(),
+    value: maskAuthDebugValue(value),
+    tokenSaved: Boolean(window.localStorage.getItem(TOKEN_KEY)),
+    refreshTokenSaved: Boolean(window.localStorage.getItem(REFRESH_TOKEN_KEY)),
+  })
+  window.sessionStorage.setItem(key, JSON.stringify(events.slice(-30), null, 2))
+}
+
+function shouldTraceAuthRequest(path: string) {
+  return path.startsWith('/api/auth/') || path === '/api/users/me'
+}
+
+function jwtDebugPayload(token: string | null) {
+  if (!token) return null
+  try {
+    const payload = token.split('.')[1]
+    if (!payload) return null
+    const normalized = payload.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(payload.length / 4) * 4, '=')
+    const parsed = JSON.parse(atob(normalized)) as Record<string, unknown>
+    return {
+      sub: parsed.sub,
+      iat: parsed.iat,
+      exp: parsed.exp,
+      tv: parsed.tv,
+      hasPhone: typeof parsed.phone === 'string' && parsed.phone.length > 0,
+    }
+  } catch {
+    return null
+  }
+}
+
+async function readAuthDebugResponseBody(res: Response) {
+  if (!isLoginDebugEnabled() || res.ok) return undefined
+  try {
+    const contentType = res.headers.get('content-type') ?? ''
+    const text = await res.clone().text()
+    if (!text) return undefined
+    if (contentType.includes('application/json')) {
+      try {
+        return JSON.parse(text) as unknown
+      } catch {
+        return text.slice(0, 500)
+      }
+    }
+    return text.slice(0, 500)
+  } catch {
+    return undefined
+  }
+}
+
 export function clearAuthSession(options: { notify?: boolean } = {}) {
+  appendLoginDebugEvent('clear-auth-session', {
+    notify: Boolean(options.notify),
+    stack: new Error().stack,
+  })
   setToken(null)
   setRefreshToken(null)
   if (options.notify && typeof window !== 'undefined') {
@@ -1896,7 +2047,7 @@ function normalizeApiErrorDetail(path: string, detail: string) {
 
 function mapUserProfile(user: ApiUserProfile): UserMe {
   const account = user.phone ?? user.email ?? ''
-  const displayName = user.nickname ?? user.display_name ?? account
+  const displayName = user.nickname ?? user.display_name ?? user.displayName ?? account
   const creatorStatus = user.creator_status ?? user.creatorStatus ?? null
   const roles = Array.isArray(user.roles) ? user.roles.map((role) => role.trim().toUpperCase()) : []
   const role = user.role?.trim().toUpperCase() ?? ''
@@ -1915,10 +2066,10 @@ function mapUserProfile(user: ApiUserProfile): UserMe {
     email: account,
     phone: user.phone ?? user.email,
     display_name: displayName,
-    avatar_url: user.avatar_url,
-    lychee_count: user.lychee_count ?? 0,
-    created_at: user.created_at ?? null,
-    is_admin: user.is_admin ?? false,
+    avatar_url: user.avatar_url ?? user.avatarUrl ?? null,
+    lychee_count: user.lychee_count ?? user.lycheeCount ?? 0,
+    created_at: user.created_at ?? user.createdAt ?? null,
+    is_admin: user.is_admin ?? user.isAdmin ?? false,
     is_creator: isCreator,
     ai_treasure_engineer: Boolean(user.ai_treasure_engineer || user.aiTreasureEngineer || isCreator),
     creator_status: creatorStatus,
@@ -1927,14 +2078,22 @@ function mapUserProfile(user: ApiUserProfile): UserMe {
 }
 
 async function finishAuthResponse(response: AuthSessionResponse | ApiUserProfile): Promise<UserMe> {
-  if ('access_token' in response) {
-    setToken(response.access_token)
-    setRefreshToken(response.refresh_token)
+  if (isAuthSessionResponse(response)) {
+    const accessToken = response.accessToken ?? response.access_token ?? ''
+    if (!accessToken) throw new Error('登录成功，但未返回登录凭证')
+    setToken(accessToken)
+    setRefreshToken(response.refreshToken ?? response.refresh_token)
+    appendLoginDebugEvent('auth-tokens-saved', {
+      hasAccessToken: Boolean(accessToken),
+      hasRefreshToken: Boolean(response.refreshToken ?? response.refresh_token),
+    })
     if (response.user) {
       const mapped = mapUserProfile(response.user)
       writeCache(cacheKey(USER_ME_CACHE_NAME), mapped)
+      appendLoginDebugEvent('auth-user-from-login-response', mapped)
       return mapped
     }
+    appendLoginDebugEvent('auth-fetch-me-after-login', {})
     const user = await fetchMe()
     if (user) return user
     throw new Error('登录成功，但未能读取用户信息')
@@ -1944,23 +2103,65 @@ async function finishAuthResponse(response: AuthSessionResponse | ApiUserProfile
   return mapped
 }
 
-async function refreshAccessToken() {
-  const refreshToken = getRefreshToken()
-  if (!refreshToken) return null
+let refreshAccessTokenPromise: Promise<string | null> | null = null
+
+async function performRefreshAccessToken(refreshToken: string) {
+  appendLoginDebugEvent('refresh-start', {
+    url: apiUrl('/api/auth/refresh'),
+    hasRefreshToken: Boolean(refreshToken),
+  })
   const res = await fetch(apiUrl('/api/auth/refresh'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ refresh_token: refreshToken }),
+    body: JSON.stringify({ refreshToken, refresh_token: refreshToken }),
+  })
+  appendLoginDebugEvent('refresh-response', {
+    url: res.url || apiUrl('/api/auth/refresh'),
+    status: res.status,
   })
   if (!res.ok) {
-    setToken(null)
-    setRefreshToken(null)
+    appendLoginDebugEvent('refresh-clear-token', { status: res.status })
+    if (getRefreshToken() === refreshToken) {
+      setToken(null)
+      setRefreshToken(null)
+    } else {
+      appendLoginDebugEvent('refresh-skip-clear-newer-token', { status: res.status })
+    }
     return null
   }
   const session = (await res.json()) as AuthSessionResponse
-  setToken(session.access_token)
-  setRefreshToken(session.refresh_token ?? refreshToken)
-  return session.access_token
+  const accessToken = session.accessToken ?? session.access_token ?? ''
+  if (!accessToken) {
+    appendLoginDebugEvent('refresh-missing-token', session)
+    if (getRefreshToken() === refreshToken) {
+      setToken(null)
+      setRefreshToken(null)
+    } else {
+      appendLoginDebugEvent('refresh-skip-clear-newer-token', { reason: 'missing-token' })
+    }
+    return null
+  }
+  setToken(accessToken)
+  setRefreshToken(session.refreshToken ?? session.refresh_token ?? refreshToken)
+  appendLoginDebugEvent('refresh-token-saved', {
+    hasAccessToken: Boolean(accessToken),
+    hasRefreshToken: Boolean(session.refreshToken ?? session.refresh_token ?? refreshToken),
+  })
+  return accessToken
+}
+
+async function refreshAccessToken() {
+  const refreshToken = getRefreshToken()
+  if (!refreshToken) return null
+  if (refreshAccessTokenPromise) {
+    appendLoginDebugEvent('refresh-join', { hasRefreshToken: true })
+    return refreshAccessTokenPromise
+  }
+  refreshAccessTokenPromise = performRefreshAccessToken(refreshToken)
+    .finally(() => {
+      refreshAccessTokenPromise = null
+    })
+  return refreshAccessTokenPromise
 }
 
 function isAuthErrorResponse(status: number, detail: string) {
@@ -1981,7 +2182,7 @@ function isAuthApiError(error: unknown) {
 }
 
 export async function apiRawFetch(path: string, init: ApiRequestInit = {}, retry = true): Promise<Response> {
-  const { timeoutMs, auth = true, ...requestInit } = init
+  const { timeoutMs, auth = true, suppressAuthClear = false, ...requestInit } = init
   const headers = new Headers(requestInit.headers)
   const token = auth === false ? null : getToken()
   if (token) headers.set('Authorization', `Bearer ${token}`)
@@ -2011,6 +2212,19 @@ export async function apiRawFetch(path: string, init: ApiRequestInit = {}, retry
   }
   let res: Response | null = null
   const primaryUrl = apiUrl(path)
+  if (shouldTraceAuthRequest(path)) {
+    appendLoginDebugEvent('auth-fetch-start', {
+      path,
+      url: primaryUrl,
+      auth,
+      suppressAuthClear,
+      apiBaseUrl: API_BASE_URL || '<relative>',
+      hasAccessToken: Boolean(token),
+      hasRefreshToken: Boolean(getRefreshToken()),
+      hasAuthorizationHeader: headers.has('Authorization'),
+      tokenPayload: jwtDebugPayload(token),
+    })
+  }
   try {
     res = await fetch(primaryUrl, fetchInit)
   } catch (error) {
@@ -2032,6 +2246,21 @@ export async function apiRawFetch(path: string, init: ApiRequestInit = {}, retry
   if (!res) throw new Error(`无法连接后端：${primaryUrl}`)
   if (timeoutId) clearTimeout(timeoutId)
   clearExternalAbort?.()
+  if (shouldTraceAuthRequest(path)) {
+    const debugBody = await readAuthDebugResponseBody(res)
+    appendLoginDebugEvent('auth-fetch-response', {
+      path,
+      url: res.url || primaryUrl,
+      status: res.status,
+      auth,
+      suppressAuthClear,
+      hasAccessToken: Boolean(token),
+      hasRefreshToken: Boolean(getRefreshToken()),
+      hasAuthorizationHeader: headers.has('Authorization'),
+      tokenPayload: jwtDebugPayload(token),
+      responseBody: debugBody,
+    })
+  }
   if (res.status === 401 && retry && token && getRefreshToken() && !path.startsWith('/api/auth/')) {
     const nextToken = await refreshAccessToken()
     if (nextToken) return apiRawFetch(path, init, false)
@@ -2068,7 +2297,7 @@ export async function apiRawFetch(path: string, init: ApiRequestInit = {}, retry
     if (retry && auth === 'optional' && token && isAuthErrorResponse(res.status, normalizedDetail)) {
       return apiRawFetch(path, { ...init, auth: false }, false)
     }
-    if (auth !== false && token && !isAiWorkspacePreviewRequest(path) && isAuthExpiredResponse(res.status, normalizedDetail)) {
+    if (!suppressAuthClear && auth !== false && token && !isAiWorkspacePreviewRequest(path) && isAuthExpiredResponse(res.status, normalizedDetail)) {
       clearAuthSession({ notify: true })
     }
     throw new Error(`${endpoint} 返回 ${res.status}: ${normalizedDetail}`)
@@ -2558,13 +2787,21 @@ function mapHtmlTemplateResponse(raw: ApiHtmlTemplateResponse): HtmlTemplateResp
 }
 
 async function fetchMeFromApi() {
-  let user: ApiUserProfile
+  const options: ApiRequestInit = { suppressAuthClear: true }
   try {
-    user = (await apiFetch('/api/users/me')) as ApiUserProfile
-  } catch {
-    user = (await apiFetch('/api/auth/me')) as ApiUserProfile
+    return mapUserProfile((await apiFetch('/api/users/me', options)) as ApiUserProfile)
+  } catch (primaryError) {
+    try {
+      return mapUserProfile((await apiFetch('/api/auth/me', options)) as ApiUserProfile)
+    } catch (fallbackError) {
+      const primaryMessage = primaryError instanceof Error ? primaryError.message : String(primaryError)
+      const fallbackMessage = fallbackError instanceof Error ? fallbackError.message : String(fallbackError)
+      if (getToken() && (isAuthApiError(primaryError) || isAuthApiError(fallbackError))) {
+        clearAuthSession({ notify: true })
+      }
+      throw new Error(`${primaryMessage}; ${fallbackMessage}`)
+    }
   }
-  return mapUserProfile(user)
 }
 
 export async function fetchMe(options: { force?: boolean } = {}): Promise<UserMe | null> {
@@ -2713,6 +2950,7 @@ export async function loginRequest(phone: string, password: string, captchaToken
     auth: false,
     body: JSON.stringify(payload),
   })) as AuthSessionResponse
+  writeLoginDebugSnapshot('login-response', session)
   return finishAuthResponse(session)
 }
 
@@ -3182,6 +3420,8 @@ function normalizeCreatorOverview(raw: CreatorOverviewResponse): CreatorOverview
 function normalizeCreatorWork(raw: CreatorWorkResponse): CreatorWorkResponse {
   return {
     toolId: cleanText(raw.toolId ?? raw.tool_id),
+    postId: raw.postId ?? raw.post_id ?? null,
+    postPublicId: cleanText(raw.postPublicId ?? raw.post_public_id) || null,
     title: cleanText(raw.title) || '未命名作品',
     description: cleanText(raw.description) || null,
     coverUrl: cleanText(raw.coverUrl ?? raw.cover_url) || null,
@@ -3196,10 +3436,50 @@ function normalizeCreatorWork(raw: CreatorWorkResponse): CreatorWorkResponse {
   }
 }
 
+function normalizeCreatorPayoutAccount(raw: CreatorPayoutAccountResponse): CreatorPayoutAccountResponse {
+  return {
+    alipayAccount: cleanText(raw.alipayAccount ?? raw.alipay_account) || null,
+    alipayRealName: cleanText(raw.alipayRealName ?? raw.alipay_real_name) || null,
+    alipayUpdatedAt: cleanText(raw.alipayUpdatedAt ?? raw.alipay_updated_at) || null,
+  }
+}
+
+function normalizeCreatorPayoutRequest(raw: CreatorPayoutRequestResponse): CreatorPayoutRequestResponse {
+  const payoutId = raw.payoutId ?? raw.payout_id
+  return {
+    id: cleanNumber(raw.id, 0),
+    creatorUserId: cleanNumber(raw.creatorUserId ?? raw.creator_user_id, 0),
+    amountCents: cleanNumber(raw.amountCents ?? raw.amount_cents, 0),
+    alipayAccount: cleanText(raw.alipayAccount ?? raw.alipay_account),
+    alipayRealName: cleanText(raw.alipayRealName ?? raw.alipay_real_name),
+    status: raw.status || 'PENDING',
+    payoutId: payoutId === null || payoutId === undefined ? null : cleanNumber(payoutId, 0),
+    requestNote: cleanText(raw.requestNote ?? raw.request_note) || null,
+    reviewedBy: cleanText(raw.reviewedBy ?? raw.reviewed_by) || null,
+    reviewNote: cleanText(raw.reviewNote ?? raw.review_note) || null,
+    reviewedAt: cleanText(raw.reviewedAt ?? raw.reviewed_at) || null,
+    paidAt: cleanText(raw.paidAt ?? raw.paid_at) || null,
+    createdAt: cleanText(raw.createdAt ?? raw.created_at),
+    updatedAt: cleanText(raw.updatedAt ?? raw.updated_at),
+  }
+}
+
+function normalizeCreatorApplication(raw: CreatorApplicationResponse): CreatorApplicationResponse {
+  return {
+    id: raw.id,
+    userId: raw.userId ?? raw.user_id ?? null,
+    status: raw.status || 'PENDING',
+    wechatId: cleanText(raw.wechatId ?? raw.wechat_id) || null,
+    reason: cleanText(raw.reason) || null,
+    createdAt: cleanText(raw.createdAt ?? raw.created_at) || null,
+    updatedAt: cleanText(raw.updatedAt ?? raw.updated_at) || null,
+  }
+}
+
 export async function fetchCreatorOverview(params: { fresh?: boolean } = {}): Promise<CreatorOverviewResponse> {
   const key = cacheKey('creator-overview')
   const loader = async () => normalizeCreatorOverview(await fetchJson<CreatorOverviewResponse>('/api/creator/me/overview'))
-  if (!params.fresh) return cachedRequest(key, MINUTE, loader)
+  if (!params.fresh) return cachedRequest(key, 5 * MINUTE, loader)
   const value = await loader()
   writeCache(key, value)
   return value
@@ -3218,7 +3498,7 @@ export async function fetchCreatorWorks(params: CreatorWorksParams = {}): Promis
     const value = normalizePageResponse<CreatorWorkResponse>(await apiFetch(`/api/creator/me/works?${query}`), page, size)
     return { ...value, items: value.items.map(normalizeCreatorWork).filter((item) => item.toolId) }
   }
-  if (!params.fresh) return cachedRequest(key, MINUTE, loader)
+  if (!params.fresh) return cachedRequest(key, 5 * MINUTE, loader)
   const value = await loader()
   writeCache(key, value)
   return value
@@ -3226,7 +3506,7 @@ export async function fetchCreatorWorks(params: CreatorWorksParams = {}): Promis
 
 export async function fetchCreatorPayoutAccount(params: { fresh?: boolean } = {}): Promise<CreatorPayoutAccountResponse> {
   const key = cacheKey('creator-payout-account')
-  const loader = () => fetchJson<CreatorPayoutAccountResponse>('/api/creator/me/payout-account')
+  const loader = async () => normalizeCreatorPayoutAccount(await fetchJson<CreatorPayoutAccountResponse>('/api/creator/me/payout-account'))
   if (!params.fresh) return cachedRequest(key, MINUTE, loader)
   const value = await loader()
   writeCache(key, value)
@@ -3273,15 +3553,37 @@ export async function updateCreatorPayoutAccount(input: {
   alipayAccount: string
   alipayRealName: string
 }): Promise<CreatorPayoutAccountResponse> {
-  const value = await fetchJson<CreatorPayoutAccountResponse>('/api/creator/me/payout-account', {
+  const alipayAccount = input.alipayAccount.trim()
+  const alipayRealName = input.alipayRealName.trim()
+  const value = normalizeCreatorPayoutAccount(await fetchJson<CreatorPayoutAccountResponse>('/api/creator/me/payout-account', {
     method: 'PUT',
     body: JSON.stringify({
-      alipayAccount: input.alipayAccount.trim(),
-      alipayRealName: input.alipayRealName.trim(),
+      alipayAccount,
+      alipayRealName,
+      alipay_account: alipayAccount,
+      alipay_real_name: alipayRealName,
     }),
-  })
+  }))
   writeCache(cacheKey('creator-payout-account'), value)
   removeCacheByMatch(['creator-overview'])
+  return value
+}
+
+export async function submitCreatorPayoutRequest(input: {
+  amountCents?: number
+  note?: string
+} = {}): Promise<CreatorPayoutRequestResponse> {
+  const body: Record<string, unknown> = {}
+  if (typeof input.amountCents === 'number') {
+    body.amountCents = input.amountCents
+    body.amount_cents = input.amountCents
+  }
+  if (input.note?.trim()) body.note = input.note.trim()
+  const value = normalizeCreatorPayoutRequest(await fetchJson<CreatorPayoutRequestResponse>('/api/creator/me/payout-requests', {
+    method: 'POST',
+    body: JSON.stringify(body),
+  }))
+  removeCacheByMatch(['creator-overview', 'creator-payouts'])
   return value
 }
 
@@ -3289,13 +3591,17 @@ export async function applyCreatorCertification(input: {
   wechatId: string
   reason: string
 }): Promise<CreatorApplicationResponse> {
-  return fetchJson<CreatorApplicationResponse>('/api/creator/me/applications', {
+  const wechatId = input.wechatId.trim()
+  const reason = input.reason.trim()
+  if (!wechatId) throw new Error('请填写微信号')
+  if (!reason) throw new Error('请填写申请原因')
+  return normalizeCreatorApplication(await fetchJson<CreatorApplicationResponse>('/api/creator/me/applications', {
     method: 'POST',
     body: JSON.stringify({
-      wechat_id: input.wechatId.trim(),
-      reason: input.reason.trim(),
+      wechat_id: wechatId,
+      reason,
     }),
-  })
+  }))
 }
 
 export async function fetchMyLikedPosts(params: Omit<MyPostsParams, 'status'> = {}): Promise<PageResponse<ApiPost>> {

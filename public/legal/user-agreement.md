@@ -38,7 +38,7 @@ Aha! 平台：指由深圳市帕拉多科技有限公司运营的，向用户提
 
 统一社会信用代码：91440300MAEE2L2C4G
 
-联系邮箱：contact@lychee-memoir.cn
+联系邮箱：contact@aha-idea.com
 
 客服及投诉联系方式：微信号 `w24335990`
 

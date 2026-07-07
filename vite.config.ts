@@ -3,9 +3,9 @@ import { defineConfig, loadEnv, type ProxyOptions } from 'vite'
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
-  const apiTarget = env.VITE_DEV_API_TARGET || 'https://lychee-memoir.cn'
-  const proxyOrigin = env.VITE_DEV_PROXY_ORIGIN || 'https://lychee-memoir.cn'
-  const allowedHosts = ['lychee-memoir.cn', 'www.lychee-memoir.cn']
+  const apiTarget = env.VITE_DEV_API_TARGET || 'https://www.aha-idea.com'
+  const proxyOrigin = env.VITE_DEV_PROXY_ORIGIN || 'https://www.aha-idea.com'
+  const allowedHosts = ['aha-idea.com', 'www.aha-idea.com']
   const proxy: Record<string, ProxyOptions> = {
     '/api': {
       target: apiTarget,

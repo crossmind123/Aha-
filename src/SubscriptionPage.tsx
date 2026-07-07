@@ -18,6 +18,7 @@ import {
   type UserMe,
 } from './lib/api'
 import { SendSpinner } from './SendSpinner'
+import { AhaToast, type AhaToastKind } from './AhaToast'
 
 type PaymentStep = 'confirm' | 'qr' | 'redirecting' | 'success' | 'failed'
 
@@ -253,10 +254,10 @@ export function SubscriptionPage() {
   const [activeOrder, setActiveOrder] = useState<PaymentOrder | null>(null)
   const [creatingOrder, setCreatingOrder] = useState(false)
   const [paymentError, setPaymentError] = useState('')
-  const [toast, setToast] = useState<{ text: string; kind: 'status' | 'error' } | null>(null)
+  const [toast, setToast] = useState<{ text: string; kind: AhaToastKind } | null>(null)
   const [qrDataUrl, setQrDataUrl] = useState('')
 
-  function showToast(text: string, kind: 'status' | 'error' = 'status') {
+  function showToast(text: string, kind: AhaToastKind = 'status') {
     setToast({ text, kind })
     window.setTimeout(() => setToast(null), 2600)
   }
@@ -509,7 +510,7 @@ export function SubscriptionPage() {
 
   return (
     <main className="subscription-page">
-      {toast ? <div className={`aha-toast is-${toast.kind}`}>{toast.text}</div> : null}
+      {toast ? <AhaToast kind={toast.kind}>{toast.text}</AhaToast> : null}
       <a className="subscription-brand" href="/" aria-label="回到主页">
         <img className="brand-logo" src="/aha-logo-horizontal.svg" alt="Aha！灵光一现" />
       </a>
@@ -530,8 +531,8 @@ export function SubscriptionPage() {
           </div>
         </header>
 
-        {loadError ? <p className="subscription-alert is-error">{loadError}</p> : null}
-        {plansData && !payConfigured ? <p className="subscription-alert is-error">支付暂不可用</p> : null}
+        {loadError ? <AhaToast kind="error" variant="inline">{loadError}</AhaToast> : null}
+        {plansData && !payConfigured ? <AhaToast kind="error" variant="inline">支付暂不可用</AhaToast> : null}
 
         <section className="subscription-overview-card" aria-label="当前订阅">
           <div className="subscription-overview-plan">

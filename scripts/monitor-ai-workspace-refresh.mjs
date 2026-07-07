@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { mkdir, appendFile } from 'node:fs/promises'
 import path from 'node:path'
 
-const apiBase = (process.env.MONITOR_API_BASE || 'https://lychee-memoir.cn').replace(/\/$/, '')
+const apiBase = (process.env.MONITOR_API_BASE || 'https://www.aha-idea.com').replace(/\/$/, '')
 const workspaceId = process.env.AI_WORKSPACE_ID || ''
 const token = process.env.LYCHEE_TOKEN || ''
 const intervalSeconds = Math.max(10, Number(process.env.MONITOR_INTERVAL_SECONDS || 60))

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ClipboardEvent 
 import {
   ArrowLeft,
   ArrowUp,
+  BookOpen,
   Check,
   ChevronDown,
   Code2,
@@ -81,8 +82,9 @@ import {
   type LycheeRuntimeRequestMessage,
   type LycheeRuntimeResponseMessage,
 } from '../../lib/aiRuntimeBridge'
+import skillTutorialHtml from './tutorials/skills-workbench.html?raw'
 
-type EditorView = 'preview' | 'code' | 'logs'
+type EditorView = 'preview' | 'code' | 'logs' | 'tutorial'
 type MessageRole = 'user' | 'assistant' | 'system'
 
 type CommandStatus = 'running' | 'completed' | 'failed'
@@ -272,6 +274,35 @@ type ImagePreviewLocalCacheEntry = {
   dataUrl: string
 }
 
+type SkillImportFile = File & {
+  webkitRelativePath?: string
+}
+
+type WorkspaceDropFileEntry = {
+  isFile: true
+  isDirectory: false
+  name: string
+  file: (success: (file: File) => void, error?: (error: DOMException) => void) => void
+}
+
+type WorkspaceDropDirectoryEntry = {
+  isFile: false
+  isDirectory: true
+  name: string
+  createReader: () => {
+    readEntries: (
+      success: (entries: WorkspaceDropEntry[]) => void,
+      error?: (error: DOMException) => void,
+    ) => void
+  }
+}
+
+type WorkspaceDropEntry = WorkspaceDropFileEntry | WorkspaceDropDirectoryEntry
+
+type DataTransferItemWithEntry = DataTransferItem & {
+  webkitGetAsEntry?: () => unknown
+}
+
 type FileTreeRow = {
   file: AiWorkspaceFile
   depth: number
@@ -315,7 +346,6 @@ const previewTokenCache = new Map<string, { token: string; expiresAtMs: number }
 const previewTokenRenewBeforeMs = 5 * 60 * 1000
 const previewTokenRenewRetryMs = 60 * 1000
 const previewInvalidReloadCooldownMs = 15_000
-
 const modelTierHints: Record<string, string> = {
   MEDIUM: '适合轻量任务',
   HIGH: '适合中等任务的智能',
@@ -577,6 +607,85 @@ function cleanProjectPath(value: string | null | undefined) {
     .split('/')
     .filter((part) => part && part !== '.' && part !== '..')
     .join('/')
+}
+
+function shouldOpenSkillImportGuide() {
+  if (typeof window === 'undefined') return false
+  return new URLSearchParams(window.location.search).get('skillImport') === '1'
+}
+
+function clearSkillImportGuideParam() {
+  if (typeof window === 'undefined') return
+  const params = new URLSearchParams(window.location.search)
+  if (!params.has('skillImport')) return
+  params.delete('skillImport')
+  const nextSearch = params.toString()
+  window.history.replaceState({}, '', `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`)
+}
+
+function fileWithRelativePath(file: File, relativePath: string): SkillImportFile {
+  if (!relativePath) return file as SkillImportFile
+  Object.defineProperty(file, 'webkitRelativePath', {
+    configurable: true,
+    value: cleanProjectPath(relativePath),
+  })
+  return file as SkillImportFile
+}
+
+function readFileEntry(entry: WorkspaceDropFileEntry, relativePath: string) {
+  return new Promise<SkillImportFile>((resolve, reject) => {
+    entry.file(
+      (file) => resolve(fileWithRelativePath(file, relativePath)),
+      reject,
+    )
+  })
+}
+
+function readDirectoryEntries(entry: WorkspaceDropDirectoryEntry) {
+  const reader = entry.createReader()
+  const entries: WorkspaceDropEntry[] = []
+  return new Promise<WorkspaceDropEntry[]>((resolve, reject) => {
+    const readBatch = () => {
+      reader.readEntries(
+        (batch) => {
+          if (!batch.length) {
+            resolve(entries)
+            return
+          }
+          entries.push(...batch)
+          readBatch()
+        },
+        reject,
+      )
+    }
+    readBatch()
+  })
+}
+
+async function readDroppedEntryFiles(entry: WorkspaceDropEntry, parentPath = ''): Promise<SkillImportFile[]> {
+  const nextPath = cleanProjectPath(parentPath ? `${parentPath}/${entry.name}` : entry.name)
+  if (entry.isFile) return [await readFileEntry(entry, nextPath)]
+  const children = await readDirectoryEntries(entry)
+  const nested = await Promise.all(children.map((child) => readDroppedEntryFiles(child, nextPath)))
+  return nested.flat()
+}
+
+function workspaceDropEntryFromItem(item: DataTransferItem) {
+  const entry = (item as DataTransferItemWithEntry).webkitGetAsEntry?.()
+  if (!entry || typeof entry !== 'object') return null
+  const value = entry as Partial<WorkspaceDropEntry>
+  if (value.isFile === true && value.isDirectory === false && typeof value.name === 'string' && typeof value.file === 'function') return value as WorkspaceDropEntry
+  if (value.isDirectory === true && value.isFile === false && typeof value.name === 'string' && typeof value.createReader === 'function') return value as WorkspaceDropEntry
+  return null
+}
+
+async function droppedFilesFromDataTransfer(dataTransfer: DataTransfer) {
+  const entries = Array.from(dataTransfer.items)
+    .map(workspaceDropEntryFromItem)
+    .filter((entry): entry is WorkspaceDropEntry => Boolean(entry))
+  if (!entries.length) return Array.from(dataTransfer.files) as SkillImportFile[]
+  const files = await Promise.all(entries.map((entry) => readDroppedEntryFiles(entry)))
+  return files.flat()
 }
 
 function sortFiles(files: AiWorkspaceFile[]) {
@@ -2958,6 +3067,8 @@ export function AiProjectEditorPage({
   const [showDebugLogs, setShowDebugLogs] = useState(false)
   const [imageMenuOpen, setImageMenuOpen] = useState(false)
   const [fileUploading, setFileUploading] = useState(false)
+  const [skillImportOpen, setSkillImportOpen] = useState(false)
+  const [skillImportDragActive, setSkillImportDragActive] = useState(false)
   const [imageUploading, setImageUploading] = useState(false)
   const [imageGenerateOpen, setImageGenerateOpen] = useState(false)
   const [imageGenerating, setImageGenerating] = useState(false)
@@ -2994,6 +3105,8 @@ export function AiProjectEditorPage({
   const lastPublishedSignatureRef = useRef('')
   const streamAbortRef = useRef<AbortController | null>(null)
   const workspaceFileInputRef = useRef<HTMLInputElement | null>(null)
+  const skillImportInputRef = useRef<HTMLInputElement | null>(null)
+  const skillImportPendingRef = useRef(shouldOpenSkillImportGuide())
   const imageInputRef = useRef<HTMLInputElement | null>(null)
   const imageToolsRef = useRef<HTMLDivElement | null>(null)
   const moreMenuRef = useRef<HTMLDivElement | null>(null)
@@ -3095,6 +3208,18 @@ export function AiProjectEditorPage({
   useEffect(() => {
     if (!canOpenContextMenu && contextMenuOpen) setContextMenuOpen(false)
   }, [canOpenContextMenu, contextMenuOpen])
+
+  useEffect(() => {
+    if (activeView === 'tutorial' && project && !isSkillAuthoringWorkspace) setActiveView('preview')
+  }, [activeView, isSkillAuthoringWorkspace, project])
+
+  useEffect(() => {
+    if (!skillImportPendingRef.current || loadingProject || !workspaceId || !project) return
+    if (!isSkillAuthoringWorkspace) return
+    skillImportPendingRef.current = false
+    clearSkillImportGuideParam()
+    setSkillImportOpen(true)
+  }, [isSkillAuthoringWorkspace, loadingProject, project, workspaceId])
 
   const toggleFileDir = useCallback((path: string) => {
     const cleanPath = cleanProjectPath(path)
@@ -4251,15 +4376,15 @@ export function AiProjectEditorPage({
   }
 
   async function uploadWorkspaceFileList(files: File[]) {
-    if (!workspaceId || fileUploading) return
+    if (!workspaceId || fileUploading) return false
     if (running) {
       showNotice?.('任务运行中，暂不能上传文件', 'error')
-      return
+      return false
     }
     const selected = files
     if (!selected.length) {
       showNotice?.('请选择文件', 'error')
-      return
+      return false
     }
     const targetPath = workspaceUploadTargetPath()
     const paths = workspaceUploadRelativePaths(selected, targetPath)
@@ -4283,15 +4408,18 @@ export function AiProjectEditorPage({
         statusCounts.renamed ? `重命名 ${statusCounts.renamed}` : '',
         statusCounts.skipped ? `跳过 ${statusCounts.skipped}` : '',
       ].filter(Boolean).join('，')
-      const uploadTargetLabel = targetPath || (isSkillAuthoringWorkspace ? 'uploads/' : '根目录')
+      const uploadTargetLabel = targetPath || '根目录'
       showNotice?.(`文件已上传到 ${uploadTargetLabel}${statusNote ? `，${statusNote}` : ''}`)
       appendLocalLog(`文件已上传到 ${uploadTargetLabel}`)
       await refreshFiles(workspaceId, firstPath, 'queued')
+      return true
     } catch (error) {
       notifyError(`文件上传失败：${friendlyError(error)}`)
+      return false
     } finally {
       setFileUploading(false)
       if (workspaceFileInputRef.current) workspaceFileInputRef.current.value = ''
+      if (skillImportInputRef.current) skillImportInputRef.current.value = ''
     }
   }
 
@@ -4301,6 +4429,37 @@ export function AiProjectEditorPage({
 
   function openWorkspaceUploadPicker() {
     workspaceFileInputRef.current?.click()
+  }
+
+  function closeSkillImportGuide() {
+    if (fileUploading) return
+    setSkillImportDragActive(false)
+    setSkillImportOpen(false)
+  }
+
+  async function uploadSkillImportFiles(files: File[] | FileList | null) {
+    const uploaded = await uploadWorkspaceFileList(Array.from(files ?? []))
+    if (uploaded) setSkillImportOpen(false)
+  }
+
+  function handleSkillImportDragOver(event: ReactDragEvent<HTMLElement>) {
+    if (!Array.from(event.dataTransfer.items).some((item) => item.kind === 'file')) return
+    event.preventDefault()
+    event.dataTransfer.dropEffect = 'copy'
+    setSkillImportDragActive(true)
+  }
+
+  function handleSkillImportDragLeave(event: ReactDragEvent<HTMLElement>) {
+    const relatedTarget = event.relatedTarget
+    if (relatedTarget instanceof Node && event.currentTarget.contains(relatedTarget)) return
+    setSkillImportDragActive(false)
+  }
+
+  async function handleSkillImportDrop(event: ReactDragEvent<HTMLElement>) {
+    event.preventDefault()
+    setSkillImportDragActive(false)
+    const files = await droppedFilesFromDataTransfer(event.dataTransfer)
+    await uploadSkillImportFiles(files)
   }
 
   function openFileDeleteMenu(path: string) {
@@ -5206,6 +5365,17 @@ export function AiProjectEditorPage({
               <Terminal size={18} />
               <span className="ai-editor-toolbar-tooltip">日志</span>
             </button>
+            {isSkillAuthoringWorkspace ? (
+              <button
+                type="button"
+                className={activeView === 'tutorial' ? 'is-active' : ''}
+                aria-label="Skills 教程"
+                onClick={() => setActiveView('tutorial')}
+              >
+                <BookOpen size={18} />
+                <span className="ai-editor-toolbar-tooltip">教程</span>
+              </button>
+            ) : null}
             <span className="ai-editor-toolbar-divider" />
             <button type="button" aria-label="刷新" onClick={() => void refreshProject()} disabled={loadingProject || !workspaceId}>
               <RefreshCw size={17} />
@@ -5483,6 +5653,15 @@ export function AiProjectEditorPage({
               onToggleDebug={setShowDebugLogs}
             />
           ) : null}
+
+          {!loadingProject && activeView === 'tutorial' && isSkillAuthoringWorkspace ? (
+            <section className="ai-skill-tutorial-page" aria-label="Skills 工作台教程">
+              <article
+                className="ai-skill-tutorial-content"
+                dangerouslySetInnerHTML={{ __html: skillTutorialHtml }}
+              />
+            </section>
+          ) : null}
         </section>
       </main>
 
@@ -5602,6 +5781,49 @@ export function AiProjectEditorPage({
                 {fileMovingPath ? '处理中' : fileMoveDialog.overwriteConfirming ? '确认覆盖' : '确定'}
               </button>
             </footer>
+          </section>
+        </div>
+      ) : null}
+
+      {skillImportOpen ? (
+        <div className="ai-publish-overlay" role="presentation" onMouseDown={closeSkillImportGuide}>
+          <section
+            className="ai-publish-dialog ai-skill-import-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="ai-skill-import-title"
+            onMouseDown={(event) => event.stopPropagation()}
+          >
+            <button type="button" aria-label="关闭" onClick={closeSkillImportGuide} disabled={fileUploading}>
+              <X size={18} />
+            </button>
+            <h2 id="ai-skill-import-title">上传 Skills 包</h2>
+            <p>把已经准备好的 Skills 文件夹上传到当前工作台，后续可以继续编辑和发布。</p>
+            <label
+              className={`ai-skill-import-dropzone${skillImportDragActive ? ' is-drag-active' : ''}`}
+              onDragOver={handleSkillImportDragOver}
+              onDragLeave={handleSkillImportDragLeave}
+              onDrop={handleSkillImportDrop}
+            >
+              <input
+                ref={skillImportInputRef}
+                type="file"
+                multiple
+                {...{ webkitdirectory: '', directory: '' }}
+                disabled={fileUploading}
+                onChange={(event) => void uploadSkillImportFiles(event.currentTarget.files)}
+              />
+              <span>
+                {fileUploading ? <Loader2 className="ai-editor-spinner" size={24} /> : <Upload size={24} />}
+              </span>
+              <strong>{fileUploading ? '正在上传' : '点击选择，或拖入文件夹'}</strong>
+              <small>支持上传多文件或整个文件夹，文件会进入当前工作台。</small>
+            </label>
+            <div className="ai-skill-import-actions">
+              <button type="button" className="ai-skill-import-later" onClick={closeSkillImportGuide} disabled={fileUploading}>
+                稍后再说
+              </button>
+            </div>
           </section>
         </div>
       ) : null}
