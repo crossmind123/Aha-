@@ -1,0 +1,4 @@
+interface:
+  display_name: "Aha Brainstorming"
+  short_description: "Explore product directions and choose one idea to build"
+  default_prompt: "Use $aha-brainstorming to help me explore product ideas and choose a direction."

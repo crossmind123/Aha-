@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   FileText,
   Loader2,
@@ -21,12 +21,16 @@ import {
   type CreatorWorkResponse,
 } from '../../lib/api'
 import { AhaToast, type AhaToastKind } from '../../AhaToast'
+import { useInfiniteSentinel } from '../../hooks/useInfiniteSentinel'
 
 type CreatorCenterUser = {
   name: string
   avatarUrl?: string | null
   isCreator: boolean
 } | null
+
+const CREATOR_WORK_PAGE_SIZE = 30
+const CREATOR_EARNING_PAGE_SIZE = 20
 
 function compact(value: string | null | undefined, max: number) {
   const text = (value ?? '').replace(/\s+/g, ' ').trim()
@@ -87,6 +91,16 @@ function CreatorMoneyValue({ cents }: { cents: number | null | undefined }) {
   )
 }
 
+function CreatorMoneyTextValue({ text }: { text: string | null | undefined }) {
+  const normalized = (text ?? '').replace(/元\s*$/, '').trim()
+  return (
+    <span className="creator-money-value">
+      <small>¥</small>
+      <span className="creator-serif-number">{normalized || '0.0000'}</span>
+    </span>
+  )
+}
+
 function CreatorWorkCard({ work }: { work: CreatorWorkResponse }) {
   const coverUrl = workCoverUrl(work)
   return (
@@ -141,7 +155,7 @@ export function CreatorCenterPage({
   const [localQuery, setLocalQuery] = useState('')
   const [overview, setOverview] = useState<CreatorOverviewResponse | null>(null)
   const [payoutAccount, setPayoutAccount] = useState<CreatorPayoutAccountResponse | null>(null)
-  const [payoutForm, setPayoutForm] = useState({ alipayAccount: '', alipayRealName: '' })
+  const [payoutForm, setPayoutForm] = useState({ withdrawYuan: '', alipayAccount: '', alipayRealName: '' })
   const [payoutSaving, setPayoutSaving] = useState(false)
   const [earnings, setEarnings] = useState<CreatorEarningResponse[]>([])
   const [earningsOpen, setEarningsOpen] = useState(false)
@@ -151,13 +165,27 @@ export function CreatorCenterPage({
   const [payoutMessage, setPayoutMessage] = useState<{ text: string; kind: AhaToastKind } | null>(null)
   const [works, setWorks] = useState<CreatorWorkResponse[]>([])
   const [loading, setLoading] = useState(false)
+  const [worksLoadingMore, setWorksLoadingMore] = useState(false)
+  const [worksHasMore, setWorksHasMore] = useState(false)
+  const [worksNextPage, setWorksNextPage] = useState(1)
   const [forbidden, setForbidden] = useState(false)
   const [error, setError] = useState('')
   const [applicationOpen, setApplicationOpen] = useState(false)
   const [applicationForm, setApplicationForm] = useState({ wechatId: '', reason: '' })
   const [applicationSaving, setApplicationSaving] = useState(false)
   const [applicationMessage, setApplicationMessage] = useState('')
+  const [earningsHasMore, setEarningsHasMore] = useState(false)
+  const [earningsNextPage, setEarningsNextPage] = useState(1)
+  const creatorWorksLoadMoreRef = useRef<HTMLDivElement>(null)
+  const earningsScrollRef = useRef<HTMLDivElement>(null)
+  const earningsLoadMoreRef = useRef<HTMLDivElement>(null)
   const activeQuery = searchQuery ?? localQuery
+  const maxWithdrawYuan = Math.floor(Math.max(0, overview?.availableEarningsCents ?? 0) / 100)
+  const withdrawYuan = Number(payoutForm.withdrawYuan)
+  const payoutAmountValid = /^\d+$/.test(payoutForm.withdrawYuan)
+    && Number.isInteger(withdrawYuan)
+    && withdrawYuan >= 1
+    && withdrawYuan <= maxWithdrawYuan
 
   useEffect(() => {
     let alive = true
@@ -182,15 +210,18 @@ export function CreatorCenterPage({
     setError('')
     Promise.all([
       fetchCreatorOverview(),
-      fetchCreatorWorks({ page: 0, size: 50 }),
+      fetchCreatorWorks({ page: 0, size: CREATOR_WORK_PAGE_SIZE }),
       fetchCreatorPayoutAccount(),
     ])
       .then(([nextOverview, worksPage, nextPayoutAccount]) => {
         if (!alive) return
         setOverview(nextOverview)
         setWorks(worksPage.items)
+        setWorksHasMore(worksPage.has_next)
+        setWorksNextPage(1)
         setPayoutAccount(nextPayoutAccount)
         setPayoutForm({
+          withdrawYuan: '',
           alipayAccount: nextPayoutAccount.alipayAccount ?? '',
           alipayRealName: nextPayoutAccount.alipayRealName ?? '',
         })
@@ -200,7 +231,11 @@ export function CreatorCenterPage({
         if (!alive) return
         setOverview(null)
         setWorks([])
+        setWorksHasMore(false)
+        setWorksNextPage(1)
         setEarnings([])
+        setEarningsHasMore(false)
+        setEarningsNextPage(1)
         setError(creatorErrorText(err))
         setForbidden(String(err instanceof Error ? err.message : err).includes('CREATOR_CENTER_FORBIDDEN'))
       })
@@ -212,6 +247,24 @@ export function CreatorCenterPage({
     }
   }, [authReady, currentUser])
 
+  const loadMoreWorks = useCallback(() => {
+    if (loading || worksLoadingMore || !worksHasMore) return
+    setWorksLoadingMore(true)
+    fetchCreatorWorks({ page: worksNextPage, size: CREATOR_WORK_PAGE_SIZE })
+      .then((page) => {
+        setWorks((current) => [
+          ...current,
+          ...page.items.filter((item) => !current.some((existing) => existing.toolId === item.toolId)),
+        ])
+        setWorksHasMore(page.has_next)
+        setWorksNextPage((current) => current + 1)
+      })
+      .catch((err) => setError(creatorErrorText(err)))
+      .finally(() => setWorksLoadingMore(false))
+  }, [loading, worksHasMore, worksLoadingMore, worksNextPage])
+
+  useInfiniteSentinel(creatorWorksLoadMoreRef, !loading && !worksLoadingMore && worksHasMore, loadMoreWorks)
+
   const visibleWorks = useMemo(() => {
     const keyword = activeQuery.trim().toLowerCase()
     if (!keyword) return works
@@ -221,6 +274,10 @@ export function CreatorCenterPage({
   function openPayoutDialog() {
     setPayoutSubmitted(false)
     setPayoutMessage(null)
+    setPayoutForm((current) => ({
+      ...current,
+      withdrawYuan: maxWithdrawYuan >= 1 ? String(maxWithdrawYuan) : '',
+    }))
     setPayoutDialogOpen(true)
   }
 
@@ -230,6 +287,7 @@ export function CreatorCenterPage({
     setPayoutSubmitted(false)
     setPayoutMessage(null)
     setPayoutForm({
+      withdrawYuan: '',
       alipayAccount: payoutAccount?.alipayAccount ?? '',
       alipayRealName: payoutAccount?.alipayRealName ?? '',
     })
@@ -237,6 +295,13 @@ export function CreatorCenterPage({
 
   async function submitPayoutRequest() {
     if (payoutSaving) return
+    if (!payoutAmountValid) {
+      const message = maxWithdrawYuan < 1
+        ? '当前可提现金额不足 1 元，请继续累计后再申请。'
+        : `请输入 1 至 ${maxWithdrawYuan} 的整数金额。`
+      setPayoutMessage({ text: message, kind: 'error' })
+      return
+    }
     if (!payoutForm.alipayAccount.trim()) {
       setPayoutMessage({ text: '支付宝账号不能为空', kind: 'error' })
       return
@@ -251,15 +316,20 @@ export function CreatorCenterPage({
       const nextAccount = await updateCreatorPayoutAccount(payoutForm)
       setPayoutAccount(nextAccount)
       setPayoutForm({
+        withdrawYuan: payoutForm.withdrawYuan,
         alipayAccount: nextAccount.alipayAccount ?? '',
         alipayRealName: nextAccount.alipayRealName ?? '',
       })
-      await submitCreatorPayoutRequest()
+      await submitCreatorPayoutRequest({ amountCents: withdrawYuan * 100 })
       const nextOverview = await fetchCreatorOverview({ fresh: true }).catch(() => null)
       if (nextOverview) {
         setOverview(nextOverview)
       } else {
-        setOverview((current) => current ? { ...current, payoutAccountConfigured: true } : current)
+        setOverview((current) => current ? {
+          ...current,
+          availableEarningsCents: Math.max(0, current.availableEarningsCents - withdrawYuan * 100),
+          payoutAccountConfigured: true,
+        } : current)
       }
       setPayoutSubmitted(true)
     } catch (err) {
@@ -276,14 +346,37 @@ export function CreatorCenterPage({
     setEarningsLoading(true)
     setError('')
     try {
-      const page = await fetchCreatorEarnings({ page: 0, size: 20, fresh: true })
+      const page = await fetchCreatorEarnings({ page: 0, size: CREATOR_EARNING_PAGE_SIZE, fresh: true })
       setEarnings(page.items)
+      setEarningsHasMore(page.has_next)
+      setEarningsNextPage(1)
     } catch (err) {
       setError(creatorErrorText(err))
     } finally {
       setEarningsLoading(false)
     }
   }
+
+  const loadMoreEarnings = useCallback(() => {
+    if (!earningsOpen || earningsLoading || !earningsHasMore) return
+    setEarningsLoading(true)
+    fetchCreatorEarnings({ page: earningsNextPage, size: CREATOR_EARNING_PAGE_SIZE })
+      .then((page) => {
+        setEarnings((current) => [
+          ...current,
+          ...page.items.filter((item) => !current.some((existing) => existing.id === item.id)),
+        ])
+        setEarningsHasMore(page.has_next)
+        setEarningsNextPage((current) => current + 1)
+      })
+      .catch((err) => setError(creatorErrorText(err)))
+      .finally(() => setEarningsLoading(false))
+  }, [earningsHasMore, earningsLoading, earningsNextPage, earningsOpen])
+
+  useInfiniteSentinel(earningsLoadMoreRef, earningsOpen && !earningsLoading && earningsHasMore, loadMoreEarnings, {
+    root: earningsScrollRef.current,
+    rootMargin: '120px 0px',
+  })
 
   function closeApplicationDialog() {
     if (applicationSaving) return
@@ -442,16 +535,17 @@ export function CreatorCenterPage({
           <em>{earningsOpen ? '收起' : '查看'}</em>
         </button>
         {earningsOpen ? (
-          <div className="creator-ledger-list">
+          <div className="creator-ledger-list" ref={earningsScrollRef}>
             {earningsLoading ? <span>正在读取收益明细</span> : null}
             {!earningsLoading && !earnings.length ? <span>暂无收益明细</span> : null}
             {earnings.map((item) => (
               <article key={item.id}>
                 <strong>{item.toolTitle}</strong>
-                <span>{formatNumber(item.grossLycheeAmount)} 灵感</span>
-                <em><CreatorMoneyValue cents={item.creatorAmountCents} /></em>
+                <span>{formatNumber(item.consumedLychee ?? item.grossLycheeAmount)} 灵感</span>
+                <em><CreatorMoneyTextValue text={item.creatorAmountText} /></em>
               </article>
             ))}
+            <div className="creator-ledger-sentinel" ref={earningsLoadMoreRef} aria-hidden="true" />
           </div>
         ) : null}
       </section>
@@ -460,6 +554,8 @@ export function CreatorCenterPage({
         {loading && !visibleWorks.length ? <div className="creator-center-empty">正在同步作品</div> : null}
         {!loading && !visibleWorks.length ? <div className="creator-center-empty">还没有匹配的作品</div> : null}
         {visibleWorks.map((work) => <CreatorWorkCard work={work} key={work.toolId} />)}
+        <div className="creator-work-sentinel" ref={creatorWorksLoadMoreRef} aria-hidden="true" />
+        {worksLoadingMore ? <div className="creator-center-empty">正在加载更多作品</div> : null}
       </section>
       {payoutDialogOpen ? (
         <div className="creator-payout-overlay" role="presentation" onMouseDown={closePayoutDialog}>
@@ -484,13 +580,45 @@ export function CreatorCenterPage({
             ) : (
               <>
                 <h2 id="creator-payout-title">提现</h2>
-                <p>请填写支付宝打款账号，姓名。</p>
+                <p className="creator-payout-available">
+                  可提现金额：<strong>¥{formatMoneyNumber(overview?.availableEarningsCents)}</strong>
+                </p>
+                <div className="creator-payout-field">
+                  <span>提现金额</span>
+                  <div className="creator-payout-amount-row">
+                    <div className="creator-payout-amount-input">
+                      <input
+                        value={payoutForm.withdrawYuan}
+                        inputMode="numeric"
+                        pattern="[0-9]*"
+                        maxLength={12}
+                        autoFocus
+                        aria-label="提现金额"
+                        aria-describedby="creator-payout-amount-help"
+                        onChange={(event) => {
+                          const value = event.currentTarget.value
+                          if (!/^\d*$/.test(value)) return
+                          setPayoutForm((current) => ({ ...current, withdrawYuan: value }))
+                          setPayoutMessage(null)
+                        }}
+                      />
+                      <span>元</span>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={payoutSaving || maxWithdrawYuan < 1}
+                      onClick={() => setPayoutForm((current) => ({ ...current, withdrawYuan: String(maxWithdrawYuan) }))}
+                    >
+                      全部提现
+                    </button>
+                  </div>
+                  <small id="creator-payout-amount-help">仅支持整数提现，不足 1 元的部分会留在账户继续累计。</small>
+                </div>
                 <label>
                   <span>支付宝账号</span>
                   <input
                     value={payoutForm.alipayAccount}
                     maxLength={128}
-                    autoFocus
                     onChange={(event) => {
                       const value = event.currentTarget.value
                       setPayoutForm((current) => ({ ...current, alipayAccount: value }))
@@ -512,7 +640,7 @@ export function CreatorCenterPage({
                 {payoutMessage ? <AhaToast kind={payoutMessage.kind} variant="inline">{payoutMessage.text}</AhaToast> : null}
                 <footer>
                   <button type="button" onClick={closePayoutDialog} disabled={payoutSaving}>取消</button>
-                  <button type="button" disabled={payoutSaving || !payoutForm.alipayAccount.trim() || !payoutForm.alipayRealName.trim()} onClick={() => void submitPayoutRequest()}>
+                  <button type="button" disabled={payoutSaving || !payoutAmountValid || !payoutForm.alipayAccount.trim() || !payoutForm.alipayRealName.trim()} onClick={() => void submitPayoutRequest()}>
                     {payoutSaving ? '提交中' : '提交'}
                   </button>
                 </footer>

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Aha Product Iteration"
+  short_description: "Turn product feedback into one focused product iteration"
+  default_prompt: "Use $aha-iterate-product to review my current product and complete the next focused improvement."

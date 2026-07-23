@@ -1,0 +1,4 @@
+interface:
+  display_name: "Aha Idea to MVP"
+  short_description: "Clarify a product idea and build its first usable version"
+  default_prompt: "Use $aha-idea-to-mvp to clarify my early product idea and build an MVP after I confirm it."

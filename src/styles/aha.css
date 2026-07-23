@@ -536,10 +536,22 @@ body:has(.aha-app-shell),
 }
 
 .aha-work-card h2 {
-  margin: 10px 2px 8px;
+  margin: 10px 2px 4px;
   font-size: 15px;
   line-height: 1.45;
   text-decoration: none;
+}
+
+.aha-work-card-description {
+  display: -webkit-box;
+  margin: 0 2px 9px;
+  overflow: hidden;
+  color: rgba(25, 26, 31, 0.84);
+  font-size: 13px;
+  line-height: 1.55;
+  text-decoration: none;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .aha-work-card footer {
@@ -718,13 +730,17 @@ body:has(.aha-app-shell),
 }
 
 .aha-work-titlebar {
-  display: flex;
-  justify-content: space-between;
-  gap: 24px;
   padding: 24px;
 }
 
-.aha-work-titlebar > div:first-child {
+.aha-work-heading-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+}
+
+.aha-work-heading-row > h1 {
   min-width: 0;
 }
 
@@ -737,6 +753,14 @@ body:has(.aha-app-shell),
   align-items: center;
   gap: 10px;
   min-width: 180px;
+}
+
+.aha-work-author-line {
+  min-width: 0;
+}
+
+.aha-work-mobile-date {
+  display: none;
 }
 
 .aha-author-compact strong,
@@ -760,6 +784,10 @@ body:has(.aha-app-shell),
   aspect-ratio: 16 / 9;
 }
 
+.aha-work-preview-section {
+  display: contents;
+}
+
 .aha-work-frame {
   width: 100%;
   height: 100%;
@@ -774,6 +802,7 @@ body:has(.aha-app-shell),
   z-index: 120;
   width: 100vw;
   height: 100vh;
+  height: 100dvh;
   margin: 0;
   border-radius: 0;
   aspect-ratio: auto;
@@ -782,7 +811,102 @@ body:has(.aha-app-shell),
 
 .aha-work-frame-wrap.is-window-fullscreen .aha-work-frame {
   width: 100vw;
-  height: 100vh;
+  height: 100%;
+}
+
+.aha-work-fullscreen-toolbar {
+  position: fixed;
+  top: 0;
+  right: 0;
+  left: 0;
+  z-index: 130;
+  min-height: calc(56px + env(safe-area-inset-top));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: env(safe-area-inset-top) 16px 0;
+  border-bottom: 1px solid rgba(25, 26, 31, .1);
+  background: rgba(255, 255, 255, .96);
+  box-shadow: 0 4px 18px rgba(25, 26, 31, .08);
+  backdrop-filter: blur(14px);
+}
+
+.aha-work-fullscreen-toolbar button {
+  min-height: 38px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 0 13px;
+  border: 0;
+  border-radius: 999px;
+  background: #f4f4f5;
+  color: #313239;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 760;
+  cursor: pointer;
+}
+
+.aha-work-fullscreen-toolbar button.is-active {
+  background: var(--aha-red-soft);
+  color: var(--aha-red);
+}
+
+.aha-work-fullscreen-toolbar .aha-work-fullscreen-exit {
+  background: #f4f4f5;
+  color: #44464d;
+}
+
+.aha-work-fullscreen-desktop-exit {
+  position: fixed;
+  top: 14px;
+  right: 14px;
+  z-index: 130;
+  min-height: 38px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 13px;
+  border: 1px solid rgba(25, 26, 31, .12);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .92);
+  color: #44464d;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 760;
+  cursor: pointer;
+  box-shadow: 0 6px 18px rgba(25, 26, 31, .12);
+  backdrop-filter: blur(12px);
+}
+
+@media (max-width: 900px) {
+  .aha-work-frame-wrap.is-window-fullscreen {
+    top: calc(56px + env(safe-area-inset-top));
+    bottom: 0;
+    height: calc(100vh - 56px - env(safe-area-inset-top));
+    height: calc(100dvh - 56px - env(safe-area-inset-top));
+  }
+}
+
+:root[data-theme="night"] .aha-work-fullscreen-toolbar {
+  border-bottom-color: rgba(245, 242, 236, .12);
+  background: rgba(23, 25, 29, .96);
+}
+
+:root[data-theme="night"] .aha-work-fullscreen-toolbar button {
+  background: rgba(245, 242, 236, .1);
+  color: #f5f2ec;
+}
+
+:root[data-theme="night"] .aha-work-fullscreen-toolbar button.is-active {
+  background: rgba(255, 59, 48, .18);
+  color: #ff736c;
+}
+
+:root[data-theme="night"] .aha-work-fullscreen-toolbar .aha-work-fullscreen-exit {
+  background: rgba(245, 242, 236, .1);
+  color: #f5f2ec;
 }
 
 .aha-frame-empty {
@@ -852,6 +976,136 @@ body:has(.aha-app-shell),
   font-weight: 760;
 }
 
+.aha-skill-readme {
+  height: auto;
+  min-height: 0;
+  display: block;
+  margin: 0 24px;
+  padding: 24px;
+  border-radius: 18px;
+  background: #f6f7f9;
+  overflow: hidden;
+  aspect-ratio: 16 / 9;
+}
+
+.aha-skill-readme-body {
+  height: 100%;
+  min-width: 0;
+  max-width: none;
+  overflow: auto;
+  padding-right: 10px;
+  color: #303139;
+  line-height: 1.82;
+  scrollbar-width: thin;
+}
+
+.aha-skill-readme-body h2,
+.aha-skill-readme-body h3,
+.aha-skill-readme-body h4,
+.aha-skill-readme-body h5 {
+  margin: 1.4em 0 0.5em;
+  color: var(--aha-ink);
+  line-height: 1.28;
+}
+
+.aha-skill-readme-body h2:first-child,
+.aha-skill-readme-body h3:first-child,
+.aha-skill-readme-body h4:first-child,
+.aha-skill-readme-body h5:first-child {
+  margin-top: 0;
+}
+
+.aha-skill-readme-body p,
+.aha-skill-readme-body ul,
+.aha-skill-readme-body ol,
+.aha-skill-readme-body blockquote,
+.aha-skill-readme-body pre {
+  margin: 0 0 1em;
+}
+
+.aha-skill-readme-body ul,
+.aha-skill-readme-body ol {
+  padding-left: 1.25em;
+}
+
+.aha-skill-readme-body li + li {
+  margin-top: 0.3em;
+}
+
+.aha-skill-readme-body a {
+  color: var(--aha-red);
+  font-weight: 800;
+  text-decoration: none;
+}
+
+.aha-skill-readme-body a:hover {
+  text-decoration: underline;
+}
+
+.aha-skill-readme-body code {
+  padding: 0.12em 0.36em;
+  border-radius: 6px;
+  background: rgba(23, 23, 23, 0.08);
+  color: var(--aha-ink);
+  font-size: 0.92em;
+}
+
+.aha-skill-readme-body pre {
+  overflow: auto;
+  padding: 14px;
+  border-radius: 12px;
+  background: #171717;
+  color: #f7f3ea;
+}
+
+.aha-skill-readme-body pre span {
+  display: block;
+  margin-bottom: 8px;
+  color: rgba(247, 243, 234, 0.54);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.aha-skill-readme-body pre code {
+  padding: 0;
+  background: transparent;
+  color: inherit;
+}
+
+.aha-skill-readme-body blockquote {
+  padding-left: 14px;
+  border-left: 4px solid var(--aha-red);
+  color: #555861;
+}
+
+.aha-skill-readme-body img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 12px;
+}
+
+.aha-skill-readme-empty {
+  min-height: 0;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 10px;
+  color: var(--aha-muted);
+  text-align: center;
+}
+
+.aha-skill-readme-empty strong {
+  color: var(--aha-ink);
+  font-size: 20px;
+}
+
+.aha-skill-readme-empty p {
+  max-width: 520px;
+  margin: 0;
+  line-height: 1.7;
+}
+
 .aha-work-actions {
   display: flex;
   align-items: center;
@@ -901,6 +1155,10 @@ body:has(.aha-app-shell),
 
 .aha-work-description {
   margin: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
   padding: 20px 24px;
   border-bottom: 1px solid var(--aha-line);
   color: #44464d;
@@ -2004,6 +2262,11 @@ body:has(.aha-app-shell),
 
   .aha-skill-overview {
     grid-template-columns: 1fr;
+    margin: 0;
+    border-radius: 0;
+  }
+
+  .aha-skill-readme {
     margin: 0;
     border-radius: 0;
   }
@@ -4373,25 +4636,45 @@ body:has(.aha-app-shell),
   place-items: center;
   border-radius: 12px;
   flex: 0 0 auto;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .72), 0 5px 14px rgba(25, 26, 31, .06);
+}
+
+.subscription-overview-glyph {
+  width: clamp(22px, 1.55vw, 26px);
+  height: clamp(22px, 1.55vw, 26px);
+  overflow: visible;
+}
+
+.subscription-overview-glyph .overview-glyph-surface {
+  fill: currentColor;
+  opacity: .14;
+}
+
+.subscription-overview-glyph .overview-glyph-line {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.65;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .subscription-overview-icon.is-plan {
-  background: rgba(255, 176, 49, 0.14);
+  background: radial-gradient(circle at 32% 26%, rgba(255, 255, 255, .96), rgba(255, 176, 49, .13) 70%);
   color: #b7791f;
 }
 
 .subscription-overview-icon.is-balance {
-  background: rgba(47, 125, 246, 0.1);
+  background: radial-gradient(circle at 32% 26%, rgba(255, 255, 255, .96), rgba(47, 125, 246, .1) 70%);
   color: #2f7df6;
 }
 
 .subscription-overview-icon.is-quota {
-  background: rgba(36, 151, 104, 0.12);
+  background: radial-gradient(circle at 32% 26%, rgba(255, 255, 255, .96), rgba(36, 151, 104, .12) 70%);
   color: #249768;
 }
 
 .subscription-overview-icon.is-reward {
-  background: rgba(126, 87, 194, 0.12);
+  background: radial-gradient(circle at 32% 26%, rgba(255, 255, 255, .96), rgba(126, 87, 194, .12) 70%);
   color: #7357c8;
 }
 
@@ -4552,38 +4835,89 @@ body:has(.aha-app-shell),
 }
 
 .subscription-plan-icon {
+  --plan-icon-light: #ffd58d;
+  --plan-icon-main: #e99a2c;
+  --plan-icon-dark: #a95d12;
+  --plan-icon-edge: #94500e;
+  --plan-icon-shadow: #9e5b13;
   width: clamp(44px, 3.4vw, 58px);
   height: clamp(44px, 3.4vw, 58px);
   display: grid;
   place-items: center;
   border-radius: 50%;
-  background: rgba(255, 176, 49, 0.14);
-  color: #b7791f;
+  background: radial-gradient(circle at 36% 30%, rgba(255, 255, 255, .96), rgba(255, 176, 49, .13) 66%, rgba(255, 176, 49, .2));
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .7), 0 6px 18px rgba(130, 83, 19, .08);
 }
 
 .subscription-plan-icon svg {
-  width: 24px;
-  height: 24px;
+  width: clamp(28px, 2.1vw, 34px);
+  height: clamp(28px, 2.1vw, 34px);
+  overflow: visible;
+}
+
+.subscription-plan-glyph .plan-glyph-body > path,
+.subscription-plan-glyph .plan-glyph-body > circle {
+  stroke: var(--plan-icon-edge);
+  stroke-width: 1.15;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.subscription-plan-glyph .plan-glyph-line {
+  fill: none;
+  stroke: var(--plan-icon-edge);
+  stroke-width: 1.8;
+}
+
+.subscription-plan-glyph .plan-glyph-shine {
+  fill: none;
+  stroke: rgba(255, 255, 255, .82);
+  stroke-width: 1.75;
+}
+
+.subscription-plan-glyph .plan-glyph-cutout {
+  fill: rgba(255, 255, 255, .82);
+  stroke-width: 1.4;
+}
+
+.subscription-plan-glyph .plan-glyph-jewel {
+  fill: var(--plan-icon-light);
 }
 
 .subscription-plan-icon.plan-starter {
-  background: rgba(113, 170, 92, 0.14);
-  color: #4f8f45;
+  --plan-icon-light: #bfe3a7;
+  --plan-icon-main: #65a651;
+  --plan-icon-dark: #397735;
+  --plan-icon-edge: #2d682e;
+  --plan-icon-shadow: #3f7436;
+  background: radial-gradient(circle at 36% 30%, rgba(255, 255, 255, .96), rgba(113, 170, 92, .13) 66%, rgba(113, 170, 92, .2));
 }
 
 .subscription-plan-icon.plan-pro {
-  background: rgba(47, 125, 246, 0.1);
-  color: #2f7df6;
+  --plan-icon-light: #a8c7ff;
+  --plan-icon-main: #4f82f4;
+  --plan-icon-dark: #3158c8;
+  --plan-icon-edge: #294aa7;
+  --plan-icon-shadow: #315fbe;
+  background: radial-gradient(circle at 36% 30%, rgba(255, 255, 255, .96), rgba(47, 125, 246, .1) 66%, rgba(47, 125, 246, .17));
 }
 
 .subscription-plan-icon.plan-advanced {
-  background: rgba(120, 86, 255, 0.13);
-  color: #7456d8;
+  --plan-icon-light: #d3c1ff;
+  --plan-icon-main: #8765e8;
+  --plan-icon-dark: #6241bd;
+  --plan-icon-edge: #5435a5;
+  --plan-icon-shadow: #6748b3;
+  background: radial-gradient(circle at 36% 30%, rgba(255, 255, 255, .96), rgba(120, 86, 255, .12) 66%, rgba(120, 86, 255, .19));
 }
 
 .subscription-plan-icon.plan-flagship {
-  background: rgba(47, 167, 255, 0.14);
-  color: #1684c7;
+  --plan-icon-light: #a9e7ff;
+  --plan-icon-main: #3caee5;
+  --plan-icon-dark: #1679ba;
+  --plan-icon-edge: #11699f;
+  --plan-icon-shadow: #167bab;
+  background: radial-gradient(circle at 36% 30%, rgba(255, 255, 255, .96), rgba(47, 167, 255, .13) 66%, rgba(47, 167, 255, .2));
 }
 
 .aha-main-surface .subscription-plan-title {
@@ -4652,8 +4986,9 @@ body:has(.aha-app-shell),
 }
 
 .aha-main-surface .subscription-custom-buy {
-  grid-template-columns: minmax(190px, .42fr) minmax(0, 1.58fr);
-  gap: clamp(22px, 2vw, 36px);
+  grid-template-columns: minmax(0, 1fr);
+  gap: clamp(20px, 2vw, 28px);
+  align-items: start;
   margin-top: clamp(28px, 3.2vh, 42px);
   padding: clamp(24px, 2vw, 34px);
   border-radius: var(--subscription-radius);
@@ -4661,10 +4996,6 @@ body:has(.aha-app-shell),
 
 .aha-main-surface .subscription-custom-buy h2 {
   font-size: clamp(20px, 1.35vw, 26px);
-}
-
-.aha-main-surface .subscription-custom-buy p {
-  font-size: clamp(13px, .84vw, 15px);
 }
 
 .aha-main-surface .subscription-custom-copy small {
@@ -4676,16 +5007,18 @@ body:has(.aha-app-shell),
 }
 
 .aha-main-surface .subscription-custom-panel {
-  grid-template-columns: minmax(360px, 1fr) minmax(260px, .62fr) minmax(210px, auto);
+  grid-template-columns: minmax(0, 1fr);
   gap: clamp(14px, 1.3vw, 22px);
+  align-items: end;
 }
 
 .aha-main-surface .subscription-custom-options {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-column: 1 / -1;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
 .aha-main-surface .subscription-custom-options button {
-  height: clamp(64px, 7vh, 78px);
+  height: clamp(70px, 8vh, 88px);
   border-radius: 8px;
   font-size: clamp(13px, .86vw, 15px);
 }
@@ -4715,14 +5048,25 @@ body:has(.aha-app-shell),
 
 .aha-main-surface .subscription-custom-summary {
   min-width: 0;
-  grid-template-columns: 1fr;
+  grid-column: 1 / -1;
+  grid-template-columns: minmax(280px, 1fr) minmax(190px, .42fr) minmax(280px, 1fr);
   justify-items: stretch;
   align-self: stretch;
   align-content: end;
-  gap: 8px;
+  gap: 12px;
 }
 
-.aha-main-surface .subscription-custom-summary span {
+.aha-main-surface .subscription-custom-summary-copy {
+  display: grid;
+  align-content: end;
+  gap: 4px;
+}
+
+.aha-main-surface .subscription-custom-summary-copy span {
+  justify-self: start;
+}
+
+.aha-main-surface .subscription-custom-summary .subscription-custom-field > span {
   justify-self: start;
 }
 
@@ -4735,8 +5079,10 @@ body:has(.aha-app-shell),
 }
 
 .aha-main-surface .subscription-custom-summary button {
+  grid-column: auto;
   width: 100%;
   height: clamp(52px, 6vh, 64px);
+  align-self: end;
   justify-self: stretch;
   font-size: clamp(14px, .9vw, 16px);
 }
@@ -4758,6 +5104,7 @@ body:has(.aha-app-shell),
   .aha-main-surface .subscription-custom-summary {
     grid-column: 1 / -1;
   }
+
 }
 
 @media (max-width: 980px) {
@@ -4777,6 +5124,14 @@ body:has(.aha-app-shell),
   .aha-main-surface .subscription-plan-grid,
   .aha-main-surface .subscription-custom-panel {
     grid-template-columns: 1fr;
+  }
+
+  .aha-main-surface .subscription-custom-summary {
+    grid-template-columns: 1fr;
+  }
+
+  .aha-main-surface .subscription-custom-options {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .subscription-overview-card > div {
@@ -5454,6 +5809,10 @@ body:has(.aha-app-shell),
   color: #f5f2ec;
 }
 
+:root[data-theme="night"] .aha-work-card-description {
+  color: rgba(245, 242, 236, 0.86);
+}
+
 :root[data-theme="night"] .aha-work-cover,
 :root[data-theme="night"] .aha-work-cover-fallback,
 :root[data-theme="night"] .aha-idea-card > span,
@@ -5500,6 +5859,32 @@ body:has(.aha-app-shell),
 :root[data-theme="night"] .aha-work-description,
 :root[data-theme="night"] .aha-idea-body {
   color: #d8d2cb;
+}
+
+:root[data-theme="night"] .aha-skill-readme {
+  background: rgba(245, 242, 236, 0.06);
+}
+
+:root[data-theme="night"] .aha-skill-readme-body code {
+  background: rgba(245, 242, 236, 0.08);
+  color: #f5f2ec;
+}
+
+:root[data-theme="night"] .aha-skill-readme-body,
+:root[data-theme="night"] .aha-skill-readme-body blockquote {
+  color: #d8d2cb;
+}
+
+:root[data-theme="night"] .aha-skill-readme-body h2,
+:root[data-theme="night"] .aha-skill-readme-body h3,
+:root[data-theme="night"] .aha-skill-readme-body h4,
+:root[data-theme="night"] .aha-skill-readme-body h5,
+:root[data-theme="night"] .aha-skill-readme-empty strong {
+  color: #f5f2ec;
+}
+
+:root[data-theme="night"] .aha-skill-readme-body pre {
+  background: #0d0e12;
 }
 
 :root[data-theme="night"] .aha-idea-image-thumb {
@@ -6587,5 +6972,752 @@ body:has(.aha-app-shell),
 
 :root[data-theme="night"] .aha-main-surface .subscription-custom-options img {
   filter: none;
+}
+
+/* Purchase console: selected product-design direction. */
+.aha-main-surface .subscription-custom-buy {
+  padding: clamp(28px, 2.2vw, 38px);
+}
+
+.aha-main-surface .subscription-custom-options {
+  gap: clamp(10px, 1vw, 16px);
+  padding-bottom: clamp(22px, 1.8vw, 30px);
+  border-bottom-color: rgba(25, 26, 31, 0.12);
+}
+
+.aha-main-surface .subscription-custom-options button {
+  padding: 0 clamp(18px, 1.8vw, 30px);
+  border-color: rgba(25, 26, 31, 0.14);
+  background: rgba(255, 255, 255, 0.74);
+  color: #191a1f;
+}
+
+.aha-main-surface .subscription-custom-options button:hover,
+.aha-main-surface .subscription-custom-options button:focus-visible {
+  border-color: rgba(25, 26, 31, 0.32);
+  background: rgba(25, 26, 31, 0.035);
+  color: #191a1f;
+}
+
+.aha-main-surface .subscription-custom-options button.is-active {
+  border-color: rgba(25, 26, 31, 0.42);
+  background: rgba(25, 26, 31, 0.08);
+  color: #191a1f;
+}
+
+.aha-main-surface .subscription-custom-options button.is-newcomer {
+  border-color: rgba(239, 100, 57, 0.48);
+  background: linear-gradient(135deg, #fff0e5 0%, #fffaf5 70%, #fff 100%);
+  box-shadow: 0 10px 26px rgba(204, 78, 38, 0.12);
+}
+
+.aha-main-surface .subscription-custom-options button.is-newcomer:hover,
+.aha-main-surface .subscription-custom-options button.is-newcomer:focus-visible,
+.aha-main-surface .subscription-custom-options button.is-newcomer.is-active {
+  border-color: rgba(221, 70, 28, 0.78);
+  background: linear-gradient(135deg, #ffe5d2 0%, #fff6ec 72%, #fff 100%);
+  box-shadow: 0 12px 30px rgba(204, 78, 38, 0.18);
+}
+
+.aha-main-surface .subscription-custom-options button.is-newcomer > em {
+  color: #c33f1b;
+  font-weight: 700;
+}
+
+.aha-main-surface .subscription-custom-options img {
+  width: 20px;
+  height: 20px;
+}
+
+.aha-main-surface .subscription-custom-number {
+  font-size: clamp(17px, 1.05vw, 20px);
+  font-weight: 600;
+}
+
+.aha-main-surface .subscription-custom-product > span {
+  font-size: 14px;
+}
+
+.aha-main-surface .subscription-custom-options button em {
+  color: #595b63;
+  font-size: clamp(16px, 1vw, 20px);
+  font-weight: 400;
+}
+
+.aha-main-surface .subscription-custom-summary {
+  align-items: end;
+  gap: clamp(18px, 2vw, 34px);
+}
+
+.aha-main-surface .subscription-custom-summary-copy {
+  padding-left: clamp(10px, 1.4vw, 22px);
+  border-left: 1px solid rgba(25, 26, 31, 0.12);
+}
+
+.aha-main-surface .subscription-custom-summary strong {
+  color: #191a1f;
+}
+
+.aha-main-surface .subscription-custom-buy .subscription-custom-summary > button {
+  grid-column: auto;
+  height: clamp(54px, 6.2vh, 66px);
+  border: 1px solid #191a1f;
+  background: #191a1f;
+  color: #fff;
+}
+
+.aha-main-surface .subscription-custom-buy .subscription-custom-summary > button:hover,
+.aha-main-surface .subscription-custom-buy .subscription-custom-summary > button:focus-visible {
+  border-color: #050506;
+  background: #050506;
+  color: #fff;
+}
+
+:root[data-theme="night"] .aha-main-surface .subscription-custom-options button,
+:root[data-theme="night"] .aha-main-surface .subscription-custom-options button:hover,
+:root[data-theme="night"] .aha-main-surface .subscription-custom-options button:focus-visible,
+:root[data-theme="night"] .aha-main-surface .subscription-custom-options button.is-active,
+:root[data-theme="night"] .aha-main-surface .subscription-custom-summary strong {
+  color: #f5f2ec;
+}
+
+:root[data-theme="night"] .aha-main-surface .subscription-custom-options button.is-newcomer,
+:root[data-theme="night"] .aha-main-surface .subscription-custom-options button.is-newcomer:hover,
+:root[data-theme="night"] .aha-main-surface .subscription-custom-options button.is-newcomer:focus-visible,
+:root[data-theme="night"] .aha-main-surface .subscription-custom-options button.is-newcomer.is-active {
+  border-color: rgba(255, 139, 96, 0.68);
+  background: linear-gradient(135deg, rgba(118, 45, 24, 0.58), rgba(42, 30, 27, 0.94));
+}
+
+:root[data-theme="night"] .aha-main-surface .subscription-custom-options button.is-newcomer > em {
+  color: #ffab88;
+}
+
+:root[data-theme="night"] .aha-main-surface .subscription-custom-buy .subscription-custom-summary > button {
+  border-color: #f5f2ec;
+  background: #f5f2ec;
+  color: #101114;
+}
+
+.aha-mobile-gallery-topbar,
+.aha-mobile-search-form,
+.aha-mobile-search-close,
+.mobile-workspace-desktop-hint {
+  display: none;
+}
+
+@media (max-width: 900px) {
+  .create-page-desktop-content {
+    display: none;
+  }
+
+  .mobile-workspace-desktop-hint {
+    min-height: calc(100dvh - 72px);
+    display: flex;
+    flex-direction: column;
+    padding-top: 24px;
+  }
+
+  .mobile-workspace-desktop-hint.is-full-bleed {
+    min-height: 100dvh;
+  }
+
+  .mobile-create-desktop-hint-content {
+    flex: 1;
+    display: grid;
+    place-items: center;
+    align-content: center;
+    gap: 12px;
+    padding: 24px 24px 96px;
+    text-align: center;
+  }
+
+  .mobile-create-desktop-hint-content img {
+    width: 58px;
+    height: 58px;
+  }
+
+  .mobile-create-desktop-hint-content strong {
+    color: var(--aha-ink);
+    font-size: 22px;
+  }
+
+  .mobile-create-desktop-hint-content p {
+    max-width: 280px;
+    margin: 0;
+    color: var(--aha-muted);
+    font-size: 14px;
+    line-height: 1.65;
+  }
+}
+
+/* Mobile AI work and Skill details. */
+@media (max-width: 560px) {
+  .aha-work-detail-page {
+    padding: 0 0 92px;
+    background: #f5f5f6;
+  }
+
+  .aha-work-detail-page .aha-work-watch {
+    overflow: visible;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  .aha-work-detail-page .aha-work-titlebar {
+    display: block;
+    padding: 18px 18px 16px;
+    border-bottom: 1px solid rgba(25, 26, 31, .08);
+    background: #fff;
+  }
+
+  .aha-work-detail-page .aha-detail-return {
+    margin-bottom: 14px;
+  }
+
+  .aha-work-detail-page .aha-work-titlebar h1 {
+    min-width: 0;
+    margin: 0;
+    font-size: clamp(27px, 7.6vw, 31px);
+    line-height: 1.22;
+  }
+
+  .aha-work-detail-page .aha-work-heading-row {
+    align-items: center;
+    gap: 14px;
+  }
+
+  .aha-work-detail-page .aha-work-author-line {
+    flex: 0 1 auto;
+    max-width: 48%;
+    margin: 0 0 0 auto;
+  }
+
+  .aha-work-detail-page .aha-author-compact {
+    min-width: auto;
+    margin-top: 0;
+  }
+
+  .aha-work-detail-page .aha-author-compact > span {
+    min-width: 0;
+  }
+
+  .aha-work-detail-page .aha-author-compact strong,
+  .aha-work-detail-page .aha-author-compact em {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .aha-work-detail-page .aha-author-compact .aha-avatar {
+    width: 36px;
+    height: 36px;
+  }
+
+  .aha-work-detail-page .aha-work-mobile-date {
+    display: block;
+    flex: 0 0 auto;
+    color: var(--aha-muted);
+    font-size: 12px;
+    white-space: nowrap;
+  }
+
+  .aha-work-detail-page .aha-work-preview-section {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .aha-work-detail-page .aha-work-frame-wrap {
+    margin: 12px 12px 0;
+    border-radius: 16px;
+    aspect-ratio: 8 / 9;
+    box-shadow: 0 8px 24px rgba(25, 26, 31, .1);
+  }
+
+  .aha-work-detail-page .aha-work-frame-wrap.is-window-fullscreen {
+    margin: 0;
+    border-radius: 0;
+    aspect-ratio: auto;
+    box-shadow: none;
+  }
+
+  .aha-work-detail-page .aha-skill-readme {
+    height: auto;
+    min-height: 0;
+    margin: 10px 0 0;
+    padding: 20px 18px 26px;
+    border: 0;
+    border-radius: 0;
+    aspect-ratio: auto;
+    background: #fff;
+  }
+
+  .aha-work-detail-page .aha-skill-readme-body {
+    height: auto;
+    overflow: visible;
+    padding-right: 0;
+    font-size: 14px;
+    line-height: 1.72;
+  }
+
+  .aha-work-detail-page .aha-work-watch.is-skill-detail {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .aha-work-detail-page .aha-work-watch.is-skill-detail .aha-work-titlebar {
+    order: 1;
+  }
+
+  .aha-work-detail-page .aha-work-watch.is-skill-detail .aha-work-actions {
+    order: 2;
+  }
+
+  .aha-work-detail-page .aha-work-watch.is-skill-detail .aha-skill-readme {
+    order: 3;
+  }
+
+  .aha-work-detail-page .aha-work-watch.is-skill-detail .aha-work-description {
+    order: 4;
+  }
+
+  .aha-work-detail-page .aha-work-watch.is-skill-detail .aha-comments {
+    order: 5;
+  }
+
+  .aha-work-detail-page .aha-work-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 12px 18px;
+    border-bottom: 1px solid rgba(25, 26, 31, .08);
+    background: #fff;
+  }
+
+  .aha-work-detail-page .aha-work-actions button,
+  .aha-work-detail-page .aha-work-actions a {
+    min-height: 36px;
+    padding: 0 11px;
+  }
+
+  .aha-work-detail-page .aha-work-published {
+    display: none;
+  }
+
+  .aha-work-detail-page .aha-work-watch:not(.is-skill-detail) .aha-work-actions .aha-experience-button {
+    display: inline-flex;
+    margin-left: 0;
+    padding: 0 12px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+
+  .aha-work-detail-page .aha-work-watch.is-skill-detail .aha-work-actions .aha-experience-button {
+    width: 100%;
+    min-height: 44px;
+    flex: 1 0 100%;
+    justify-content: center;
+    margin: 4px 0 0;
+    border: 1px solid rgba(25, 26, 31, .1);
+    background: #f4f4f5;
+    color: #44464d;
+    box-shadow: none;
+  }
+
+  .aha-work-detail-page .aha-work-description {
+    margin-top: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 17px 18px;
+    border-top: 1px solid rgba(25, 26, 31, .07);
+    border-bottom: 1px solid rgba(25, 26, 31, .07);
+    background: #fff;
+    font-size: 14px;
+    line-height: 1.7;
+  }
+
+  .aha-work-detail-page .aha-work-description > span {
+    min-width: 0;
+  }
+
+  .aha-work-detail-page .aha-comments {
+    margin-top: 10px;
+    padding: 18px 16px 22px;
+    border: 0;
+    border-radius: 0;
+    background: #fff;
+  }
+
+  .aha-work-detail-page .aha-comments header {
+    margin-bottom: 12px;
+  }
+
+  .aha-work-detail-page .aha-comments h2 {
+    font-size: 20px;
+  }
+
+  .aha-work-detail-page .aha-comment-composer {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 8px;
+    margin-bottom: 16px;
+    padding: 8px;
+    border-radius: 16px;
+  }
+
+  .aha-work-detail-page .aha-comment-composer .aha-avatar {
+    width: 34px;
+    height: 34px;
+  }
+
+  .aha-work-detail-page .aha-comment-composer button {
+    min-width: 52px;
+    height: 36px;
+    grid-column: auto;
+    justify-self: auto;
+    padding: 0 12px;
+    border-radius: 12px;
+  }
+
+  :root[data-theme="night"] .aha-work-detail-page {
+    background: #101114;
+  }
+
+  :root[data-theme="night"] .aha-work-detail-page .aha-work-titlebar,
+  :root[data-theme="night"] .aha-work-detail-page .aha-work-actions,
+  :root[data-theme="night"] .aha-work-detail-page .aha-work-description,
+  :root[data-theme="night"] .aha-work-detail-page .aha-comments,
+  :root[data-theme="night"] .aha-work-detail-page .aha-skill-readme {
+    border-color: rgba(245, 242, 236, .1);
+    background: #17191d;
+  }
+
+  :root[data-theme="night"] .aha-work-detail-page .aha-work-watch.is-skill-detail .aha-work-actions .aha-experience-button {
+    border-color: rgba(245, 242, 236, .12);
+    background: rgba(245, 242, 236, .08);
+    color: #f5f2ec;
+  }
+}
+
+/* Mobile gallery: compact, steady single-column browsing. */
+@media (max-width: 560px) {
+  .aha-app-shell {
+    padding-bottom: 68px;
+  }
+
+  .aha-main-surface {
+    height: calc(100dvh - 68px);
+    background: #f6f6f7;
+  }
+
+  .aha-sidebar {
+    height: 68px;
+    min-height: 68px;
+    max-height: 68px;
+    padding: 7px 10px;
+    border-top-color: rgba(25, 26, 31, .1);
+    background: rgba(255, 255, 255, .96);
+    backdrop-filter: blur(18px);
+  }
+
+  .aha-nav {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .aha-nav-item {
+    min-height: 52px;
+    border-radius: 14px;
+  }
+
+  .aha-gallery-page {
+    padding: 14px 12px 104px;
+  }
+
+  .aha-mobile-gallery-topbar {
+    position: relative;
+    min-height: 46px;
+    display: block;
+    padding: 0 2px 8px;
+  }
+
+  .aha-mobile-profile-link,
+  .aha-mobile-search-trigger {
+    width: 40px;
+    height: 40px;
+    display: inline-grid;
+    place-items: center;
+    padding: 0;
+    border: 1px solid rgba(25, 26, 31, .1);
+    border-radius: 50%;
+    background: #fff;
+    color: var(--aha-ink);
+    box-shadow: 0 5px 16px rgba(25, 26, 31, .06);
+  }
+
+  .aha-mobile-profile-link {
+    position: absolute;
+    top: 0;
+    left: 2px;
+    z-index: 4;
+  }
+
+  .aha-mobile-search-trigger {
+    position: absolute;
+    top: 0;
+    left: calc(100% - 42px);
+    z-index: 4;
+    cursor: pointer;
+    transition:
+      left 300ms cubic-bezier(.22, 1, .36, 1),
+      border-color 200ms ease,
+      background-color 200ms ease,
+      box-shadow 200ms ease;
+  }
+
+  .aha-mobile-gallery-topbar.is-search-open .aha-mobile-search-trigger {
+    left: 54px;
+    border-color: transparent;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  .aha-mobile-gallery-avatar {
+    width: 100%;
+    height: 100%;
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+    border-radius: 50%;
+    object-fit: cover;
+    font-size: 14px;
+    font-weight: 800;
+  }
+
+  .aha-gallery-page .aha-desktop-gallery-search {
+    display: none;
+  }
+
+  .aha-mobile-search-form {
+    position: absolute;
+    top: 0;
+    right: 2px;
+    left: 50px;
+    z-index: 3;
+    height: 40px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 34px;
+    align-items: center;
+    padding: 0 5px 0 46px;
+    overflow: hidden;
+    border: 1px solid rgba(25, 26, 31, .1);
+    border-radius: 20px;
+    background: #fff;
+    box-shadow: 0 5px 16px rgba(25, 26, 31, .06);
+    clip-path: inset(0 0 0 100% round 20px);
+    opacity: 0;
+    pointer-events: none;
+    transition:
+      clip-path 300ms cubic-bezier(.22, 1, .36, 1),
+      opacity 180ms ease;
+  }
+
+  .aha-mobile-gallery-topbar.is-search-open .aha-mobile-search-form {
+    clip-path: inset(0 0 0 0 round 20px);
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .aha-mobile-search-form input {
+    width: 100%;
+    min-width: 0;
+    height: 38px;
+    padding: 0 8px 0 0;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    color: var(--aha-ink);
+    font-size: 15px;
+    opacity: 0;
+    transform: translateX(12px);
+    transition: opacity 160ms ease, transform 220ms ease;
+  }
+
+  .aha-mobile-gallery-topbar.is-search-open .aha-mobile-search-form input {
+    opacity: 1;
+    transform: translateX(0);
+    transition-delay: 90ms;
+  }
+
+  .aha-mobile-search-form .aha-mobile-search-close {
+    width: 34px;
+    height: 34px;
+    display: inline-grid;
+    place-items: center;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--aha-muted);
+    cursor: pointer;
+    opacity: 0;
+    transform: scale(.72);
+    transition: opacity 160ms ease, transform 200ms ease;
+  }
+
+  .aha-mobile-gallery-topbar.is-search-open .aha-mobile-search-close {
+    opacity: 1;
+    transform: scale(1);
+    transition-delay: 120ms;
+  }
+
+  .aha-gallery-page .aha-channel-row {
+    margin: 0 -12px;
+    gap: 4px;
+    padding: 12px 12px 14px;
+    scrollbar-width: none;
+    scroll-padding-inline: 12px;
+    scroll-snap-type: x proximity;
+  }
+
+  .aha-gallery-page .aha-channel-row::-webkit-scrollbar {
+    display: none;
+  }
+
+  .aha-gallery-page .aha-channel-row button {
+    min-height: 34px;
+    padding: 0 13px;
+    border-radius: 12px;
+    font-size: 14px;
+    scroll-snap-align: start;
+  }
+
+  .aha-gallery-page .aha-work-grid {
+    gap: 14px;
+  }
+
+  .aha-gallery-page .aha-work-column {
+    gap: 14px;
+  }
+
+  .aha-gallery-page .aha-work-card {
+    overflow: hidden;
+    padding: 7px 7px 11px;
+    border: 1px solid rgba(25, 26, 31, .1);
+    border-radius: 20px;
+    outline: 0;
+    background: #fff;
+    box-shadow: 0 4px 16px rgba(25, 26, 31, .035);
+  }
+
+  .aha-gallery-page .aha-work-cover {
+    width: 100%;
+    height: auto;
+    min-height: 0;
+    border-radius: 14px;
+    background: #f1f1f3;
+  }
+
+  .aha-gallery-page .aha-work-cover img {
+    width: 100%;
+    height: auto;
+    object-fit: contain;
+  }
+
+  .aha-gallery-page .aha-work-cover-fallback {
+    width: 100%;
+    height: auto;
+    min-height: 0;
+    aspect-ratio: 4 / 3;
+  }
+
+  .aha-gallery-page .aha-work-card-content {
+    min-width: 0;
+    padding: 0 4px 1px;
+  }
+
+  .aha-gallery-page .aha-work-card h2 {
+    display: -webkit-box;
+    margin: 11px 0 3px;
+    overflow: hidden;
+    font-size: 16px;
+    line-height: 1.4;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+
+  .aha-gallery-page .aha-work-card-description {
+    margin: 0 0 9px;
+    font-size: 13px;
+    line-height: 1.5;
+    -webkit-line-clamp: 2;
+  }
+
+  .aha-gallery-page .aha-work-card footer {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto auto;
+    gap: 6px;
+    margin-top: 9px;
+    font-size: 12px;
+  }
+
+  .aha-gallery-page .aha-work-author {
+    overflow: hidden;
+  }
+
+  .aha-gallery-page .create-work-kind {
+    min-height: 21px;
+    padding: 2px 7px;
+    font-size: 11px;
+  }
+
+  :root[data-theme="night"] .aha-main-surface {
+    background: #101114;
+  }
+
+  :root[data-theme="night"] .aha-sidebar {
+    border-top-color: rgba(245, 242, 236, .12);
+    background: rgba(16, 17, 20, .96);
+  }
+
+  :root[data-theme="night"] .aha-mobile-profile-link,
+  :root[data-theme="night"] .aha-mobile-search-trigger {
+    border-color: rgba(245, 242, 236, .12);
+    background: #17191d;
+    color: #f5f2ec;
+  }
+
+  :root[data-theme="night"] .aha-mobile-gallery-topbar.is-search-open .aha-mobile-search-trigger {
+    border-color: transparent;
+    background: transparent;
+  }
+
+  :root[data-theme="night"] .aha-mobile-search-form {
+    border-color: rgba(245, 242, 236, .12);
+    background: #17191d;
+  }
+
+  :root[data-theme="night"] .aha-mobile-search-form input {
+    color: #f5f2ec;
+  }
+
+  :root[data-theme="night"] .aha-gallery-page .aha-work-card {
+    border-color: rgba(245, 242, 236, .12);
+    background: #17191d;
+  }
+}
+
+@media (max-width: 560px) and (prefers-reduced-motion: reduce) {
+  .aha-mobile-search-trigger,
+  .aha-mobile-search-form,
+  .aha-mobile-search-form input,
+  .aha-mobile-search-form .aha-mobile-search-close {
+    transition-duration: 1ms;
+    transition-delay: 0ms;
+  }
 }
 

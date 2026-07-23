@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type
 import {
   ArrowUp,
   Check,
-  ChevronLeft,
   ChevronRight,
   Code2,
   Eye,
@@ -41,6 +40,9 @@ import { readTheme, writeTheme, type ThemeMode } from './theme'
 import { requestGuideAfterRegister } from './lib/tutorial'
 import { getImageUploadSizeIssue } from './lib/uploadLimits'
 import { AhaToast } from './AhaToast'
+import { useInfiniteSentinel } from './hooks/useInfiniteSentinel'
+
+const PROFILE_PAGE_SIZE = 30
 
 type AuthView = 'login' | 'register' | 'reset'
 type CaptchaStatus = 'loading' | 'challenge' | 'verified' | 'error'
@@ -746,7 +748,7 @@ function itemFromPost(post: ApiPost): AccountItem {
     : post.content_type === 'HTML' || post.content_type === 'AI_TOOL' || post.content_type === 'AI_SKILL'
       ? 'html'
       : 'quick'
-  const plainText = post.excerpt || post.plain_body || stripPostHtml(post.body || post.html) || (kind === 'html' ? '这个作品还没有介绍。' : '这个想法还没有补充。')
+  const plainText = post.excerpt || post.plain_body || stripPostHtml(post.body || post.html) || (kind === 'html' ? '这个作品还没有介绍。' : '这个需求还没有补充。')
   const body = post.body || post.plain_body || post.excerpt || stripPostHtml(post.html) || plainText
   const status = post.status || 'PENDING'
   const detailRoute = kind === 'html'
@@ -769,7 +771,7 @@ function itemFromPost(post: ApiPost): AccountItem {
   return {
     id: String(post.id),
     routeId,
-    title: compactPostText(post.title || post.excerpt || post.plain_body || stripPostHtml(post.body || post.html), 34) || (kind === 'html' ? '未命名作品' : '未命名想法'),
+    title: compactPostText(post.title || post.excerpt || post.plain_body || stripPostHtml(post.body || post.html), 34) || (kind === 'html' ? '未命名作品' : '未命名需求'),
     excerpt: compactPostText(plainText, 92),
     body,
     date: dateLabel(post.created_at),
@@ -822,25 +824,6 @@ function ProfileRouteBrand() {
     <a className="profile-route-brand" href="/" aria-label="回到 Aha！灵光一现首页">
       <img className="brand-logo" src="/aha-logo-horizontal.svg" alt="Aha！灵光一现" />
     </a>
-  )
-}
-
-function RouteBack({ label }: { label: string }) {
-  function goBack() {
-    if (window.history.length > 1) {
-      window.history.back()
-      return
-    }
-    window.location.href = '/'
-  }
-
-  return (
-    <button className="account-back" type="button" onClick={goBack} aria-label="返回">
-      <ChevronLeft size={22} />
-      <strong>返回</strong>
-      <span className="account-back-divider" aria-hidden="true" />
-      <em>{label}</em>
-    </button>
   )
 }
 
@@ -1192,6 +1175,12 @@ function ProfilePage({
   const [approvedCount, setApprovedCount] = useState(0)
   const [likedCount, setLikedCount] = useState(0)
   const [loading, setLoading] = useState(true)
+  const [publishedLoadingMore, setPublishedLoadingMore] = useState(false)
+  const [publishedHasMore, setPublishedHasMore] = useState(false)
+  const [publishedNextPage, setPublishedNextPage] = useState(1)
+  const [likedLoadingMore, setLikedLoadingMore] = useState(false)
+  const [likedHasMore, setLikedHasMore] = useState(false)
+  const [likedNextPage, setLikedNextPage] = useState(1)
   const [postAction, setPostAction] = useState<PostActionState>(null)
   const [deleteTarget, setDeleteTarget] = useState<AccountItem | null>(null)
   const [notice, setNotice] = useState('')
@@ -1209,8 +1198,8 @@ function ProfilePage({
       return
     }
     try {
-      const currentPostsRequest = fetchMyPosts({ size: 50, fresh: true }).catch(() => null)
-      const likedPostsRequest = fetchMyLikedPosts({ size: 50 }).catch(() => null)
+      const currentPostsRequest = fetchMyPosts({ page: 0, size: PROFILE_PAGE_SIZE, fresh: true }).catch(() => null)
+      const likedPostsRequest = fetchMyLikedPosts({ page: 0, size: PROFILE_PAGE_SIZE }).catch(() => null)
       const approvedPostsRequest = fetchMyPosts({ size: 1, status: 'APPROVED', fresh: true }).catch(() => null)
       const [me, postsPage, likedPage, approvedPage] = await Promise.all([
         fetchMe(),
@@ -1228,6 +1217,10 @@ function ProfilePage({
       setLiked(likedPage?.items?.map(itemFromPost) ?? [])
       setApprovedCount(approvedPage?.total_elements ?? 0)
       setLikedCount(likedPage?.total_elements ?? 0)
+      setPublishedHasMore(Boolean(postsPage?.has_next))
+      setPublishedNextPage(1)
+      setLikedHasMore(Boolean(likedPage?.has_next))
+      setLikedNextPage(1)
     } catch (error) {
       if (signal && !signal.alive) return
       setNotice(error instanceof Error ? error.message : String(error))
@@ -1235,6 +1228,38 @@ function ProfilePage({
       if (!signal || signal.alive) setLoading(false)
     }
   }
+
+  const loadMorePublished = useCallback(() => {
+    if (loading || publishedLoadingMore || !publishedHasMore) return
+    setPublishedLoadingMore(true)
+    fetchMyPosts({ page: publishedNextPage, size: PROFILE_PAGE_SIZE, fresh: true })
+      .then((page) => {
+        setPublished((current) => {
+          const existingIds = new Set(current.map((item) => item.id))
+          return [...current, ...page.items.map(itemFromPost).filter((item) => !existingIds.has(item.id))]
+        })
+        setPublishedHasMore(page.has_next)
+        setPublishedNextPage((current) => current + 1)
+      })
+      .catch((error) => setNotice(error instanceof Error ? error.message : String(error)))
+      .finally(() => setPublishedLoadingMore(false))
+  }, [loading, publishedHasMore, publishedLoadingMore, publishedNextPage])
+
+  const loadMoreLiked = useCallback(() => {
+    if (loading || likedLoadingMore || !likedHasMore) return
+    setLikedLoadingMore(true)
+    fetchMyLikedPosts({ page: likedNextPage, size: PROFILE_PAGE_SIZE })
+      .then((page) => {
+        setLiked((current) => {
+          const existingIds = new Set(current.map((item) => item.id))
+          return [...current, ...page.items.map(itemFromPost).filter((item) => !existingIds.has(item.id))]
+        })
+        setLikedHasMore(page.has_next)
+        setLikedNextPage((current) => current + 1)
+      })
+      .catch((error) => setNotice(error instanceof Error ? error.message : String(error)))
+      .finally(() => setLikedLoadingMore(false))
+  }, [likedHasMore, likedLoadingMore, likedNextPage, loading])
 
   useEffect(() => {
     const signal = { alive: true }
@@ -1348,7 +1373,6 @@ function ProfilePage({
   return (
     <main className="account-page profile-route-page">
       <ProfileRouteBrand />
-      <RouteBack label="个人中心" />
       <section className="profile-route-layout">
         <aside className="profile-route-sidebar" aria-label="账户概览">
           {user && <ProfileCard user={user} approvedCount={approvedCount} likedCount={likedCount} onUserChange={handleUserChange} />}
@@ -1361,13 +1385,19 @@ function ProfilePage({
               user={user}
               approvedCount={approvedCount}
               likedItems={liked}
+              likedHasMore={likedHasMore}
+              likedLoadingMore={likedLoadingMore}
               publishedItems={published}
+              publishedHasMore={publishedHasMore}
+              publishedLoadingMore={publishedLoadingMore}
               publishedLoading={loading}
               postAction={postAction}
               theme={theme}
               onThemeChange={onThemeChange}
               onEditPost={editPost}
               onDeletePost={removePost}
+              onLoadMoreLiked={loadMoreLiked}
+              onLoadMorePublished={loadMorePublished}
               onUnlikePost={removeLike}
               onViewPost={viewPost}
             />
@@ -1998,28 +2028,40 @@ function AvatarCropDialog({
 function ProfileOverview({
   accountActions,
   approvedCount,
+  likedHasMore,
   likedItems,
+  likedLoadingMore,
   onDeletePost,
   onEditPost,
+  onLoadMoreLiked,
+  onLoadMorePublished,
   onThemeChange,
   onUnlikePost,
   onViewPost,
   postAction,
+  publishedHasMore,
   publishedItems,
+  publishedLoadingMore,
   publishedLoading,
   theme,
   user,
 }: {
   accountActions: ReactNode
   approvedCount: number
+  likedHasMore: boolean
   likedItems: AccountItem[]
+  likedLoadingMore: boolean
   onDeletePost: (item: AccountItem) => void
   onEditPost: (item: AccountItem, body: string, imageInput?: EditPostImagesInput) => Promise<boolean>
+  onLoadMoreLiked: () => void
+  onLoadMorePublished: () => void
   onUnlikePost: (item: AccountItem) => void
   onViewPost: (item: AccountItem) => void
   onThemeChange: (theme: ThemeMode) => void
   postAction: PostActionState
+  publishedHasMore: boolean
   publishedItems: AccountItem[]
+  publishedLoadingMore: boolean
   publishedLoading: boolean
   theme: ThemeMode
   user: AccountUser
@@ -2029,12 +2071,18 @@ function ProfileOverview({
       <PublishedPage
         accountActions={accountActions}
         approvedCount={approvedCount}
+        likedHasMore={likedHasMore}
         likedItems={likedItems}
+        likedLoadingMore={likedLoadingMore}
         items={publishedItems}
         loading={publishedLoading}
+        onLoadMoreLiked={onLoadMoreLiked}
+        onLoadMorePublished={onLoadMorePublished}
         theme={theme}
         user={user}
         postAction={postAction}
+        publishedHasMore={publishedHasMore}
+        publishedLoadingMore={publishedLoadingMore}
         onEditPost={onEditPost}
         onDeletePost={onDeletePost}
         onThemeChange={onThemeChange}
@@ -2072,28 +2120,40 @@ function PublishedPage({
   accountActions,
   approvedCount,
   items,
+  likedHasMore,
   likedItems,
+  likedLoadingMore,
   loading,
   onDeletePost,
   onEditPost,
+  onLoadMoreLiked,
+  onLoadMorePublished,
   onThemeChange,
   onUnlikePost,
   onViewPost,
   postAction,
+  publishedHasMore,
+  publishedLoadingMore,
   theme,
   user,
 }: {
   accountActions: ReactNode
   approvedCount: number
   items: AccountItem[]
+  likedHasMore: boolean
   likedItems: AccountItem[]
+  likedLoadingMore: boolean
   loading: boolean
   onDeletePost: (item: AccountItem) => void
   onEditPost: (item: AccountItem, body: string, imageInput?: EditPostImagesInput) => Promise<boolean>
+  onLoadMoreLiked: () => void
+  onLoadMorePublished: () => void
   onThemeChange: (theme: ThemeMode) => void
   onUnlikePost: (item: AccountItem) => void
   onViewPost: (item: AccountItem) => void
   postAction: PostActionState
+  publishedHasMore: boolean
+  publishedLoadingMore: boolean
   theme: ThemeMode
   user: AccountUser
 }) {
@@ -2101,7 +2161,7 @@ function PublishedPage({
   const [publishedKind, setPublishedKind] = useState<ProfileItemKindTab>('html')
   const [likedKind, setLikedKind] = useState<ProfileItemKindTab>('html')
   const [mobileContent, setMobileContent] = useState(() => window.matchMedia('(max-width: 980px)').matches)
-  const [listExpanded, setListExpanded] = useState(false)
+  const [listExpanded, setListExpanded] = useState(true)
   const [editingId, setEditingId] = useState('')
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [editUploads, setEditUploads] = useState<Record<string, EditUploadImage[]>>({})
@@ -2109,6 +2169,7 @@ function PublishedPage({
   const [editRemovedUrls, setEditRemovedUrls] = useState<Record<string, string[]>>({})
   const [editDragActive, setEditDragActive] = useState(false)
   const [editImageViewerIndex, setEditImageViewerIndex] = useState<number | null>(null)
+  const listLoadMoreRef = useRef<HTMLDivElement>(null)
   const profileColumnCount = useProfileColumnCount()
   const contentTab = activeTab === 'published' || activeTab === 'liked'
   const activeKind = activeTab === 'liked' ? likedKind : publishedKind
@@ -2122,10 +2183,11 @@ function PublishedPage({
   ), [activeItems, profileColumnCount, useColumnLayout])
   const editingItem = editingId ? items.find((item) => item.id === editingId) ?? null : null
   const emptyText = activeTab === 'liked'
-    ? activeKind === 'html' ? '暂无点赞网页作品' : '暂无点赞头脑风暴'
-    : activeKind === 'html' ? '暂无发布网页作品' : '暂无发布头脑风暴'
+    ? activeKind === 'html' ? '暂无点赞的 AI 作品' : '暂无点赞的需求'
+    : activeKind === 'html' ? '暂无发布的 AI 作品' : '暂无发布的需求'
+  const activeHasMore = activeTab === 'liked' ? likedHasMore : publishedHasMore
+  const activeLoadingMore = activeTab === 'liked' ? likedLoadingMore : publishedLoadingMore
   const listOpen = !mobileContent || listExpanded || activeTab === 'settings'
-  const tabActiveVisible = !mobileContent || listOpen
   const editingRemovedUrls = editingItem ? editRemovedUrls[editingItem.id] ?? [] : []
   const editingExistingImageUrls = editingItem
     ? editingItem.imageUrls.filter((url) => !editingRemovedUrls.includes(url))
@@ -2143,8 +2205,7 @@ function PublishedPage({
     const query = window.matchMedia('(max-width: 980px)')
     const sync = () => {
       setMobileContent(query.matches)
-      if (!query.matches) setListExpanded(true)
-      else setListExpanded(false)
+      setListExpanded(true)
     }
     sync()
     query.addEventListener('change', sync)
@@ -2189,6 +2250,13 @@ function PublishedPage({
       setEditImageViewerIndex(editingViewerImages.length - 1)
     }
   }, [editImageViewerIndex, editingViewerImages.length])
+
+  const loadMoreActiveItems = useCallback(() => {
+    if (activeTab === 'liked') onLoadMoreLiked()
+    else if (activeTab === 'published') onLoadMorePublished()
+  }, [activeTab, onLoadMoreLiked, onLoadMorePublished])
+
+  useInfiniteSentinel(listLoadMoreRef, contentTab && listOpen && activeHasMore && !activeLoadingMore && !loading, loadMoreActiveItems)
 
   function switchTab(nextTab: ProfileMainTab) {
     if (mobileContent && nextTab === activeTab && (nextTab === 'published' || nextTab === 'liked')) {
@@ -2439,7 +2507,7 @@ function PublishedPage({
         ] as const).map(([tab, label]) => (
           <button
             type="button"
-            className={activeTab === tab && tabActiveVisible ? 'is-active' : ''}
+            className={activeTab === tab ? 'is-active' : ''}
             aria-expanded={tab === 'published' || tab === 'liked' ? activeTab === tab ? listOpen : undefined : undefined}
             aria-selected={activeTab === tab}
             role="tab"
@@ -2453,8 +2521,8 @@ function PublishedPage({
       {contentTab ? (
         <>
           <div className="published-kind-tabs" role="tablist" aria-label="内容类型">
-            <button type="button" className={activeKind === 'html' ? 'is-active' : ''} aria-selected={activeKind === 'html'} role="tab" onClick={() => switchKind('html')}>网页作品</button>
-            <button type="button" className={activeKind === 'quick' ? 'is-active' : ''} aria-selected={activeKind === 'quick'} role="tab" onClick={() => switchKind('quick')}>头脑风暴</button>
+            <button type="button" className={activeKind === 'html' ? 'is-active' : ''} aria-selected={activeKind === 'html'} role="tab" onClick={() => switchKind('html')}>AI 作品</button>
+            <button type="button" className={activeKind === 'quick' ? 'is-active' : ''} aria-selected={activeKind === 'quick'} role="tab" onClick={() => switchKind('quick')}>需求发布</button>
           </div>
           <div className={`published-list-scroll published-card-list is-${activeKind}${useColumnLayout ? ' is-masonry' : ''}`}>
             {loading && !activeItems.length ? <div className="profile-empty">正在同步内容</div> : null}
@@ -2466,6 +2534,8 @@ function PublishedPage({
                 </div>
               ))
               : activeItems.map(renderContentCard)}
+            <div className="profile-load-more-sentinel" ref={listLoadMoreRef} aria-hidden="true" />
+            {activeLoadingMore ? <div className="profile-empty">正在加载更多内容</div> : null}
           </div>
         </>
       ) : null}
@@ -2586,7 +2656,7 @@ function PublishedPage({
                 value={drafts[editingItem.id] ?? editingItem.body}
                 autoFocus
                 onChange={(event) => updateDraft(editingItem, event.currentTarget.value)}
-                placeholder="记录此刻的想法..."
+                placeholder="记录此刻的需求..."
               />
               <div className="quick-editor-footer">
                 <div className="quick-editor-tools">
@@ -2619,7 +2689,7 @@ function PublishedPage({
                 </div>
               </div>
             </div>
-            <p className="idea-compose-tagline">灵感想法，也能继续生长。</p>
+            <p className="idea-compose-tagline">需求也能继续生长。</p>
           </section>
         </div>
       ) : null}

@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import {
+  Check,
+  ChevronDown,
   Code2,
   FileText,
   FolderOpen,
@@ -17,11 +19,13 @@ import {
   fetchAiWorkspace,
   fetchAiWorkspaces,
   updateAiWorkspaceTitle,
+  type AiWorkspaceKind,
   type AiWorkspaceProject,
   type AiWorkspaceStatus,
 } from '../../lib/aiWorkspaceApi'
 import { normalizeBackendDocumentUrl } from '../../lib/api'
 import { CreatorCenterPage } from '../creator/CreatorCenterPage'
+import { useInfiniteSentinel } from '../../hooks/useInfiniteSentinel'
 
 type CreateCenterUser = {
   name: string
@@ -30,6 +34,17 @@ type CreateCenterUser = {
 } | null
 
 type CreateWorkspaceKind = 'CREATION' | 'SKILL_AUTHORING'
+type WorkspaceKindFilter = 'all' | 'skill_usage' | 'skill_authoring' | 'ai_app'
+const WORKSPACE_PAGE_SIZE = 30
+const WORKSPACE_LIST_CACHE_TTL_MS = 60 * 1000
+const defaultWorkspaceKinds: AiWorkspaceKind[] = ['CREATION', 'SKILL_AUTHORING']
+
+const workspaceKindFilterOptions: Array<{ value: WorkspaceKindFilter; label: string }> = [
+  { value: 'all', label: '全部' },
+  { value: 'skill_usage', label: 'Skill 使用' },
+  { value: 'skill_authoring', label: 'Skill 创作' },
+  { value: 'ai_app', label: 'AI 应用' },
+]
 
 function projectEditorHref(workspaceId: string, options: { skillImport?: boolean } = {}) {
   const base = `/create/projects/${encodeURIComponent(workspaceId)}/editor`
@@ -80,6 +95,24 @@ function workspaceKindLabel(project: AiWorkspaceProject) {
   if (kind === 'SKILL_AUTHORING') return 'Skill 创作'
   if (kind === 'SKILL_USAGE') return 'Skill 使用'
   return 'AI 工作区'
+}
+
+function workspaceKindsForFilter(filter: WorkspaceKindFilter): AiWorkspaceKind[] {
+  if (filter === 'skill_usage') return ['SKILL_USAGE']
+  if (filter === 'skill_authoring') return ['SKILL_AUTHORING']
+  if (filter === 'ai_app') return ['CREATION']
+  return defaultWorkspaceKinds
+}
+
+type WorkspaceListCacheEntry = {
+  at: number
+  items: AiWorkspaceProject[]
+  hasMore: boolean
+  nextPage: number
+}
+
+function workspaceListCacheKey(filter: WorkspaceKindFilter, keyword: string, pageIndex: number) {
+  return `${filter}::${keyword.trim().toLowerCase()}::${pageIndex}`
 }
 
 function friendlyError(error: unknown) {
@@ -231,9 +264,14 @@ export function CreationCenterPage({
   const [activeView, setActiveView] = useState<'workspace' | 'earnings'>(initialView)
   const [query, setQuery] = useState('')
   const [creatorQuery, setCreatorQuery] = useState('')
+  const [workspaceKindFilter, setWorkspaceKindFilter] = useState<WorkspaceKindFilter>('all')
+  const [workspaceKindFilterOpen, setWorkspaceKindFilterOpen] = useState(false)
   const [debouncedQuery, setDebouncedQuery] = useState('')
   const [workspaces, setWorkspaces] = useState<AiWorkspaceProject[]>([])
   const [loading, setLoading] = useState(false)
+  const [loadingMore, setLoadingMore] = useState(false)
+  const [hasMoreWorkspaces, setHasMoreWorkspaces] = useState(false)
+  const [nextWorkspacePage, setNextWorkspacePage] = useState(1)
   const [error, setError] = useState('')
   const [createDialogOpen, setCreateDialogOpen] = useState(false)
   const [createWorkspaceKind, setCreateWorkspaceKind] = useState<CreateWorkspaceKind>('CREATION')
@@ -246,7 +284,10 @@ export function CreationCenterPage({
   const [deleteTarget, setDeleteTarget] = useState<AiWorkspaceProject | null>(null)
   const [deleting, setDeleting] = useState(false)
   const workspaceDetailCacheRef = useRef(new Map<string, AiWorkspaceProject>())
+  const workspaceListCacheRef = useRef(new Map<string, WorkspaceListCacheEntry>())
   const loadRequestRef = useRef(0)
+  const workspaceKindFilterRef = useRef<HTMLDivElement>(null)
+  const workspaceLoadMoreRef = useRef<HTMLDivElement>(null)
 
   function mergeWorkspaceProject(base: AiWorkspaceProject, detail: AiWorkspaceProject) {
     return {
@@ -257,7 +298,19 @@ export function CreationCenterPage({
     }
   }
 
-  const loadProjects = useCallback(() => {
+  function applyWorkspacePage(items: AiWorkspaceProject[], hasMore: boolean, nextPage: number, append: boolean) {
+    setWorkspaces((current) => append
+      ? [...current, ...items.filter((item) => !current.some((existing) => existing.workspace_id === item.workspace_id))]
+      : items)
+    setHasMoreWorkspaces(hasMore)
+    setNextWorkspacePage(nextPage)
+  }
+
+  function clearWorkspaceListCache() {
+    workspaceListCacheRef.current.clear()
+  }
+
+  const loadProjects = useCallback((pageIndex = 0, append = false) => {
     const requestId = loadRequestRef.current + 1
     loadRequestRef.current = requestId
     if (!authReady) {
@@ -269,19 +322,48 @@ export function CreationCenterPage({
       setLoading(false)
       return
     }
-    setLoading(true)
+    if (append) setLoadingMore(true)
+    else setLoading(true)
     setError('')
-    fetchAiWorkspaces({
+    const cacheKey = workspaceListCacheKey(workspaceKindFilter, debouncedQuery, pageIndex)
+    const cached = workspaceListCacheRef.current.get(cacheKey)
+    if (cached && Date.now() - cached.at < WORKSPACE_LIST_CACHE_TTL_MS) {
+      applyWorkspacePage(cached.items, cached.hasMore, cached.nextPage, append)
+      if (append) setLoadingMore(false)
+      else setLoading(false)
+      return
+    }
+    const workspaceKinds = workspaceKindsForFilter(workspaceKindFilter)
+    Promise.all(workspaceKinds.map((workspaceKind) => fetchAiWorkspaces({
       keyword: debouncedQuery,
       sort: 'updated_desc',
-      size: 50,
-    })
-      .then((page) => {
-        const items = page.items.filter((item) => statusGroup(item.status) !== 'deleted')
-        setWorkspaces(items.map((item) => {
+      workspace_kind: workspaceKind,
+      page: pageIndex,
+      size: WORKSPACE_PAGE_SIZE,
+    })))
+      .then((pages) => {
+        const itemMap = new Map<string, AiWorkspaceProject>()
+        pages.forEach((page) => {
+          page.items.forEach((item) => {
+            if (statusGroup(item.status) === 'deleted') return
+            itemMap.set(item.workspace_id, item)
+          })
+        })
+        const items = Array.from(itemMap.values())
+          .sort((left, right) => dateSortValue(right.updated_at) - dateSortValue(left.updated_at))
+        const mappedItems = items.map((item) => {
           const cached = workspaceDetailCacheRef.current.get(item.workspace_id)
           return cached ? mergeWorkspaceProject(item, cached) : item
-        }))
+        })
+        const hasMore = pages.some((page) => page.has_next)
+        const nextPage = pageIndex + 1
+        workspaceListCacheRef.current.set(cacheKey, {
+          at: Date.now(),
+          items: mappedItems,
+          hasMore,
+          nextPage,
+        })
+        applyWorkspacePage(mappedItems, hasMore, nextPage, append)
         const missingDescriptionItems = items.filter((item) => !compact(item.description, 1) && !workspaceDetailCacheRef.current.has(item.workspace_id))
         if (!missingDescriptionItems.length) return
         void fetchWorkspaceDetailsInBatches(missingDescriptionItems)
@@ -300,15 +382,29 @@ export function CreationCenterPage({
           })
       })
       .catch((err) => {
-        setWorkspaces([])
+        if (!append) setWorkspaces([])
         setError(friendlyError(err))
       })
-      .finally(() => setLoading(false))
-  }, [authReady, currentUser, debouncedQuery])
+      .finally(() => {
+        if (append) setLoadingMore(false)
+        else setLoading(false)
+      })
+  }, [authReady, currentUser, debouncedQuery, workspaceKindFilter])
 
   useEffect(() => {
-    loadProjects()
+    loadProjects(0, false)
   }, [loadProjects])
+
+  const showCreatorView = Boolean(currentUser)
+  const selectedView = showCreatorView ? activeView : 'workspace'
+  const showWorkspaceFilter = selectedView === 'workspace'
+
+  const loadMoreProjects = useCallback(() => {
+    if (loading || loadingMore || !hasMoreWorkspaces) return
+    loadProjects(nextWorkspacePage, true)
+  }, [hasMoreWorkspaces, loadProjects, loading, loadingMore, nextWorkspacePage])
+
+  useInfiniteSentinel(workspaceLoadMoreRef, selectedView === 'workspace' && !loading && !loadingMore && hasMoreWorkspaces, loadMoreProjects)
 
   useEffect(() => {
     const timer = window.setTimeout(() => setDebouncedQuery(query.trim()), 260)
@@ -362,6 +458,7 @@ export function CreationCenterPage({
         ai_enabled: true,
         workspace_kind: createWorkspaceKind,
       })
+      clearWorkspaceListCache()
       setWorkspaces((current) => [workspace, ...current.filter((item) => item.workspace_id !== workspace.workspace_id)])
       setCreateDialogOpen(false)
       setCreateTitle('新建 AI 工作区')
@@ -398,6 +495,7 @@ export function CreationCenterPage({
     setError('')
     try {
       const updated = await updateAiWorkspaceTitle(target.workspace_id, title)
+      clearWorkspaceListCache()
       setWorkspaces((current) => current.map((item) => item.workspace_id === updated.workspace_id ? updated : item))
       setRenameTarget(null)
       setRenameTitle('')
@@ -420,6 +518,7 @@ export function CreationCenterPage({
     setError('')
     try {
       await deleteAiWorkspace(target.workspace_id)
+      clearWorkspaceListCache()
       setWorkspaces((current) => current.filter((item) => item.workspace_id !== target.workspace_id))
       setDeleteTarget(null)
     } catch (err) {
@@ -429,9 +528,9 @@ export function CreationCenterPage({
     }
   }
 
-  const emptyTitle = query.trim() ? '没有匹配的工作区' : '暂无AI工作区'
-  const emptyBody = query.trim() ? '换一个关键词试试。' : ''
-  const showCreatorView = Boolean(currentUser)
+  const hasWorkspaceFilter = workspaceKindFilter !== 'all'
+  const emptyTitle = query.trim() || hasWorkspaceFilter ? '没有匹配的工作区' : '暂无AI工作区'
+  const emptyBody = query.trim() || hasWorkspaceFilter ? '换一个关键词或筛选条件试试。' : ''
 
   useEffect(() => {
     if (!showCreatorView && activeView === 'earnings') setActiveView('workspace')
@@ -441,9 +540,31 @@ export function CreationCenterPage({
     if (showCreatorView) setActiveView(initialView)
   }, [initialView, showCreatorView])
 
-  const selectedView = showCreatorView ? activeView : 'workspace'
+  const selectedWorkspaceKindOption = workspaceKindFilterOptions.find((option) => option.value === workspaceKindFilter) ?? workspaceKindFilterOptions[0]
   const searchValue = selectedView === 'earnings' ? creatorQuery : query
   const searchPlaceholder = selectedView === 'earnings' ? '搜索作品' : '搜索工作区'
+
+  useEffect(() => {
+    if (!workspaceKindFilterOpen) return undefined
+    function closeOnOutsidePointer(event: PointerEvent) {
+      const target = event.target
+      if (target instanceof Node && workspaceKindFilterRef.current?.contains(target)) return
+      setWorkspaceKindFilterOpen(false)
+    }
+    function closeOnEscape(event: globalThis.KeyboardEvent) {
+      if (event.key === 'Escape') setWorkspaceKindFilterOpen(false)
+    }
+    document.addEventListener('pointerdown', closeOnOutsidePointer)
+    document.addEventListener('keydown', closeOnEscape)
+    return () => {
+      document.removeEventListener('pointerdown', closeOnOutsidePointer)
+      document.removeEventListener('keydown', closeOnEscape)
+    }
+  }, [workspaceKindFilterOpen])
+
+  useEffect(() => {
+    if (!showWorkspaceFilter) setWorkspaceKindFilterOpen(false)
+  }, [showWorkspaceFilter])
 
   return (
     <section className="create-center-page" aria-label="创作中心">
@@ -458,7 +579,7 @@ export function CreationCenterPage({
             </button>
           </div>
         ) : null}
-        <div className="create-center-search-shell">
+        <div className={showWorkspaceFilter ? 'create-center-search-shell has-kind-filter' : 'create-center-search-shell'}>
           <label className="create-center-search">
             <Search size={18} />
             <input
@@ -472,6 +593,44 @@ export function CreationCenterPage({
             />
           </label>
         </div>
+        {showWorkspaceFilter ? (
+          <div className="create-center-kind-filter" ref={workspaceKindFilterRef}>
+            <button
+              type="button"
+              className="create-center-kind-filter-trigger"
+              aria-haspopup="listbox"
+              aria-expanded={workspaceKindFilterOpen}
+              onClick={() => setWorkspaceKindFilterOpen((open) => !open)}
+            >
+              <span>筛选</span>
+              <strong>{selectedWorkspaceKindOption.label}</strong>
+              <ChevronDown size={16} aria-hidden="true" />
+            </button>
+            {workspaceKindFilterOpen ? (
+              <div className="create-center-kind-filter-menu" role="listbox" aria-label="筛选工作区类型">
+                {workspaceKindFilterOptions.map((option) => {
+                  const active = option.value === workspaceKindFilter
+                  return (
+                    <button
+                      type="button"
+                      role="option"
+                      aria-selected={active}
+                      className={active ? 'is-active' : ''}
+                      key={option.value}
+                      onClick={() => {
+                        setWorkspaceKindFilter(option.value)
+                        setWorkspaceKindFilterOpen(false)
+                      }}
+                    >
+                      <span>{option.label}</span>
+                      {active ? <Check size={14} aria-hidden="true" /> : null}
+                    </button>
+                  )
+                })}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
       </header>
 
       {selectedView === 'earnings' ? (
@@ -495,7 +654,7 @@ export function CreationCenterPage({
       {error ? (
         <section className="create-center-error" role="alert">
           <span>{error}</span>
-          {currentUser ? <button type="button" onClick={loadProjects}>重试</button> : null}
+          {currentUser ? <button type="button" onClick={() => loadProjects(0, false)}>重试</button> : null}
         </section>
       ) : null}
 
@@ -512,6 +671,7 @@ export function CreationCenterPage({
             key={project.workspace_id}
           />
         ))}
+        <div className="create-center-load-more-sentinel" ref={workspaceLoadMoreRef} aria-hidden="true" />
       </div>
 
       {!authReady ? (
@@ -523,6 +683,11 @@ export function CreationCenterPage({
         <section className="create-center-empty" role="status">
           <Loader2 size={24} />
           <strong>正在读取工作区</strong>
+        </section>
+      ) : loadingMore ? (
+        <section className="create-center-empty is-inline" role="status">
+          <Loader2 size={20} />
+          <strong>正在加载更多工作区</strong>
         </section>
       ) : null}
 

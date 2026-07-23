@@ -112,9 +112,13 @@ export type PaymentPlansResponse = {
 }
 
 export type LycheeProduct = {
+  name: string
   lychee_amount: number
   amount_cents: number
   amount_text: string
+  first_purchase_only: boolean
+  purchasable: boolean
+  unavailable_reason: string | null
 }
 
 export type LycheeProductsResponse = {
@@ -274,6 +278,12 @@ export type CreatorOverviewResponse = {
   available_earnings_cents?: number
   paidEarningsCents: number
   paid_earnings_cents?: number
+  totalEarningsText?: string
+  total_earnings_text?: string
+  availableEarningsText?: string
+  available_earnings_text?: string
+  paidEarningsText?: string
+  paid_earnings_text?: string
   payoutAccountConfigured: boolean
   payout_account_configured?: boolean
 }
@@ -291,6 +301,10 @@ export type CreatorWorkResponse = {
   cover_url?: string | null
   renderUrl: string
   render_url?: string
+  useUrl?: string | null
+  use_url?: string | null
+  workType?: 'AI_TOOL' | 'AI_SKILL' | string
+  work_type?: 'AI_TOOL' | 'AI_SKILL' | string
   visibility: 'PUBLIC' | 'PRIVATE' | string
   consumedLychee: number
   consumed_lychee?: number
@@ -302,6 +316,8 @@ export type CreatorWorkResponse = {
   profit_cents?: number
   earningsCents: number
   earnings_cents?: number
+  earningsText?: string
+  earnings_text?: string
   updatedAt: string
   updated_at?: string
 }
@@ -318,16 +334,30 @@ export type CreatorPayoutAccountResponse = {
 export type CreatorEarningResponse = {
   id: number
   toolId: string
+  tool_id?: string
   toolTitle: string
+  tool_title?: string
   consumerUserId: number
+  consumer_user_id?: number
   grossLycheeAmount: number
+  gross_lychee_amount?: number
+  consumedLychee?: number
+  consumed_lychee?: number
   grossRevenueCents: number
+  gross_revenue_cents?: number
   platformCostCents: number
+  platform_cost_cents?: number
   profitCents: number
+  profit_cents?: number
   creatorShareBps: number
+  creator_share_bps?: number
   creatorAmountCents: number
+  creator_amount_cents?: number
+  creatorAmountText?: string
+  creator_amount_text?: string
   status: 'EARNED' | 'PAID' | 'VOIDED' | string
   earnedAt: string
+  earned_at?: string
 }
 
 export type CreatorPayoutResponse = {
@@ -472,6 +502,12 @@ export type ApiPostAiSkill = {
   activeVersionId?: string | null
   use_url?: string | null
   useUrl?: string | null
+  has_readme?: boolean | null
+  hasReadme?: boolean | null
+  readme_path?: string | null
+  readmePath?: string | null
+  readme_md?: string | null
+  readmeMd?: string | null
   usage_count?: number | null
   usageCount?: number | null
   updated_at?: string | null
@@ -1928,13 +1964,21 @@ export async function fetchAhaActivity(): Promise<ActivityDetail | null> {
   return mergeActivityAwards(detail, awardsPayload)
 }
 
-export async function fetchAhaActivitySubmissions(params: FetchAhaActivitySubmissionsParams = {}): Promise<ActivitySubmission[]> {
+export async function fetchAhaActivitySubmissionsPage(params: FetchAhaActivitySubmissionsParams = {}): Promise<PageResponse<ActivitySubmission>> {
   const page = params.page ?? 0
   const size = pageSize(params.size, 24)
   const query = buildQuery({ sort: params.sort ?? 'LATEST', page, size })
   const payload = await apiFetch(`/api/activity/submissions?${query}`, { auth: 'optional' })
   const normalized = normalizePageResponse<ApiActivitySubmission>(payload, page, size)
-  return normalized.items.map(mapApiActivitySubmission).filter((submission): submission is ActivitySubmission => Boolean(submission))
+  return {
+    ...normalized,
+    items: normalized.items.map(mapApiActivitySubmission).filter((submission): submission is ActivitySubmission => Boolean(submission)),
+  }
+}
+
+export async function fetchAhaActivitySubmissions(params: FetchAhaActivitySubmissionsParams = {}): Promise<ActivitySubmission[]> {
+  const page = await fetchAhaActivitySubmissionsPage(params)
+  return page.items
 }
 
 export async function submitAhaActivitySubmission(input: SubmitActivitySubmissionInput): Promise<ActivitySubmission> {
@@ -3413,6 +3457,9 @@ function normalizeCreatorOverview(raw: CreatorOverviewResponse): CreatorOverview
     totalEarningsCents: cleanNumber(raw.totalEarningsCents ?? raw.total_earnings_cents, 0),
     availableEarningsCents: cleanNumber(raw.availableEarningsCents ?? raw.available_earnings_cents, 0),
     paidEarningsCents: cleanNumber(raw.paidEarningsCents ?? raw.paid_earnings_cents, 0),
+    totalEarningsText: cleanText(raw.totalEarningsText ?? raw.total_earnings_text) || undefined,
+    availableEarningsText: cleanText(raw.availableEarningsText ?? raw.available_earnings_text) || undefined,
+    paidEarningsText: cleanText(raw.paidEarningsText ?? raw.paid_earnings_text) || undefined,
     payoutAccountConfigured: Boolean(raw.payoutAccountConfigured ?? raw.payout_account_configured),
   }
 }
@@ -3426,13 +3473,36 @@ function normalizeCreatorWork(raw: CreatorWorkResponse): CreatorWorkResponse {
     description: cleanText(raw.description) || null,
     coverUrl: cleanText(raw.coverUrl ?? raw.cover_url) || null,
     renderUrl: cleanText(raw.renderUrl ?? raw.render_url),
+    useUrl: cleanText(raw.useUrl ?? raw.use_url) || null,
+    workType: cleanText(raw.workType ?? raw.work_type) || 'AI_TOOL',
     visibility: raw.visibility || 'PRIVATE',
     consumedLychee: cleanNumber(raw.consumedLychee ?? raw.consumed_lychee, 0),
     grossRevenueCents: cleanNumber(raw.grossRevenueCents ?? raw.gross_revenue_cents, 0),
     platformCostCents: cleanNumber(raw.platformCostCents ?? raw.platform_cost_cents, 0),
     profitCents: cleanNumber(raw.profitCents ?? raw.profit_cents, 0),
     earningsCents: cleanNumber(raw.earningsCents ?? raw.earnings_cents, 0),
+    earningsText: cleanText(raw.earningsText ?? raw.earnings_text) || undefined,
     updatedAt: cleanText(raw.updatedAt ?? raw.updated_at),
+  }
+}
+
+function normalizeCreatorEarning(raw: CreatorEarningResponse): CreatorEarningResponse {
+  const grossLycheeAmount = cleanNumber(raw.grossLycheeAmount ?? raw.gross_lychee_amount, 0)
+  return {
+    id: cleanNumber(raw.id, 0),
+    toolId: cleanText(raw.toolId ?? raw.tool_id),
+    toolTitle: cleanText(raw.toolTitle ?? raw.tool_title),
+    consumerUserId: cleanNumber(raw.consumerUserId ?? raw.consumer_user_id, 0),
+    grossLycheeAmount,
+    consumedLychee: cleanNumber(raw.consumedLychee ?? raw.consumed_lychee, grossLycheeAmount),
+    grossRevenueCents: cleanNumber(raw.grossRevenueCents ?? raw.gross_revenue_cents, 0),
+    platformCostCents: cleanNumber(raw.platformCostCents ?? raw.platform_cost_cents, 0),
+    profitCents: cleanNumber(raw.profitCents ?? raw.profit_cents, 0),
+    creatorShareBps: cleanNumber(raw.creatorShareBps ?? raw.creator_share_bps, 0),
+    creatorAmountCents: cleanNumber(raw.creatorAmountCents ?? raw.creator_amount_cents, 0),
+    creatorAmountText: cleanText(raw.creatorAmountText ?? raw.creator_amount_text) || undefined,
+    status: raw.status || 'EARNED',
+    earnedAt: cleanText(raw.earnedAt ?? raw.earned_at),
   }
 }
 
@@ -3527,8 +3597,12 @@ export async function fetchCreatorEarnings(params: CreatorEarningsParams = {}): 
     page,
     size,
   )
-  if (!params.fresh) return cachedRequest(key, MINUTE, loader)
-  const value = await loader()
+  const normalizePage = async () => {
+    const value = await loader()
+    return { ...value, items: value.items.map(normalizeCreatorEarning) }
+  }
+  if (!params.fresh) return cachedRequest(key, MINUTE, normalizePage)
+  const value = await normalizePage()
   writeCache(key, value)
   return value
 }
@@ -3576,7 +3650,6 @@ export async function submitCreatorPayoutRequest(input: {
   const body: Record<string, unknown> = {}
   if (typeof input.amountCents === 'number') {
     body.amountCents = input.amountCents
-    body.amount_cents = input.amountCents
   }
   if (input.note?.trim()) body.note = input.note.trim()
   const value = normalizeCreatorPayoutRequest(await fetchJson<CreatorPayoutRequestResponse>('/api/creator/me/payout-requests', {

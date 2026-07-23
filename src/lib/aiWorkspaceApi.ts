@@ -13,9 +13,23 @@ export type AiToolVisibility = 'PRIVATE' | 'UNLISTED' | 'PUBLIC' | (string & {})
 export type AiToolCategory = 'ARTWORK' | 'PROFILE' | 'UTILITY' | 'GAME' | 'EXPERIMENT' | (string & {})
 export type AiToolGalleryTag = 'AI_TOOL' | 'PROFILE' | 'WEB_GAME' | 'ARTWORK' | 'EXPERIMENT' | (string & {})
 export type AiWorkspaceModelTier = 'FAST' | 'MEDIUM' | 'HIGH' | 'ULTRA' | (string & {})
+export type AiWorkspaceReasoningEffort = 'LOW' | 'MEDIUM' | 'HIGH' | (string & {})
 export type AiWorkspaceSort = 'updated_desc' | 'updated_asc' | 'created_desc' | 'created_asc' | 'title_asc' | 'title_desc'
 export type AiWorkspaceKind = 'CREATION' | 'SKILL_AUTHORING' | 'SKILL_USAGE' | (string & {})
 export type AiSkillCategory = 'ECOMMERCE_IMAGE' | 'WECHAT_LAYOUT' | 'DESIGN_RETOUCH' | 'DOCUMENT_WORKFLOW' | 'DATA_ANALYSIS' | 'OTHER' | (string & {})
+
+export type AiWorkspaceSourceSkill = {
+  skill_id?: string | null
+  skillId?: string | null
+  version_id?: string | null
+  versionId?: string | null
+  title?: string | null
+  description?: string | null
+  readme_md?: string | null
+  readmeMd?: string | null
+  readme_path?: string | null
+  readmePath?: string | null
+}
 
 export type AiWorkspaceProject = {
   workspace_id: string
@@ -23,13 +37,7 @@ export type AiWorkspaceProject = {
   description?: string | null
   ai_enabled?: boolean
   workspace_kind?: AiWorkspaceKind
-  source_skill?: {
-    skill_id?: string | null
-    skillId?: string | null
-    version_id?: string | null
-    versionId?: string | null
-    title?: string | null
-  } | null
+  source_skill?: AiWorkspaceSourceSkill | null
   cover_url: string | null
   status: AiWorkspaceStatus
   codex_thread_id: string | null
@@ -116,12 +124,22 @@ export type CreateAiWorkspaceInput = {
 export type AiWorkspaceModelOption = {
   tier: AiWorkspaceModelTier
   label: string
+  description?: string
+  default?: boolean
+}
+
+export type AiWorkspaceReasoningOption = {
+  effort: AiWorkspaceReasoningEffort
+  label: string
+  description?: string
   default?: boolean
 }
 
 export type AiWorkspaceModelOptionsResponse = {
   options: AiWorkspaceModelOption[]
   default_tier: AiWorkspaceModelTier
+  reasoning_options?: AiWorkspaceReasoningOption[]
+  default_reasoning_effort?: AiWorkspaceReasoningEffort
   min_charge_lychee: number
   billing_text: string
 }
@@ -129,6 +147,7 @@ export type AiWorkspaceModelOptionsResponse = {
 export type SendAiWorkspaceMessageInput = {
   prompt: string
   model_tier?: AiWorkspaceModelTier
+  reasoning_effort?: AiWorkspaceReasoningEffort
   mode?: string
   instructions?: string
   constraints?: string
@@ -146,6 +165,8 @@ export type SendAiWorkspaceMessageResponse = {
   run_id: string
   model_tier?: AiWorkspaceModelTier
   model_label?: string
+  reasoning_effort?: AiWorkspaceReasoningEffort
+  reasoning_label?: string
   mode?: string
   resume_mode?: string
   instructions?: string
@@ -245,6 +266,8 @@ export type UseAiSkillInput = {
   title?: string
   version_id?: string
   versionId?: string
+  force_new?: boolean
+  forceNew?: boolean
 }
 
 export type MoveAiWorkspaceFileInput = {
@@ -260,6 +283,20 @@ export type MoveAiWorkspaceFileResponse = {
   files: AiWorkspaceFile[]
 }
 
+export type SaveAiWorkspaceFileInput = {
+  path: string
+  content: string
+  expected_updated_at?: string | null
+  expectedUpdatedAt?: string | null
+}
+
+export type SaveAiWorkspaceFileResponse = {
+  path: string
+  size?: number
+  updated_at?: string
+  files: AiWorkspaceFile[]
+}
+
 export type DeleteAiWorkspaceFileResponse = {
   deleted_path: string
   deleted_count: number
@@ -269,6 +306,8 @@ export type DeleteAiWorkspaceFileResponse = {
 export type AiWorkspaceListParams = {
   keyword?: string
   status?: AiWorkspaceStatus
+  workspace_kind?: AiWorkspaceKind
+  workspaceKind?: AiWorkspaceKind
   page?: number
   size?: number
   sort?: AiWorkspaceSort
@@ -315,9 +354,58 @@ export type AiToolDetail = AiToolSummary & {
   }>
 }
 
+export type AiSkillDetail = {
+  skill_id: string
+  skillId?: string
+  post_id?: number | null
+  postId?: number | null
+  user_id?: number | null
+  userId?: number | null
+  workspace_id?: string | null
+  workspaceId?: string | null
+  title: string
+  description?: string | null
+  category?: AiSkillCategory | null
+  cover_url?: string | null
+  coverUrl?: string | null
+  visibility?: AiToolVisibility | null
+  active_version_id?: string | null
+  activeVersionId?: string | null
+  active_version_no?: number | null
+  activeVersionNo?: number | null
+  use_url?: string | null
+  useUrl?: string | null
+  has_readme?: boolean
+  hasReadme?: boolean
+  readme_path?: string | null
+  readmePath?: string | null
+  readme_md?: string | null
+  readmeMd?: string | null
+  file_count?: number
+  fileCount?: number
+  total_bytes?: number
+  totalBytes?: number
+  usage_count?: number
+  usageCount?: number
+  created_at?: string | null
+  createdAt?: string | null
+  updated_at?: string | null
+  updatedAt?: string | null
+}
+
 export type AiWorkspaceDownload = {
   blob: Blob
   filename: string
+}
+
+export type AiWorkspacePreviewDataRuntime = {
+  enabled?: boolean
+  mode?: string | null
+  tool_id?: string | null
+  toolId?: string | null
+  workspace_id?: string | null
+  workspaceId?: string | null
+  reason?: string | null
 }
 
 export type AiWorkspacePreviewToken = {
@@ -325,6 +413,8 @@ export type AiWorkspacePreviewToken = {
   preview_url: string
   expires_in_seconds: number
   expires_at: string
+  data_runtime?: AiWorkspacePreviewDataRuntime | null
+  dataRuntime?: AiWorkspacePreviewDataRuntime | null
 }
 
 export type AiRuntimeResponse = {
@@ -422,6 +512,20 @@ function buildRuntimeImageEditForm(payload: Record<string, unknown>) {
   return form
 }
 
+function buildRuntimeChatWithImagesForm(payload: Record<string, unknown>) {
+  const form = new FormData()
+  const requestId = readStringField(payload, 'request_id', 'requestId')
+  const agentId = readStringField(payload, 'agent_id', 'agentId')
+  const prompt = readStringField(payload, 'prompt')
+  if (requestId) form.append('request_id', requestId)
+  if (agentId) form.append('agent_id', agentId)
+  form.append('prompt', prompt)
+  runtimeImageFilesFromPayload(payload).forEach((file, index) => {
+    form.append('images', runtimeImageUploadBlob(file), runtimeImageUploadFilename(file, index))
+  })
+  return form
+}
+
 function hasAnyField(record: Record<string, unknown>, ...keys: string[]) {
   return keys.some((key) => Object.prototype.hasOwnProperty.call(record, key))
 }
@@ -485,6 +589,22 @@ function normalizePageResponse<T>(payload: unknown, page: number, size: number):
   return { items: [], page, size, total_elements: 0, total_pages: 0, has_next: false }
 }
 
+function normalizeAiWorkspaceSourceSkill(value: unknown): AiWorkspaceSourceSkill | null {
+  if (!isRecord(value)) return null
+  return {
+    skill_id: readNullableStringField(value, 'skill_id', 'skillId'),
+    skillId: readNullableStringField(value, 'skillId', 'skill_id'),
+    version_id: readNullableStringField(value, 'version_id', 'versionId'),
+    versionId: readNullableStringField(value, 'versionId', 'version_id'),
+    title: readNullableStringField(value, 'title'),
+    description: readNullableStringField(value, 'description'),
+    readme_md: readNullableStringField(value, 'readme_md', 'readmeMd'),
+    readmeMd: readNullableStringField(value, 'readmeMd', 'readme_md'),
+    readme_path: readNullableStringField(value, 'readme_path', 'readmePath'),
+    readmePath: readNullableStringField(value, 'readmePath', 'readme_path'),
+  }
+}
+
 function normalizeAiWorkspaceProject(value: unknown): AiWorkspaceProject | null {
   if (!isRecord(value)) return null
   if (isRecord(value.project)) {
@@ -501,7 +621,7 @@ function normalizeAiWorkspaceProject(value: unknown): AiWorkspaceProject | null 
       : undefined,
     ai_enabled: readOptionalBooleanField(value, 'ai_enabled', 'aiEnabled'),
     workspace_kind: readStringField(value, 'workspace_kind', 'workspaceKind') || 'CREATION',
-    source_skill: isRecord(value.source_skill) ? value.source_skill : isRecord(value.sourceSkill) ? value.sourceSkill : null,
+    source_skill: normalizeAiWorkspaceSourceSkill(value.source_skill) ?? normalizeAiWorkspaceSourceSkill(value.sourceSkill),
     cover_url: readNullableStringField(value, 'cover_url', 'coverUrl'),
     status: readStringField(value, 'status') || 'IDLE',
     codex_thread_id: readNullableStringField(value, 'codex_thread_id', 'codexThreadId'),
@@ -637,9 +757,11 @@ function parseSsePayload(parsed: { eventName: string; data: string; eventId: str
 export async function fetchAiWorkspaces(params: AiWorkspaceListParams = {}): Promise<PageResponse<AiWorkspaceProject>> {
   const page = params.page ?? 0
   const size = Math.max(1, Math.min(params.size ?? 20, 50))
+  const workspaceKind = params.workspace_kind ?? params.workspaceKind
   const query = buildQuery({
     keyword: params.keyword?.trim(),
     status: params.status,
+    workspace_kind: workspaceKind,
     page,
     size,
     sort: params.sort,
@@ -704,7 +826,9 @@ export async function fetchAiWorkspaceModelOptions(): Promise<AiWorkspaceModelOp
   const options = Array.isArray(payload.options) ? payload.options : []
   return {
     options,
-    default_tier: payload.default_tier || options.find((item) => item.default)?.tier || 'FAST',
+    default_tier: payload.default_tier || options.find((item) => item.default)?.tier || 'MEDIUM',
+    reasoning_options: Array.isArray(payload.reasoning_options) ? payload.reasoning_options : undefined,
+    default_reasoning_effort: payload.default_reasoning_effort,
     min_charge_lychee: typeof payload.min_charge_lychee === 'number' ? payload.min_charge_lychee : 1,
     billing_text: typeof payload.billing_text === 'string' ? payload.billing_text : '',
   }
@@ -730,6 +854,7 @@ export async function sendAiWorkspaceMessage(
     body: JSON.stringify({
       prompt: payload.prompt,
       model_tier: payload.model_tier || undefined,
+      reasoning_effort: payload.reasoning_effort || undefined,
       mode: payload.mode?.trim() || undefined,
       instructions: payload.instructions?.trim() || undefined,
       constraints: payload.constraints?.trim() || undefined,
@@ -791,6 +916,26 @@ export async function fetchAiWorkspaceFile(workspaceId: string, path: string): P
   const query = buildQuery({ path })
   const res = await apiRawFetch(workspacePath(workspaceId, `/file?${query}`))
   return res.text()
+}
+
+export async function saveAiWorkspaceFile(
+  workspaceId: string,
+  input: SaveAiWorkspaceFileInput,
+): Promise<SaveAiWorkspaceFileResponse> {
+  const payload = await apiFetch(workspacePath(workspaceId, '/file'), {
+    method: 'PUT',
+    body: JSON.stringify({
+      path: input.path,
+      content: input.content,
+      expected_updated_at: input.expected_updated_at ?? input.expectedUpdatedAt ?? undefined,
+    }),
+  }) as Partial<SaveAiWorkspaceFileResponse>
+  return {
+    path: payload.path ?? input.path,
+    size: typeof payload.size === 'number' ? payload.size : undefined,
+    updated_at: payload.updated_at,
+    files: normalizeAiWorkspaceFiles(payload.files),
+  }
 }
 
 export async function deleteAiWorkspaceFile(workspaceId: string, path: string): Promise<DeleteAiWorkspaceFileResponse> {
@@ -892,6 +1037,31 @@ export async function publishAiSkill(
   })) as PublishAiSkillResponse
 }
 
+export async function fetchAiSkillDetail(skillId: string): Promise<AiSkillDetail> {
+  if (!skillId.trim()) throw new Error('AI_SKILL_ID_REQUIRED')
+  const payload = await apiFetch(`/api/ai-skills/${encodeURIComponent(skillId.trim())}`)
+  if (!isRecord(payload)) throw new Error('AI_SKILL_DETAIL_INVALID')
+  const normalized: AiSkillDetail = {
+    ...(payload as AiSkillDetail),
+    skill_id: readStringField(payload, 'skill_id', 'skillId', 'id'),
+    skillId: readStringField(payload, 'skillId', 'skill_id', 'id') || undefined,
+    title: readStringField(payload, 'title') || '',
+    description: readNullableStringField(payload, 'description'),
+    cover_url: readNullableStringField(payload, 'cover_url', 'coverUrl'),
+    coverUrl: readNullableStringField(payload, 'coverUrl', 'cover_url'),
+    active_version_id: readNullableStringField(payload, 'active_version_id', 'activeVersionId'),
+    activeVersionId: readNullableStringField(payload, 'activeVersionId', 'active_version_id'),
+    use_url: readNullableStringField(payload, 'use_url', 'useUrl'),
+    useUrl: readNullableStringField(payload, 'useUrl', 'use_url'),
+    readme_path: readNullableStringField(payload, 'readme_path', 'readmePath'),
+    readmePath: readNullableStringField(payload, 'readmePath', 'readme_path'),
+    readme_md: readNullableStringField(payload, 'readme_md', 'readmeMd'),
+    readmeMd: readNullableStringField(payload, 'readmeMd', 'readme_md'),
+  }
+  if (!normalized.skill_id) throw new Error('AI_SKILL_DETAIL_INVALID')
+  return normalized
+}
+
 export async function useAiSkill(useUrl: string | undefined, input: UseAiSkillInput = {}): Promise<AiWorkspaceProject> {
   if (!useUrl?.trim()) throw new Error('Skill 使用入口不存在')
   const payload = await apiFetch(useUrl.trim(), {
@@ -899,12 +1069,19 @@ export async function useAiSkill(useUrl: string | undefined, input: UseAiSkillIn
     body: JSON.stringify({
       title: input.title?.trim() || undefined,
       version_id: input.version_id || input.versionId || undefined,
+      force_new: input.force_new ?? input.forceNew,
     }),
   })
   return normalizeAiWorkspaceProjectOrThrow(payload)
 }
 
 export async function runAiWorkspaceRuntimeChat(workspaceId: string, payload: Record<string, unknown>): Promise<AiRuntimeResponse> {
+  if (runtimeImagePayloadHasFiles(payload)) {
+    return normalizeAiRuntimeResponse(await apiFetch(workspacePath(workspaceId, '/runtime/chat-with-images'), {
+      method: 'POST',
+      body: buildRuntimeChatWithImagesForm(payload),
+    }))
+  }
   return normalizeAiRuntimeResponse(await apiFetch(workspacePath(workspaceId, '/runtime/chat'), {
     method: 'POST',
     body: JSON.stringify(payload),

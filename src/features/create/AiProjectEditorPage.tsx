@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ClipboardEvent as ReactClipboardEvent, type CSSProperties, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ClipboardEvent as ReactClipboardEvent, type CSSProperties, type DragEvent as ReactDragEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import {
   ArrowLeft,
   ArrowUp,
@@ -20,7 +20,6 @@ import {
   Lock,
   Maximize2,
   Minimize2,
-  MoreHorizontal,
   Plus,
   RefreshCw,
   Sparkles,
@@ -44,44 +43,49 @@ import {
   fetchAiWorkspaceFile,
   fetchAiWorkspaceFiles,
   fetchAiWorkspaceModelOptions,
+  fetchAiSkillDetail,
   generateAiWorkspaceImage,
   moveAiWorkspaceFile,
   publishAiWorkspace,
   publishAiSkill,
   runAiWorkspaceRuntimeChat,
   runAiWorkspaceRuntimeImage,
+  saveAiWorkspaceFile,
   sendAiWorkspaceMessage,
   stopAiWorkspace,
   streamAiWorkspace,
   uploadAiWorkspaceFiles,
-  updateAiWorkspaceAiEnabled,
   updateAiWorkspaceDescription,
   updateAiWorkspaceTitle,
   type AiSkillCategory,
   type AiToolGalleryTag,
   type AiToolVisibility,
   type AiWorkspaceModelOption,
+  type AiWorkspaceModelOptionsResponse,
   type AiWorkspaceModelTier,
+  type AiWorkspaceReasoningEffort,
+  type AiWorkspaceReasoningOption,
   type AiWorkspaceEvent,
   type AiWorkspaceFile,
   type AiWorkspaceContextPath,
+  type AiWorkspacePreviewDataRuntime,
   type AiWorkspacePreviewToken,
   type AiWorkspaceProject,
+  type AiSkillDetail,
   type PublishAiSkillResponse,
   type PublishAiWorkspaceResponse,
 } from '../../lib/aiWorkspaceApi'
 import {
+  bindLycheeAiRuntimeBridge,
   isLycheeRuntimeAuthError,
-  isLycheeRuntimeRequestMessage,
   installLycheeRuntimeApi,
   lycheeRuntimePayloadWithRequestId,
   lycheeRuntimeRemainingBalance,
   normalizeLycheeRuntimeError,
   readLycheeRuntimeCapabilities,
-  runtimeErrorCodeFromMessage,
   type LycheeRuntimeRequestMessage,
-  type LycheeRuntimeResponseMessage,
 } from '../../lib/aiRuntimeBridge'
+import { bindLycheeDbBridge, type DataRuntimeMode } from '../../lib/lycheeDbBridge'
 import skillTutorialHtml from './tutorials/skills-workbench.html?raw'
 
 type EditorView = 'preview' | 'code' | 'logs' | 'tutorial'
@@ -247,16 +251,12 @@ type ComposeImageDraft = {
   previewUrl: string
 }
 
-type FileDeleteMenuState = {
+type FileContextMenuState = {
   path: string
-  confirming: boolean
-}
-
-type FileMoveDialogState = {
-  path: string
-  mode: 'rename' | 'move'
-  targetPath: string
-  overwriteConfirming: boolean
+  x: number
+  y: number
+  mode: 'actions' | 'rename' | 'delete'
+  renameValue: string
 }
 
 type WorkspaceDownloadCacheEntry = {
@@ -272,35 +272,6 @@ type ImagePreviewLocalCacheEntry = {
   size: number | null
   updatedAt: string
   dataUrl: string
-}
-
-type SkillImportFile = File & {
-  webkitRelativePath?: string
-}
-
-type WorkspaceDropFileEntry = {
-  isFile: true
-  isDirectory: false
-  name: string
-  file: (success: (file: File) => void, error?: (error: DOMException) => void) => void
-}
-
-type WorkspaceDropDirectoryEntry = {
-  isFile: false
-  isDirectory: true
-  name: string
-  createReader: () => {
-    readEntries: (
-      success: (entries: WorkspaceDropEntry[]) => void,
-      error?: (error: DOMException) => void,
-    ) => void
-  }
-}
-
-type WorkspaceDropEntry = WorkspaceDropFileEntry | WorkspaceDropDirectoryEntry
-
-type DataTransferItemWithEntry = DataTransferItem & {
-  webkitGetAsEntry?: () => unknown
 }
 
 type FileTreeRow = {
@@ -321,7 +292,7 @@ type PreviewRefreshMode = 'immediate' | 'queued' | 'token'
 
 const terminalEventTypes = new Set(['run_complete', 'run_failed', 'stopped', 'error'])
 const visibleMessageTypes = new Set(['system', 'user', 'codex', 'run_start', 'run_complete', 'run_failed', 'error', 'stopped'])
-const textFilePattern = /\.(html?|css|m?js|json|txt|csv|svg|md|xml|yml|yaml)$/i
+const textFilePattern = /\.(html?|css|m?js|json|txt|csv|svg|mdx?|xml|yml|yaml)$/i
 const imageFilePattern = /\.(png|jpe?g|webp|gif|avif|svg)$/i
 const staticToolMode = 'static-tool'
 const staticToolConstraints = '只生成静态前端文件，不要创建后端服务。'
@@ -329,7 +300,8 @@ const defaultImageUploadTargetPath = 'assets/uploads'
 const defaultImageGenerateTargetPath = 'assets/generated'
 const defaultCoverUploadTargetPath = 'assets/covers'
 const composeImageMaxCount = 9
-const modelTierLocalStoragePrefix = 'aha:ai-workspace-model-tier:'
+const modelTierLocalStoragePrefix = 'aha:ai-workspace-model-tier-v2:'
+const reasoningEffortLocalStoragePrefix = 'aha:ai-workspace-reasoning-effort-v2:'
 const workspaceLastEventIdLocalStoragePrefix = 'aha:ai-workspace-last-event-id:'
 const imagePreviewLocalStoragePrefix = 'aha:ai-workspace-image-preview:'
 const imagePreviewCacheMaxAgeMs = 7 * 24 * 60 * 60 * 1000
@@ -338,20 +310,19 @@ const imagePreviewCacheMaxChars = 8_000_000
 const fileActivityStatusMaxAgeMs = 45_000
 const runProgressStatusMaxAgeMs = 45_000
 const assistantOutputStatusMaxAgeMs = 1_800
+const skillReadmePath = 'skills/README.md'
 const imagePreviewInflight = new Map<string, Promise<string>>()
 const imagePreviewUrlCache = new Map<string, { url: string; expiresAtMs: number; size: number | null }>()
 const imagePreviewLoadTimeoutMs = 12_000
 const previewTokenInflight = new Map<string, Promise<AiWorkspacePreviewToken>>()
-const previewTokenCache = new Map<string, { token: string; expiresAtMs: number }>()
+const previewTokenCache = new Map<string, {
+  token: string
+  expiresAtMs: number
+  dataRuntime: AiWorkspacePreviewDataRuntime | null
+}>()
 const previewTokenRenewBeforeMs = 5 * 60 * 1000
 const previewTokenRenewRetryMs = 60 * 1000
 const previewInvalidReloadCooldownMs = 15_000
-const modelTierHints: Record<string, string> = {
-  MEDIUM: '适合轻量任务',
-  HIGH: '适合中等任务的智能',
-  ULTRA: '最智能，最昂贵',
-}
-
 const visibilityOptions: Array<{ value: AiToolVisibility; label: string; icon: typeof Lock }> = [
   { value: 'PRIVATE', label: '私有', icon: Lock },
   { value: 'UNLISTED', label: '不进广场', icon: GlobeLock },
@@ -439,6 +410,34 @@ function isRunningStatus(status: string | null | undefined) {
 
 function workspaceKind(project: AiWorkspaceProject | null) {
   return String(project?.workspace_kind ?? 'CREATION').toUpperCase()
+}
+
+function sourceSkillIdFromProject(project: AiWorkspaceProject | null) {
+  return (project?.source_skill?.skill_id || project?.source_skill?.skillId || '').trim()
+}
+
+function sourceSkillReadmeFromProject(project: AiWorkspaceProject | null) {
+  return (project?.source_skill?.readme_md || project?.source_skill?.readmeMd || '').trim()
+}
+
+function sourceSkillReadmePathFromProject(project: AiWorkspaceProject | null) {
+  return (project?.source_skill?.readme_path || project?.source_skill?.readmePath || 'README.md').trim() || 'README.md'
+}
+
+function sourceSkillTitleFromProject(project: AiWorkspaceProject | null) {
+  return (project?.source_skill?.title || '').trim()
+}
+
+function skillDetailReadme(detail: AiSkillDetail | null) {
+  return (detail?.readme_md || detail?.readmeMd || '').trim()
+}
+
+function skillDetailReadmePath(detail: AiSkillDetail | null) {
+  return (detail?.readme_path || detail?.readmePath || 'README.md').trim() || 'README.md'
+}
+
+function skillDetailTitle(detail: AiSkillDetail | null) {
+  return (detail?.title || '').trim()
 }
 
 function buildMoveTarget(sourcePath: string, targetDirectoryPath: string) {
@@ -609,85 +608,6 @@ function cleanProjectPath(value: string | null | undefined) {
     .join('/')
 }
 
-function shouldOpenSkillImportGuide() {
-  if (typeof window === 'undefined') return false
-  return new URLSearchParams(window.location.search).get('skillImport') === '1'
-}
-
-function clearSkillImportGuideParam() {
-  if (typeof window === 'undefined') return
-  const params = new URLSearchParams(window.location.search)
-  if (!params.has('skillImport')) return
-  params.delete('skillImport')
-  const nextSearch = params.toString()
-  window.history.replaceState({}, '', `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`)
-}
-
-function fileWithRelativePath(file: File, relativePath: string): SkillImportFile {
-  if (!relativePath) return file as SkillImportFile
-  Object.defineProperty(file, 'webkitRelativePath', {
-    configurable: true,
-    value: cleanProjectPath(relativePath),
-  })
-  return file as SkillImportFile
-}
-
-function readFileEntry(entry: WorkspaceDropFileEntry, relativePath: string) {
-  return new Promise<SkillImportFile>((resolve, reject) => {
-    entry.file(
-      (file) => resolve(fileWithRelativePath(file, relativePath)),
-      reject,
-    )
-  })
-}
-
-function readDirectoryEntries(entry: WorkspaceDropDirectoryEntry) {
-  const reader = entry.createReader()
-  const entries: WorkspaceDropEntry[] = []
-  return new Promise<WorkspaceDropEntry[]>((resolve, reject) => {
-    const readBatch = () => {
-      reader.readEntries(
-        (batch) => {
-          if (!batch.length) {
-            resolve(entries)
-            return
-          }
-          entries.push(...batch)
-          readBatch()
-        },
-        reject,
-      )
-    }
-    readBatch()
-  })
-}
-
-async function readDroppedEntryFiles(entry: WorkspaceDropEntry, parentPath = ''): Promise<SkillImportFile[]> {
-  const nextPath = cleanProjectPath(parentPath ? `${parentPath}/${entry.name}` : entry.name)
-  if (entry.isFile) return [await readFileEntry(entry, nextPath)]
-  const children = await readDirectoryEntries(entry)
-  const nested = await Promise.all(children.map((child) => readDroppedEntryFiles(child, nextPath)))
-  return nested.flat()
-}
-
-function workspaceDropEntryFromItem(item: DataTransferItem) {
-  const entry = (item as DataTransferItemWithEntry).webkitGetAsEntry?.()
-  if (!entry || typeof entry !== 'object') return null
-  const value = entry as Partial<WorkspaceDropEntry>
-  if (value.isFile === true && value.isDirectory === false && typeof value.name === 'string' && typeof value.file === 'function') return value as WorkspaceDropEntry
-  if (value.isDirectory === true && value.isFile === false && typeof value.name === 'string' && typeof value.createReader === 'function') return value as WorkspaceDropEntry
-  return null
-}
-
-async function droppedFilesFromDataTransfer(dataTransfer: DataTransfer) {
-  const entries = Array.from(dataTransfer.items)
-    .map(workspaceDropEntryFromItem)
-    .filter((entry): entry is WorkspaceDropEntry => Boolean(entry))
-  if (!entries.length) return Array.from(dataTransfer.files) as SkillImportFile[]
-  const files = await Promise.all(entries.map((entry) => readDroppedEntryFiles(entry)))
-  return files.flat()
-}
-
 function sortFiles(files: AiWorkspaceFile[]) {
   return [...files].sort((left, right) => {
     if (left.type !== right.type) return left.type === 'dir' ? -1 : 1
@@ -737,6 +657,10 @@ function workspaceFileContextType(file: AiWorkspaceFile): AiWorkspaceContextPath
 function workspaceContextToken(file: AiWorkspaceFile) {
   const path = cleanProjectPath(file.path)
   return `@${file.type === 'dir' ? `${path}/` : path}`
+}
+
+function isMarkdownWorkspacePath(path: string) {
+  return /\.mdx?$/i.test(cleanProjectPath(path))
 }
 
 function contextTriggerRange(value: string, caretPosition: number | null | undefined) {
@@ -881,12 +805,13 @@ function pickPublishEntry(files: AiWorkspaceFile[]) {
   return { sourceDir: undefined, entryPath: undefined }
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value && typeof value === 'object' && !Array.isArray(value))
+function hasSkillReadme(files: AiWorkspaceFile[]) {
+  const requiredPath = skillReadmePath.toLowerCase()
+  return files.some((file) => file.type === 'file' && cleanProjectPath(file.path).toLowerCase() === requiredPath)
 }
 
-function isMessageEventSourceWindow(source: MessageEventSource | null): source is Window {
-  return Boolean(source && typeof (source as Window).postMessage === 'function' && 'closed' in source)
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value))
 }
 
 function readPayloadItem(event: AiWorkspaceEvent) {
@@ -1112,6 +1037,10 @@ function modelTierLocalStorageKey(workspaceId: string) {
   return `${modelTierLocalStoragePrefix}${encodeURIComponent(workspaceId)}`
 }
 
+function reasoningEffortLocalStorageKey(workspaceId: string) {
+  return `${reasoningEffortLocalStoragePrefix}${encodeURIComponent(workspaceId)}`
+}
+
 function workspaceLastEventIdLocalStorageKey(workspaceId: string) {
   return `${workspaceLastEventIdLocalStoragePrefix}${encodeURIComponent(workspaceId)}`
 }
@@ -1138,8 +1067,27 @@ function readWorkspaceModelTier(workspaceId: string, options: AiWorkspaceModelOp
   if (!workspaceId || !canUseLocalStorage()) return ''
   try {
     const tier = window.localStorage.getItem(modelTierLocalStorageKey(workspaceId))
-    if (!tier || !options.some((option) => option.tier === tier)) return ''
+    if (!tier) return ''
+    if (!options.some((option) => option.tier === tier)) {
+      window.localStorage.removeItem(modelTierLocalStorageKey(workspaceId))
+      return ''
+    }
     return tier as AiWorkspaceModelTier
+  } catch {
+    return ''
+  }
+}
+
+function readWorkspaceReasoningEffort(workspaceId: string, options: AiWorkspaceReasoningOption[]) {
+  if (!workspaceId || !canUseLocalStorage()) return ''
+  try {
+    const effort = window.localStorage.getItem(reasoningEffortLocalStorageKey(workspaceId))
+    if (!effort) return ''
+    if (!options.some((option) => option.effort === effort)) {
+      window.localStorage.removeItem(reasoningEffortLocalStorageKey(workspaceId))
+      return ''
+    }
+    return effort as AiWorkspaceReasoningEffort
   } catch {
     return ''
   }
@@ -1154,10 +1102,26 @@ function writeWorkspaceModelTier(workspaceId: string, tier: AiWorkspaceModelTier
   }
 }
 
+function writeWorkspaceReasoningEffort(workspaceId: string, effort: AiWorkspaceReasoningEffort | '') {
+  if (!workspaceId || !canUseLocalStorage()) return
+  try {
+    if (effort) window.localStorage.setItem(reasoningEffortLocalStorageKey(workspaceId), effort)
+    else window.localStorage.removeItem(reasoningEffortLocalStorageKey(workspaceId))
+  } catch {
+    // Reasoning selection persistence is best-effort.
+  }
+}
+
 function visibleModelOptions(options: AiWorkspaceModelOption[]) {
-  return options
-    .filter((option) => option.tier !== 'FAST')
-    .map((option) => option.tier === 'MEDIUM' ? { ...option, label: '低' } : option)
+  const names: Record<string, string> = {
+    MEDIUM: 'GPT 5.6 Luna',
+    HIGH: 'GPT 5.6 Terra',
+    ULTRA: 'GPT 5.6 Sol',
+  }
+  return options.map((option) => ({
+    ...option,
+    label: names[option.tier] ?? option.label,
+  }))
 }
 
 function modelTierFromWorkspaceEvents(events: AiWorkspaceEvent[], options: AiWorkspaceModelOption[]) {
@@ -1180,14 +1144,44 @@ function modelTierFromWorkspaceMessages(events: AiWorkspaceEvent[], options: AiW
   return ''
 }
 
+function reasoningEffortFromWorkspaceEvents(events: AiWorkspaceEvent[], options: AiWorkspaceReasoningOption[]) {
+  for (let index = events.length - 1; index >= 0; index -= 1) {
+    const payload = events[index].payload
+    if (!isRecord(payload)) continue
+    const effort = [payload.reasoning_effort, payload.reasoningEffort, payload.effort].find((value): value is string => (
+      typeof value === 'string' && options.some((option) => option.effort === value)
+    ))
+    if (effort) return effort as AiWorkspaceReasoningEffort
+  }
+  return ''
+}
+
+function reasoningEffortFromWorkspaceMessages(events: AiWorkspaceEvent[], options: AiWorkspaceReasoningOption[]) {
+  for (let index = events.length - 1; index >= 0; index -= 1) {
+    if (events[index].type !== 'user') continue
+    return reasoningEffortFromWorkspaceEvents(events.slice(index), options)
+  }
+  return ''
+}
+
 function preferredDefaultModelTier(
   options: AiWorkspaceModelOption[],
   defaultTier: AiWorkspaceModelTier | '',
 ) {
-  const high = options.find((option) => option.tier === 'HIGH')?.tier
-  if (high) return high
+  const sol = options.find((option) => option.tier === 'ULTRA')?.tier
+  if (sol) return sol
   if (defaultTier && options.some((option) => option.tier === defaultTier)) return defaultTier
   return options.find((option) => option.default)?.tier || options[0]?.tier || ''
+}
+
+function preferredDefaultReasoningEffort(
+  options: AiWorkspaceReasoningOption[],
+  defaultEffort: AiWorkspaceReasoningEffort | '',
+) {
+  const standard = options.find((option) => option.effort === 'MEDIUM')?.effort
+  if (standard) return standard
+  if (defaultEffort && options.some((option) => option.effort === defaultEffort)) return defaultEffort
+  return options.find((option) => option.default)?.effort || options[0]?.effort || ''
 }
 
 function imagePreviewLocalCacheKey(workspaceId: string, image: ImageResultDisplay) {
@@ -1288,11 +1282,22 @@ function previewEntryUrlFromToken(preview: AiWorkspacePreviewToken, workspaceId:
   return new URL(stablePath, window.location.origin).href
 }
 
-function rememberPreviewToken(workspaceId: string, token: string, expiresInSeconds: number) {
-  if (!workspaceId || !token) return
+function previewDataRuntimeFromToken(preview: AiWorkspacePreviewToken) {
+  return preview.data_runtime ?? preview.dataRuntime ?? null
+}
+
+function dbModeFromPreviewRuntime(runtime: AiWorkspacePreviewDataRuntime | null): DataRuntimeMode | null {
+  const toolId = runtime?.tool_id ?? runtime?.toolId ?? ''
+  if (!runtime?.enabled || runtime.mode !== 'TOOL' || !toolId.trim()) return null
+  return { kind: 'tool', toolId: toolId.trim() }
+}
+
+function rememberPreviewToken(workspaceId: string, preview: AiWorkspacePreviewToken) {
+  if (!workspaceId || !preview.preview_token) return
   previewTokenCache.set(workspaceId, {
-    token,
-    expiresAtMs: Date.now() + Math.max(0, expiresInSeconds) * 1000,
+    token: preview.preview_token,
+    expiresAtMs: Date.now() + Math.max(0, preview.expires_in_seconds) * 1000,
+    dataRuntime: previewDataRuntimeFromToken(preview),
   })
 }
 
@@ -1316,13 +1321,14 @@ async function getAiWorkspacePreviewTokenDetail(workspaceId: string, options: { 
       preview_url: previewUrlFromToken(workspaceId, '', cached.token),
       expires_in_seconds: Math.max(1, Math.floor((cached.expiresAtMs - Date.now()) / 1000)),
       expires_at: new Date(cached.expiresAtMs).toISOString(),
+      data_runtime: cached.dataRuntime,
     } satisfies AiWorkspacePreviewToken
   }
   const current = previewTokenInflight.get(workspaceId)
   if (current) return current
   const request = createAiWorkspacePreviewToken(workspaceId)
     .then((preview) => {
-      rememberPreviewToken(workspaceId, preview.preview_token, preview.expires_in_seconds)
+      rememberPreviewToken(workspaceId, preview)
       return preview
     })
     .finally(() => {
@@ -2956,6 +2962,11 @@ function friendlyError(error: unknown) {
   if (raw.includes('AI_WORKSPACE_DISABLED')) return 'AI 工作区暂未开放，后端开关打开后才能使用。'
   if (raw.includes('AI_WORKSPACE_RUNNING')) return '当前工作区已经有任务在运行。'
   if (raw.includes('AI_WORKSPACE_RUNNING_LIMIT')) return '当前账号已经有工作区任务在运行。'
+  if (raw.includes('AI_WORKSPACE_MODEL_INVALID')) return '模型选项已更新，请重新选择后发送。'
+  if (raw.includes('AI_WORKSPACE_REASONING_EFFORT_INVALID')) return '推理强度选项已更新，请重新选择后发送。'
+  if (raw.includes('AI_WORKSPACE_FILE_CONFLICT') || raw.includes('EXPECTED_UPDATED_AT') || raw.includes('DATA_CONFLICT')) return '文件已被其他操作更新，请重新打开后再保存。'
+  if (raw.includes('AI_WORKSPACE_PROTECTED_PATH')) return '系统目录或平台配置文件不能直接编辑。'
+  if (raw.includes('AI_WORKSPACE_FILE_NOT_FOUND')) return '文件不存在，请刷新文件树后重试。'
   if (raw.includes('AI_WORKSPACE_BINARY_FILE')) return '这个文件不是文本文件，可以下载后查看。'
   if (raw.includes('AI_WORKSPACE_FILE_TOO_LARGE')) return '这个文件太大，不能直接预览。'
   if (raw.includes('AI_WORKSPACE_PREVIEW_TOKEN_INVALID')) return '预览链接已过期，请刷新预览。'
@@ -3037,18 +3048,23 @@ export function AiProjectEditorPage({
   const [collapsedFileDirs, setCollapsedFileDirs] = useState<Set<string>>(() => new Set())
   const [selectedPath, setSelectedPath] = useState('')
   const [selectedContent, setSelectedContent] = useState<string | null>('')
+  const [selectedOriginalContent, setSelectedOriginalContent] = useState<string | null>('')
+  const [selectedFileLoading, setSelectedFileLoading] = useState(false)
+  const [selectedFileSaving, setSelectedFileSaving] = useState(false)
+  const [selectedFileSaveError, setSelectedFileSaveError] = useState('')
   const [selectedImagePreviewUrl, setSelectedImagePreviewUrl] = useState('')
   const [selectedImageLoading, setSelectedImageLoading] = useState(false)
   const [fileReadError, setFileReadError] = useState('')
-  const [fileDeleteMenu, setFileDeleteMenu] = useState<FileDeleteMenuState | null>(null)
+  const [fileContextMenu, setFileContextMenu] = useState<FileContextMenuState | null>(null)
   const [fileDeletingPath, setFileDeletingPath] = useState('')
-  const [fileMoveDialog, setFileMoveDialog] = useState<FileMoveDialogState | null>(null)
   const [fileMovingPath, setFileMovingPath] = useState('')
   const [fileDraggingPath, setFileDraggingPath] = useState('')
   const [contextMenuOpen, setContextMenuOpen] = useState(false)
+  const [contextActiveIndex, setContextActiveIndex] = useState(0)
   const [contextPaths, setContextPaths] = useState<AiWorkspaceContextPath[]>([])
   const [contextCaret, setContextCaret] = useState<number | null>(null)
   const [previewEntryUrl, setPreviewEntryUrl] = useState('')
+  const [previewDataRuntime, setPreviewDataRuntime] = useState<AiWorkspacePreviewDataRuntime | null>(null)
   const [previewError, setPreviewError] = useState('')
   const [previewReloadNonce, setPreviewReloadNonce] = useState(0)
   const [previewVersion, setPreviewVersion] = useState('')
@@ -3062,19 +3078,19 @@ export function AiProjectEditorPage({
   const [lycheeLoading, setLycheeLoading] = useState(false)
   const [modelOptions, setModelOptions] = useState<AiWorkspaceModelOption[]>([])
   const [selectedModelTier, setSelectedModelTier] = useState<AiWorkspaceModelTier | ''>('')
+  const [reasoningOptions, setReasoningOptions] = useState<AiWorkspaceReasoningOption[]>([])
+  const [selectedReasoningEffort, setSelectedReasoningEffort] = useState<AiWorkspaceReasoningEffort | ''>('')
   const [modelMenuOpen, setModelMenuOpen] = useState(false)
   const [modelOptionsError, setModelOptionsError] = useState('')
   const [showDebugLogs, setShowDebugLogs] = useState(false)
   const [imageMenuOpen, setImageMenuOpen] = useState(false)
   const [fileUploading, setFileUploading] = useState(false)
-  const [skillImportOpen, setSkillImportOpen] = useState(false)
-  const [skillImportDragActive, setSkillImportDragActive] = useState(false)
+  const [skillUsageDetail, setSkillUsageDetail] = useState<AiSkillDetail | null>(null)
+  const [skillUsageReadmeLoading, setSkillUsageReadmeLoading] = useState(false)
+  const [skillUsageReadmeError, setSkillUsageReadmeError] = useState('')
   const [imageUploading, setImageUploading] = useState(false)
   const [imageGenerateOpen, setImageGenerateOpen] = useState(false)
   const [imageGenerating, setImageGenerating] = useState(false)
-  const [moreMenuOpen, setMoreMenuOpen] = useState(false)
-  const [aiEnableConfirmOpen, setAiEnableConfirmOpen] = useState(false)
-  const [aiEnabling, setAiEnabling] = useState(false)
   const [runtimeConfigDetected, setRuntimeConfigDetected] = useState(false)
   const [composeImages, setComposeImages] = useState<ComposeImageDraft[]>([])
   const [composeDragActive, setComposeDragActive] = useState(false)
@@ -3105,14 +3121,13 @@ export function AiProjectEditorPage({
   const lastPublishedSignatureRef = useRef('')
   const streamAbortRef = useRef<AbortController | null>(null)
   const workspaceFileInputRef = useRef<HTMLInputElement | null>(null)
-  const skillImportInputRef = useRef<HTMLInputElement | null>(null)
-  const skillImportPendingRef = useRef(shouldOpenSkillImportGuide())
+  const workspaceFolderInputRef = useRef<HTMLInputElement | null>(null)
   const imageInputRef = useRef<HTMLInputElement | null>(null)
   const imageToolsRef = useRef<HTMLDivElement | null>(null)
-  const moreMenuRef = useRef<HTMLDivElement | null>(null)
   const coverInputRef = useRef<HTMLInputElement | null>(null)
   const publishCoverRef = useRef<PublishCoverDraft | null>(null)
   const composeTextareaRef = useRef<HTMLTextAreaElement | null>(null)
+  const contextOptionRefs = useRef<Array<HTMLButtonElement | null>>([])
   const composeImagesRef = useRef<ComposeImageDraft[]>([])
   const sentImagePreviewUrlsRef = useRef<Set<string>>(new Set())
   const selectedImagePreviewUrlRef = useRef('')
@@ -3134,6 +3149,8 @@ export function AiProjectEditorPage({
   const filesByPathRef = useRef(new Map<string, AiWorkspaceFile>())
   const selectedPathRef = useRef('')
   const selectedFileLoadIdRef = useRef(0)
+  const defaultViewWorkspaceRef = useRef('')
+  const skillUsageReadmeRequestRef = useRef(0)
   const seenEventIdsRef = useRef(new Set<string>())
   const threadShouldStickToBottomRef = useRef(true)
   const lycheeRequestIdRef = useRef(0)
@@ -3158,10 +3175,23 @@ export function AiProjectEditorPage({
   const sortedFiles = useMemo(() => sortFiles(files), [files])
   const fileTreeRows = useMemo(() => buildFileTreeRows(files, collapsedFileDirs), [collapsedFileDirs, files])
   const selectedFile = sortedFiles.find((file) => file.path === selectedPath) ?? null
+  const fileContextTarget = fileContextMenu
+    ? sortedFiles.find((file) => file.path === fileContextMenu.path) ?? null
+    : null
   const currentWorkspaceKind = workspaceKind(project)
   const isSkillAuthoringWorkspace = currentWorkspaceKind === 'SKILL_AUTHORING'
   const isSkillUsageWorkspace = currentWorkspaceKind === 'SKILL_USAGE'
+  const canShowSkillTutorial = isSkillAuthoringWorkspace || isSkillUsageWorkspace
+  const sourceSkillId = sourceSkillIdFromProject(project)
+  const sourceSkillReadmeMd = sourceSkillReadmeFromProject(project)
+  const skillUsageReadmeMd = sourceSkillReadmeMd || skillDetailReadme(skillUsageDetail)
+  const skillUsageReadmePath = sourceSkillReadmeMd ? sourceSkillReadmePathFromProject(project) : skillDetailReadmePath(skillUsageDetail)
+  const skillUsageTutorialTitle = sourceSkillTitleFromProject(project) || skillDetailTitle(skillUsageDetail) || projectTitle
   const canManageFiles = Boolean(workspaceId) && !running
+  const selectedFileIsText = Boolean(selectedFile?.type === 'file' && selectedPath && isLikelyTextFile(selectedPath))
+  const selectedFileIsMarkdown = isMarkdownWorkspacePath(selectedPath)
+  const selectedFileCanEdit = Boolean(selectedFileIsText && !isProtectedWorkspacePath(selectedPath))
+  const selectedFileDirty = Boolean(selectedFileCanEdit && selectedContent !== null && selectedOriginalContent !== null && selectedContent !== selectedOriginalContent)
   const threadItems = useMemo(() => visibleThreadItems(threadItemsFromEvents(events, running, nowMs)), [events, nowMs, running])
   const liveRunningStatus = useMemo(
     () => liveRunningStatusFromThread(events, threadItems, running, nowMs, currentFileActivity),
@@ -3176,15 +3206,22 @@ export function AiProjectEditorPage({
   const selectedModelOption = useMemo(() => (
     modelOptions.find((option) => option.tier === selectedModelTier) ?? modelOptions[0] ?? null
   ), [modelOptions, selectedModelTier])
+  const selectedReasoningOption = useMemo(() => (
+    reasoningOptions.find((option) => option.effort === selectedReasoningEffort) ?? reasoningOptions[0] ?? null
+  ), [reasoningOptions, selectedReasoningEffort])
+  const selectedReasoningIndex = useMemo(() => Math.max(
+    0,
+    reasoningOptions.findIndex((option) => option.effort === selectedReasoningEffort),
+  ), [reasoningOptions, selectedReasoningEffort])
   const selectableContextFiles = useMemo(
     () => sortedFiles.filter(isContextSelectableWorkspaceFile),
     [sortedFiles],
   )
   const canOpenContextMenu = Boolean(workspaceId && !running && selectableContextFiles.length)
+  const contextSearchQuery = contextQuery(input, contextCaret)
   const rankedContextFiles = useMemo(() => {
-    const query = contextQuery(input, contextCaret)
-    return sortContextFiles(selectableContextFiles, query).slice(0, 80)
-  }, [contextCaret, input, selectableContextFiles])
+    return sortContextFiles(selectableContextFiles, contextSearchQuery).slice(0, 80)
+  }, [contextSearchQuery, selectableContextFiles])
   const isAiWorkspace = project?.ai_enabled === true || runtimeConfigDetected || files.some((file) => file.type === 'file' && ['aha-ai.json', 'lychee-ai.json'].includes(file.path))
 
   useEffect(() => {
@@ -3199,7 +3236,7 @@ export function AiProjectEditorPage({
   }, [files])
 
   useEffect(() => {
-    setFileDeleteMenu((current) => {
+    setFileContextMenu((current) => {
       if (!current) return null
       return files.some((file) => file.path === current.path) ? current : null
     })
@@ -3210,16 +3247,63 @@ export function AiProjectEditorPage({
   }, [canOpenContextMenu, contextMenuOpen])
 
   useEffect(() => {
-    if (activeView === 'tutorial' && project && !isSkillAuthoringWorkspace) setActiveView('preview')
-  }, [activeView, isSkillAuthoringWorkspace, project])
+    if (contextMenuOpen) setContextActiveIndex(0)
+  }, [contextMenuOpen, contextSearchQuery])
 
   useEffect(() => {
-    if (!skillImportPendingRef.current || loadingProject || !workspaceId || !project) return
-    if (!isSkillAuthoringWorkspace) return
-    skillImportPendingRef.current = false
-    clearSkillImportGuideParam()
-    setSkillImportOpen(true)
-  }, [isSkillAuthoringWorkspace, loadingProject, project, workspaceId])
+    setContextActiveIndex((current) => {
+      if (!rankedContextFiles.length) return 0
+      return Math.min(Math.max(current, 0), rankedContextFiles.length - 1)
+    })
+  }, [rankedContextFiles.length])
+
+  useEffect(() => {
+    if (!contextMenuOpen) return
+    contextOptionRefs.current[contextActiveIndex]?.scrollIntoView({ block: 'nearest' })
+  }, [contextActiveIndex, contextMenuOpen])
+
+  useEffect(() => {
+    if (activeView === 'tutorial' && project && !canShowSkillTutorial) setActiveView('preview')
+  }, [activeView, canShowSkillTutorial, project])
+
+  useEffect(() => {
+    if (!project?.workspace_id) return
+    if (defaultViewWorkspaceRef.current === project.workspace_id) return
+    defaultViewWorkspaceRef.current = project.workspace_id
+    setActiveView(canShowSkillTutorial ? 'tutorial' : 'preview')
+  }, [canShowSkillTutorial, project?.workspace_id])
+
+  useEffect(() => {
+    if (!isSkillUsageWorkspace) {
+      setSkillUsageDetail(null)
+      setSkillUsageReadmeError('')
+      setSkillUsageReadmeLoading(false)
+      return
+    }
+    if (!sourceSkillId || sourceSkillReadmeMd) {
+      setSkillUsageDetail(null)
+      setSkillUsageReadmeError('')
+      setSkillUsageReadmeLoading(false)
+      return
+    }
+    const requestId = skillUsageReadmeRequestRef.current + 1
+    skillUsageReadmeRequestRef.current = requestId
+    setSkillUsageReadmeLoading(true)
+    setSkillUsageReadmeError('')
+    fetchAiSkillDetail(sourceSkillId)
+      .then((detail) => {
+        if (skillUsageReadmeRequestRef.current !== requestId) return
+        setSkillUsageDetail(detail)
+      })
+      .catch((error) => {
+        if (skillUsageReadmeRequestRef.current !== requestId) return
+        setSkillUsageDetail(null)
+        setSkillUsageReadmeError(friendlyError(error))
+      })
+      .finally(() => {
+        if (skillUsageReadmeRequestRef.current === requestId) setSkillUsageReadmeLoading(false)
+      })
+  }, [isSkillUsageWorkspace, sourceSkillId, sourceSkillReadmeMd])
 
   const toggleFileDir = useCallback((path: string) => {
     const cleanPath = cleanProjectPath(path)
@@ -3252,7 +3336,11 @@ export function AiProjectEditorPage({
     selectedFileLoadIdRef.current += 1
     setSelectedPath('')
     setSelectedContent('')
+    setSelectedOriginalContent('')
     setFileReadError('')
+    setSelectedFileSaveError('')
+    setSelectedFileLoading(false)
+    setSelectedFileSaving(false)
     setSelectedImageLoading(false)
     clearSelectedImagePreview()
   }
@@ -3269,6 +3357,43 @@ export function AiProjectEditorPage({
     } finally {
       if (lycheeRequestIdRef.current === requestId) setLycheeLoading(false)
     }
+  }, [])
+
+  const applyWorkspaceModelOptions = useCallback((
+    nextWorkspaceId: string,
+    payload: AiWorkspaceModelOptionsResponse,
+    options: { forceDefaults?: boolean } = {},
+  ) => {
+    const nextModelOptions = visibleModelOptions(payload.options)
+    const nextReasoningOptions = payload.reasoning_options ?? []
+    const workspaceChanged = modelTierWorkspaceRef.current !== nextWorkspaceId
+    modelTierWorkspaceRef.current = nextWorkspaceId
+    setModelOptions(nextModelOptions)
+    setReasoningOptions(nextReasoningOptions)
+
+    setSelectedModelTier((current) => {
+      const nextTier = options.forceDefaults
+        ? preferredDefaultModelTier(nextModelOptions, payload.default_tier)
+        : readWorkspaceModelTier(nextWorkspaceId, nextModelOptions)
+          || (!workspaceChanged && current && nextModelOptions.some((option) => option.tier === current) ? current : '')
+          || preferredDefaultModelTier(nextModelOptions, payload.default_tier)
+      writeWorkspaceModelTier(nextWorkspaceId, nextTier)
+      return nextTier
+    })
+
+    setSelectedReasoningEffort((current) => {
+      if (!nextReasoningOptions.length) {
+        writeWorkspaceReasoningEffort(nextWorkspaceId, '')
+        return ''
+      }
+      const nextEffort = options.forceDefaults
+        ? preferredDefaultReasoningEffort(nextReasoningOptions, payload.default_reasoning_effort || '')
+        : readWorkspaceReasoningEffort(nextWorkspaceId, nextReasoningOptions)
+          || (!workspaceChanged && current && nextReasoningOptions.some((option) => option.effort === current) ? current : '')
+          || preferredDefaultReasoningEffort(nextReasoningOptions, payload.default_reasoning_effort || '')
+      writeWorkspaceReasoningEffort(nextWorkspaceId, nextEffort)
+      return nextEffort
+    })
   }, [])
 
   useEffect(() => {
@@ -3298,27 +3423,20 @@ export function AiProjectEditorPage({
     fetchAiWorkspaceModelOptions()
       .then((payload) => {
         if (!alive) return
-        const nextOptions = visibleModelOptions(payload.options)
-        setModelOptions(nextOptions)
-        setSelectedModelTier((current) => {
-          const workspaceChanged = modelTierWorkspaceRef.current !== nextWorkspaceId
-          modelTierWorkspaceRef.current = nextWorkspaceId
-          const stored = readWorkspaceModelTier(nextWorkspaceId, nextOptions)
-          if (stored) return stored
-          if (!workspaceChanged && current && nextOptions.some((option) => option.tier === current)) return current
-          return preferredDefaultModelTier(nextOptions, payload.default_tier)
-        })
+        applyWorkspaceModelOptions(nextWorkspaceId, payload)
       })
       .catch((error) => {
         if (!alive) return
         setModelOptions([])
         setSelectedModelTier('')
+        setReasoningOptions([])
+        setSelectedReasoningEffort('')
         setModelOptionsError(friendlyError(error))
       })
     return () => {
       alive = false
     }
-  }, [authReady, canUseWorkspace, workspaceId])
+  }, [applyWorkspaceModelOptions, authReady, canUseWorkspace, workspaceId])
 
   useEffect(() => {
     if (!modelMenuOpen) return undefined
@@ -3353,25 +3471,22 @@ export function AiProjectEditorPage({
   }, [imageMenuOpen])
 
   useEffect(() => {
-    if (!moreMenuOpen) return undefined
+    if (!fileContextMenu) return undefined
     function handlePointerDown(event: globalThis.PointerEvent) {
-      if (!moreMenuRef.current?.contains(event.target as Node)) setMoreMenuOpen(false)
+      const target = event.target
+      if (target instanceof Element && target.closest('.ai-editor-file-context-menu')) return
+      setFileContextMenu(null)
     }
     function handleKeyDown(event: globalThis.KeyboardEvent) {
-      if (event.key === 'Escape') setMoreMenuOpen(false)
+      if (event.key === 'Escape') setFileContextMenu(null)
     }
-    function handleBlur() {
-      setMoreMenuOpen(false)
-    }
-    document.addEventListener('pointerdown', handlePointerDown, true)
+    document.addEventListener('pointerdown', handlePointerDown)
     window.addEventListener('keydown', handleKeyDown)
-    window.addEventListener('blur', handleBlur)
     return () => {
-      document.removeEventListener('pointerdown', handlePointerDown, true)
+      document.removeEventListener('pointerdown', handlePointerDown)
       window.removeEventListener('keydown', handleKeyDown)
-      window.removeEventListener('blur', handleBlur)
     }
-  }, [moreMenuOpen])
+  }, [fileContextMenu])
 
   useEffect(() => {
     if (running || !modelOptions.length) setModelMenuOpen(false)
@@ -3388,10 +3503,16 @@ export function AiProjectEditorPage({
     if (!workspaceId || !modelOptions.length || !events.length) return
     if (modelTierManuallySelectedRef.current) return
     const eventModelTier = modelTierFromWorkspaceMessages(events, modelOptions)
-    if (!eventModelTier) return
-    writeWorkspaceModelTier(workspaceId, eventModelTier)
-    setSelectedModelTier((current) => current === eventModelTier ? current : eventModelTier)
-  }, [events, modelOptions, workspaceId])
+    if (eventModelTier) {
+      writeWorkspaceModelTier(workspaceId, eventModelTier)
+      setSelectedModelTier((current) => current === eventModelTier ? current : eventModelTier)
+    }
+    const eventReasoningEffort = reasoningEffortFromWorkspaceMessages(events, reasoningOptions)
+    if (eventReasoningEffort) {
+      writeWorkspaceReasoningEffort(workspaceId, eventReasoningEffort)
+      setSelectedReasoningEffort((current) => current === eventReasoningEffort ? current : eventReasoningEffort)
+    }
+  }, [events, modelOptions, reasoningOptions, workspaceId])
 
   useEffect(() => {
     if (running) setImageMenuOpen(false)
@@ -3551,6 +3672,7 @@ export function AiProjectEditorPage({
     clearPreviewReloadTimer()
     previewEntryUrlRef.current = ''
     setPreviewEntryUrl('')
+    setPreviewDataRuntime(null)
     setPreviewVersion('')
     setPreviewError(message)
   }
@@ -3634,13 +3756,22 @@ export function AiProjectEditorPage({
     const cleanPath = cleanProjectPath(path)
     if (!nextWorkspaceId || !cleanPath) {
       setSelectedContent('')
+      setSelectedOriginalContent('')
       setFileReadError('')
+      setSelectedFileSaveError('')
+      setSelectedFileLoading(false)
+      setSelectedFileSaving(false)
       setSelectedImageLoading(false)
       clearSelectedImagePreview()
       return
     }
     setSelectedPath(cleanPath)
+    setSelectedContent(null)
+    setSelectedOriginalContent(null)
     setFileReadError('')
+    setSelectedFileSaveError('')
+    setSelectedFileSaving(false)
+    setSelectedFileLoading(!isLikelyImagePath(cleanPath) && isLikelyTextFile(cleanPath))
     setSelectedImageLoading(false)
     clearSelectedImagePreview()
     if (isLikelyImagePath(cleanPath)) {
@@ -3668,15 +3799,21 @@ export function AiProjectEditorPage({
     }
     if (!isLikelyTextFile(cleanPath)) {
       setSelectedContent(null)
+      setSelectedOriginalContent(null)
+      setSelectedFileLoading(false)
       return
     }
     try {
       const content = await fetchAiWorkspaceFile(nextWorkspaceId, cleanPath)
       if (selectedFileLoadIdRef.current !== loadId) return
       setSelectedContent(content)
+      setSelectedOriginalContent(content)
+      setSelectedFileLoading(false)
     } catch (error) {
       if (selectedFileLoadIdRef.current !== loadId) return
       setSelectedContent(null)
+      setSelectedOriginalContent(null)
+      setSelectedFileLoading(false)
       setFileReadError(friendlyError(error))
     }
   }, [])
@@ -3691,7 +3828,8 @@ export function AiProjectEditorPage({
       const preview = await getAiWorkspacePreviewTokenDetail(nextWorkspaceId, {
         force: Boolean(options.reload || shouldRenewPreviewToken(nextWorkspaceId)),
       })
-      rememberPreviewToken(nextWorkspaceId, preview.preview_token, preview.expires_in_seconds)
+      rememberPreviewToken(nextWorkspaceId, preview)
+      setPreviewDataRuntime(previewDataRuntimeFromToken(preview))
       setPreviewVersion(`${nextWorkspaceId}:${preview.preview_token}`)
       const nextEntryUrl = previewEntryUrlFromToken(preview, nextWorkspaceId)
       const currentEntryUrl = previewEntryUrlRef.current
@@ -3844,6 +3982,7 @@ export function AiProjectEditorPage({
     clearStreamFallbackPollTimer()
     previewEntryUrlRef.current = ''
     setPreviewEntryUrl('')
+    setPreviewDataRuntime(null)
     setPreviewError('')
     setEvents([])
     seenEventIdsRef.current = new Set()
@@ -3853,9 +3992,13 @@ export function AiProjectEditorPage({
     setFiles([])
     setSelectedPath('')
     setSelectedContent('')
+    setSelectedOriginalContent('')
+    setSelectedFileSaveError('')
+    setSelectedFileLoading(false)
+    setSelectedFileSaving(false)
     setSelectedImageLoading(false)
     clearSelectedImagePreview()
-    setFileDeleteMenu(null)
+    setFileContextMenu(null)
     setFileDeletingPath('')
     setProject(null)
     setRuntimeConfigDetected(false)
@@ -3882,51 +4025,36 @@ export function AiProjectEditorPage({
   }, [authReady, canUseWorkspace, loadWorkspace, projectId])
 
   useEffect(() => {
-    if (!workspaceId || !canUseWorkspace) return undefined
-
-    async function handleRuntimeMessage(event: MessageEvent) {
-      if (!isLycheeRuntimeRequestMessage(event.data)) return
-      const frameWindow = previewFrameRef.current?.contentWindow
-      if (!frameWindow || event.source !== frameWindow || !isMessageEventSourceWindow(event.source)) return
-
-      const request = event.data
-      const requestSource = event.source
-      try {
+    const iframe = previewFrameRef.current
+    if (!iframe || !workspaceId || !canUseWorkspace || !previewEntryUrl) return undefined
+    return bindLycheeAiRuntimeBridge({
+      iframe,
+      previewUrl: previewEntryUrl,
+      scope: 'workspace',
+      runRequest: async (request) => {
         const payload = lycheeRuntimePayloadWithRequestId(request)
-        const result = request.capability === 'image'
+        return request.capability === 'image'
           ? await runAiWorkspaceRuntimeImage(workspaceId, payload)
           : await runAiWorkspaceRuntimeChat(workspaceId, payload)
-        const remaining = lycheeRuntimeRemainingBalance(result)
-        requestSource.postMessage({
-          type: 'lychee_ai_runtime_response',
-          requestId: request.requestId,
-          ok: true,
-          payload: result,
-          result,
-        } satisfies LycheeRuntimeResponseMessage, '*')
-        if (remaining !== null) {
-          window.setTimeout(() => setLycheeBalance(remaining), 0)
-        }
-      } catch (error) {
-        const message = normalizeLycheeRuntimeError(error)
+      },
+      onBalanceUpdate: (remaining) => window.setTimeout(() => setLycheeBalance(remaining), 0),
+      onError: (error, message) => {
         if (isLycheeRuntimeAuthError(error)) showNotice?.('请先登录后再使用 AI。')
         else if (message === '余额不足') showNotice?.('余额不足', 'error')
-        requestSource.postMessage({
-          type: 'lychee_ai_runtime_response',
-          requestId: request.requestId,
-          ok: false,
-          error: {
-            code: runtimeErrorCodeFromMessage(message, 'workspace'),
-            message,
-          },
-          message,
-        } satisfies LycheeRuntimeResponseMessage, '*')
-      }
-    }
+      },
+    })
+  }, [activeView, canUseWorkspace, previewEntryUrl, previewReloadNonce, showNotice, workspaceId])
 
-    window.addEventListener('message', handleRuntimeMessage)
-    return () => window.removeEventListener('message', handleRuntimeMessage)
-  }, [canUseWorkspace, showNotice, workspaceId])
+  useEffect(() => {
+    const iframe = previewFrameRef.current
+    const dbMode = dbModeFromPreviewRuntime(previewDataRuntime)
+    if (!iframe || !previewEntryUrl || !dbMode) return undefined
+    return bindLycheeDbBridge({
+      iframe,
+      renderUrl: previewEntryUrl,
+      mode: dbMode,
+    })
+  }, [activeView, previewDataRuntime, previewEntryUrl, previewReloadNonce])
 
   const runPreviewRuntimeRequest = useCallback(async (request: LycheeRuntimeRequestMessage) => {
     if (!workspaceId || !canUseWorkspace) throw new Error('请先登录后再使用 AI。')
@@ -4359,6 +4487,81 @@ export function AiProjectEditorPage({
     }, 0)
   }
 
+  function moveContextActiveIndex(direction: number) {
+    setContextActiveIndex((current) => {
+      if (!rankedContextFiles.length) return 0
+      const next = current + direction
+      if (next < 0) return rankedContextFiles.length - 1
+      if (next >= rankedContextFiles.length) return 0
+      return next
+    })
+  }
+
+  function handleContextMenuKeyDown(event: ReactKeyboardEvent<HTMLElement>) {
+    if (!contextMenuOpen) return false
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      setContextMenuOpen(false)
+      composeTextareaRef.current?.focus()
+      return true
+    }
+    if (rankedContextFiles.length && (event.key === 'ArrowDown' || event.key === 'ArrowRight')) {
+      event.preventDefault()
+      moveContextActiveIndex(1)
+      return true
+    }
+    if (rankedContextFiles.length && (event.key === 'ArrowUp' || event.key === 'ArrowLeft')) {
+      event.preventDefault()
+      moveContextActiveIndex(-1)
+      return true
+    }
+    if (rankedContextFiles.length && event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+      event.preventDefault()
+      insertContextPath(rankedContextFiles[contextActiveIndex] ?? rankedContextFiles[0])
+      return true
+    }
+    return false
+  }
+
+  function openContextMenuFromButton() {
+    if (!canOpenContextMenu) return
+    const textarea = composeTextareaRef.current
+    const start = textarea?.selectionStart ?? input.length
+    const end = textarea?.selectionEnd ?? input.length
+    const activeTrigger = contextTriggerRange(input, start)
+    if (contextMenuOpen && activeTrigger) {
+      setContextMenuOpen(false)
+      window.setTimeout(() => textarea?.focus(), 0)
+      return
+    }
+
+    if (activeTrigger) {
+      setContextCaret(start)
+      setContextMenuOpen(true)
+      window.setTimeout(() => {
+        const nextTextarea = composeTextareaRef.current
+        nextTextarea?.focus()
+        nextTextarea?.setSelectionRange(start, start)
+      }, 0)
+      return
+    }
+
+    const before = input.slice(0, start)
+    const after = input.slice(end)
+    const needsLeadingSpace = Boolean(before && !/\s$/.test(before))
+    const token = `${needsLeadingSpace ? ' ' : ''}@`
+    const nextInput = `${before}${token}${after}`
+    const caret = before.length + token.length
+    setInput(nextInput)
+    setContextCaret(caret)
+    setContextMenuOpen(true)
+    window.setTimeout(() => {
+      const nextTextarea = composeTextareaRef.current
+      nextTextarea?.focus()
+      nextTextarea?.setSelectionRange(caret, caret)
+    }, 0)
+  }
+
   function workspaceUploadTargetPath() {
     if (isSkillAuthoringWorkspace && !selectedFile) return ''
     if (!selectedFile) return ''
@@ -4419,7 +4622,7 @@ export function AiProjectEditorPage({
     } finally {
       setFileUploading(false)
       if (workspaceFileInputRef.current) workspaceFileInputRef.current.value = ''
-      if (skillImportInputRef.current) skillImportInputRef.current.value = ''
+      if (workspaceFolderInputRef.current) workspaceFolderInputRef.current.value = ''
     }
   }
 
@@ -4427,45 +4630,62 @@ export function AiProjectEditorPage({
     await uploadWorkspaceFileList(Array.from(files ?? []))
   }
 
-  function openWorkspaceUploadPicker() {
+  function openWorkspaceFilePicker() {
     workspaceFileInputRef.current?.click()
   }
 
-  function closeSkillImportGuide() {
-    if (fileUploading) return
-    setSkillImportDragActive(false)
-    setSkillImportOpen(false)
+  function openWorkspaceFolderPicker() {
+    workspaceFolderInputRef.current?.click()
   }
 
-  async function uploadSkillImportFiles(files: File[] | FileList | null) {
-    const uploaded = await uploadWorkspaceFileList(Array.from(files ?? []))
-    if (uploaded) setSkillImportOpen(false)
+  async function saveSelectedFile() {
+    const cleanPath = cleanProjectPath(selectedPath)
+    if (!workspaceId || !cleanPath || selectedContent === null || selectedFileSaving) return
+    if (running) {
+      showNotice?.('工作区正在运行，暂时不能保存文件', 'error')
+      return
+    }
+    const currentFile = filesByPathRef.current.get(cleanPath)
+    if (!currentFile || currentFile.type !== 'file' || !isLikelyTextFile(cleanPath) || isProtectedWorkspacePath(cleanPath)) {
+      showNotice?.('这个文件不能直接编辑', 'error')
+      return
+    }
+    setSelectedFileSaving(true)
+    setSelectedFileSaveError('')
+    try {
+      const result = await saveAiWorkspaceFile(workspaceId, {
+        path: cleanPath,
+        content: selectedContent,
+        expected_updated_at: currentFile.updated_at || undefined,
+      })
+      const nextFiles = sortFiles(result.files)
+      filesSignatureRef.current = fileTreeSignature(nextFiles)
+      filesByPathRef.current = fileMapByPath(nextFiles)
+      setFiles(nextFiles)
+      setSelectedOriginalContent(selectedContent)
+      showNotice?.('文件已保存')
+      if (hasPreviewEntry(nextFiles)) queuePreviewRefresh(workspaceId)
+    } catch (error) {
+      const message = friendlyError(error)
+      setSelectedFileSaveError(message)
+      showNotice?.(message, 'error')
+    } finally {
+      setSelectedFileSaving(false)
+    }
   }
 
-  function handleSkillImportDragOver(event: ReactDragEvent<HTMLElement>) {
-    if (!Array.from(event.dataTransfer.items).some((item) => item.kind === 'file')) return
-    event.preventDefault()
-    event.dataTransfer.dropEffect = 'copy'
-    setSkillImportDragActive(true)
-  }
-
-  function handleSkillImportDragLeave(event: ReactDragEvent<HTMLElement>) {
-    const relatedTarget = event.relatedTarget
-    if (relatedTarget instanceof Node && event.currentTarget.contains(relatedTarget)) return
-    setSkillImportDragActive(false)
-  }
-
-  async function handleSkillImportDrop(event: ReactDragEvent<HTMLElement>) {
-    event.preventDefault()
-    setSkillImportDragActive(false)
-    const files = await droppedFilesFromDataTransfer(event.dataTransfer)
-    await uploadSkillImportFiles(files)
-  }
-
-  function openFileDeleteMenu(path: string) {
+  function openFileContextMenu(path: string, clientX: number, clientY: number) {
     const cleanPath = cleanProjectPath(path)
     if (!cleanPath || isProtectedWorkspacePath(cleanPath) || !canManageFiles) return
-    setFileDeleteMenu({ path: cleanPath, confirming: false })
+    const width = 196
+    const height = 104
+    setFileContextMenu({
+      path: cleanPath,
+      x: Math.max(8, Math.min(clientX, window.innerWidth - width - 8)),
+      y: Math.max(8, Math.min(clientY, window.innerHeight - height - 8)),
+      mode: 'actions',
+      renameValue: fileNameFromPath(cleanPath),
+    })
   }
 
   async function deleteWorkspaceFile(path: string) {
@@ -4485,7 +4705,7 @@ export function AiProjectEditorPage({
         workspaceDownloadCacheRef.current.delete(key)
       })
       if (isPathWithin(selectedPathRef.current, cleanPath)) clearSelectedFileView()
-      setFileDeleteMenu(null)
+      setFileContextMenu(null)
       showNotice?.(result.deleted_count > 1 ? '目录已删除' : '文件已删除')
       if (result.files.length) applyFileSnapshot(result.files)
       else await refreshFiles(workspaceId, undefined, 'queued')
@@ -4496,31 +4716,7 @@ export function AiProjectEditorPage({
     }
   }
 
-  function openFileRenameDialog(path: string) {
-    const cleanPath = cleanProjectPath(path)
-    if (!cleanPath || isProtectedWorkspacePath(cleanPath) || !canManageFiles) return
-    setFileMoveDialog({
-      path: cleanPath,
-      mode: 'rename',
-      targetPath: fileNameFromPath(cleanPath),
-      overwriteConfirming: false,
-    })
-    setFileDeleteMenu(null)
-  }
-
-  function openFileMoveDialog(path: string) {
-    const cleanPath = cleanProjectPath(path)
-    if (!cleanPath || isProtectedWorkspacePath(cleanPath) || !canManageFiles) return
-    setFileMoveDialog({
-      path: cleanPath,
-      mode: 'move',
-      targetPath: cleanPath,
-      overwriteConfirming: false,
-    })
-    setFileDeleteMenu(null)
-  }
-
-  async function moveWorkspaceFile(fromPath: string, toPath: string, overwrite = false) {
+  async function moveWorkspaceFile(fromPath: string, toPath: string, overwrite = false, operation: 'move' | 'rename' = 'move') {
     const cleanFromPath = cleanProjectPath(fromPath)
     const cleanToPath = cleanProjectPath(toPath)
     if (!workspaceId || !cleanFromPath || !cleanToPath || fileMovingPath) return
@@ -4529,7 +4725,7 @@ export function AiProjectEditorPage({
       return
     }
     if (cleanFromPath === cleanToPath) {
-      setFileMoveDialog(null)
+      setFileContextMenu(null)
       return
     }
     setFileMovingPath(cleanFromPath)
@@ -4551,33 +4747,26 @@ export function AiProjectEditorPage({
       } else if (selected.startsWith(`${cleanFromPath}/`)) {
         setSelectedPath(`${result.to_path}/${selected.slice(cleanFromPath.length + 1)}`)
       }
-      setFileMoveDialog(null)
-      showNotice?.(result.overwritten ? '已覆盖并移动' : '文件已移动')
+      setFileContextMenu(null)
+      showNotice?.(result.overwritten ? '已覆盖并移动' : operation === 'rename' ? '重命名完成' : '文件已移动')
       if (result.files.length) applyFileSnapshot(result.files, result.to_path)
       else await refreshFiles(workspaceId, result.to_path, 'queued')
     } catch (error) {
-      const message = friendlyError(error)
-      if (message.includes('AI_WORKSPACE_FILE_ALREADY_EXISTS')) {
-        setFileMoveDialog((current) => current && current.path === cleanFromPath ? { ...current, overwriteConfirming: true } : current)
-      } else {
-        notifyError(`移动失败：${message}`)
-      }
+      notifyError(`${operation === 'rename' ? '重命名' : '移动'}失败：${friendlyError(error)}`)
     } finally {
       setFileMovingPath('')
     }
   }
 
-  async function submitFileMoveDialog() {
-    const dialog = fileMoveDialog
-    if (!dialog) return
-    const targetPath = dialog.mode === 'rename'
-      ? buildRenameTarget(dialog.path, dialog.targetPath)
-      : cleanProjectPath(dialog.targetPath)
+  async function submitFileRename() {
+    const menu = fileContextMenu
+    if (!menu || menu.mode !== 'rename') return
+    const targetPath = buildRenameTarget(menu.path, menu.renameValue)
     if (!targetPath) {
-      showNotice?.('请输入有效路径', 'error')
+      showNotice?.('请输入有效名称', 'error')
       return
     }
-    await moveWorkspaceFile(dialog.path, targetPath, dialog.overwriteConfirming)
+    await moveWorkspaceFile(menu.path, targetPath, false, 'rename')
   }
 
   function handleFileDropOnDirectory(event: ReactDragEvent<HTMLDivElement>, targetDirectoryPath: string) {
@@ -4816,14 +5005,21 @@ export function AiProjectEditorPage({
         })
       }
       const messageModelTier = selectedModelTier || undefined
+      const messageReasoningEffort = reasoningOptions.length ? selectedReasoningEffort || undefined : undefined
       const result = await sendAiWorkspaceMessage(workspaceId, {
         prompt: finalPrompt,
         model_tier: messageModelTier,
+        reasoning_effort: messageReasoningEffort,
         mode: isSkillUsageWorkspace ? 'skill' : staticToolMode,
         constraints: isSkillUsageWorkspace ? '请优先把最终结果放在 outputs/ 目录。' : staticToolConstraints,
         context_paths: promptContextPaths.length ? promptContextPaths : undefined,
       })
-      writeWorkspaceModelTier(workspaceId, result.model_tier || messageModelTier || '')
+      const acceptedModelTier = result.model_tier || messageModelTier || ''
+      const acceptedReasoningEffort = result.reasoning_effort || messageReasoningEffort || ''
+      writeWorkspaceModelTier(workspaceId, acceptedModelTier)
+      if (acceptedModelTier) setSelectedModelTier(acceptedModelTier)
+      writeWorkspaceReasoningEffort(workspaceId, acceptedReasoningEffort)
+      if (acceptedReasoningEffort) setSelectedReasoningEffort(acceptedReasoningEffort)
       if (typeof result.remaining_lychee_count === 'number' && Number.isFinite(result.remaining_lychee_count)) {
         setLycheeBalance(result.remaining_lychee_count)
       }
@@ -4836,6 +5032,14 @@ export function AiProjectEditorPage({
       const rawError = error instanceof Error ? error.message : String(error)
       if (rawError.includes('AI_WORKSPACE_CONTEXT_PATH_NOT_FOUND') || rawError.includes('AI_WORKSPACE_CONTEXT_PATH_TYPE_MISMATCH')) {
         void refreshFiles(workspaceId, undefined, 'token')
+      }
+      if (rawError.includes('AI_WORKSPACE_MODEL_INVALID') || rawError.includes('AI_WORKSPACE_REASONING_EFFORT_INVALID')) {
+        try {
+          const payload = await fetchAiWorkspaceModelOptions()
+          applyWorkspaceModelOptions(workspaceId, payload, { forceDefaults: true })
+        } catch (refreshError) {
+          setModelOptionsError(friendlyError(refreshError))
+        }
       }
       notifyError(`发送失败：${friendlyError(error)}`)
     }
@@ -4855,6 +5059,7 @@ export function AiProjectEditorPage({
   }
 
   async function openPublishDialog() {
+    if (isSkillUsageWorkspace) return
     clearPublishCover()
     setPublishResult(null)
     let latestProject = project
@@ -4871,6 +5076,11 @@ export function AiProjectEditorPage({
       } catch (error) {
         appendLocalLog(`发布信息同步失败：${friendlyError(error)}`)
       }
+    }
+    if (isSkillAuthoringWorkspace && !hasSkillReadme(latestFiles)) {
+      setActiveView('code')
+      showNotice?.(`发布 Skill 前请先创建 ${skillReadmePath}`, 'error')
+      return
     }
     setPublishForm({
       title: (latestProject?.title ?? '').trim(),
@@ -5017,30 +5227,13 @@ export function AiProjectEditorPage({
   }
 
   async function downloadArchive() {
+    if (isSkillUsageWorkspace) return
     if (!workspaceId) return
     try {
       const download = await fetchAiWorkspaceArchive(workspaceId)
       triggerBlobDownload(download.blob, download.filename)
     } catch (error) {
       notifyError(`打包下载失败：${friendlyError(error)}`)
-    }
-  }
-
-  async function enableWorkspaceAiAbility() {
-    if (!workspaceId || isAiWorkspace || aiEnabling) return
-    setAiEnabling(true)
-    try {
-      const updated = await updateAiWorkspaceAiEnabled(workspaceId, true)
-      setProject((current) => current ? { ...current, ...updated, ai_enabled: true } : updated)
-      setRuntimeConfigDetected(true)
-      setAiEnableConfirmOpen(false)
-      setMoreMenuOpen(false)
-      showNotice?.('AI 能力已开启')
-      void refreshWorkspaceDetail(workspaceId, true)
-    } catch (error) {
-      notifyError(`开启 AI 能力失败：${friendlyError(error)}`)
-    } finally {
-      setAiEnabling(false)
     }
   }
 
@@ -5136,10 +5329,22 @@ export function AiProjectEditorPage({
         <div className="ai-editor-compose-area">
           {contextMenuOpen ? (
             <div className="ai-editor-context-menu" role="listbox" aria-label="选择工作区文件">
-              {rankedContextFiles.length ? rankedContextFiles.map((file) => {
+              {rankedContextFiles.length ? rankedContextFiles.map((file, index) => {
                 const isDirectory = file.type === 'dir'
+                const isActive = index === contextActiveIndex
                 return (
-                  <button type="button" role="option" onClick={() => insertContextPath(file)} key={file.path}>
+                  <button
+                    type="button"
+                    role="option"
+                    aria-selected={isActive}
+                    className={isActive ? 'is-active' : ''}
+                    ref={(node) => {
+                      contextOptionRefs.current[index] = node
+                    }}
+                    onMouseEnter={() => setContextActiveIndex(index)}
+                    onClick={() => insertContextPath(file)}
+                    key={file.path}
+                  >
                     {isDirectory ? <FolderOpen size={15} /> : <FileText size={15} />}
                     <span>{file.path}{isDirectory ? '/' : ''}</span>
                   </button>
@@ -5194,11 +5399,7 @@ export function AiProjectEditorPage({
               }}
               onPaste={handleComposePaste}
               onKeyDown={(event) => {
-                if (event.key === 'Escape' && contextMenuOpen) {
-                  event.preventDefault()
-                  setContextMenuOpen(false)
-                  return
-                }
+                if (handleContextMenuKeyDown(event)) return
                 if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
                 event.preventDefault()
                 void sendPrompt()
@@ -5215,7 +5416,14 @@ export function AiProjectEditorPage({
                 aria-haspopup="listbox"
                 aria-expanded={contextMenuOpen}
                 disabled={!canOpenContextMenu}
-                onClick={() => setContextMenuOpen((open) => canOpenContextMenu && !open)}
+                onClick={openContextMenuFromButton}
+                onKeyDown={(event) => {
+                  if (handleContextMenuKeyDown(event)) return
+                  if (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+                    event.preventDefault()
+                    openContextMenuFromButton()
+                  }
+                }}
               >
                 @
               </button>
@@ -5244,12 +5452,22 @@ export function AiProjectEditorPage({
                         onChange={(event) => void uploadWorkspaceImages(event.currentTarget.files)}
                       />
                     </label>
-                    <button type="button" role="menuitem" onClick={openWorkspaceUploadPicker}>
-                      <Upload size={15} aria-hidden="true" />
-                      <span>上传文件或文件夹</span>
+                    <button type="button" role="menuitem" onClick={openWorkspaceFilePicker}>
+                      <FileText size={15} aria-hidden="true" />
+                      <span>上传文件</span>
+                    </button>
+                    <button type="button" role="menuitem" onClick={openWorkspaceFolderPicker}>
+                      <FolderOpen size={15} aria-hidden="true" />
+                      <span>上传文件夹</span>
                     </button>
                     <input
                       ref={workspaceFileInputRef}
+                      type="file"
+                      multiple
+                      onChange={(event) => void uploadWorkspaceFiles(event.currentTarget.files)}
+                    />
+                    <input
+                      ref={workspaceFolderInputRef}
                       type="file"
                       multiple
                       {...{ webkitdirectory: '', directory: '' }}
@@ -5267,43 +5485,80 @@ export function AiProjectEditorPage({
                   <button
                     type="button"
                     className="ai-editor-model-tier-button"
-                    aria-haspopup="listbox"
+                    aria-haspopup="dialog"
                     aria-expanded={modelMenuOpen}
-                    aria-label="选择推理强度"
+                    aria-label="选择模型"
                     disabled={running}
                     onClick={() => setModelMenuOpen((open) => !open)}
                   >
-                    <span>{selectedModelOption?.label ?? '推理强度'}</span>
+                    <span>{selectedModelOption?.label ?? '模型'}</span>
                     <ChevronDown size={14} aria-hidden="true" />
                   </button>
                   {modelMenuOpen ? (
-                    <div className="ai-editor-model-tier-menu" role="listbox" aria-label="选择推理强度">
-                      {modelOptions.map((option) => {
-                        const active = option.tier === selectedModelTier
-                        const hint = modelTierHints[option.tier]
-                        return (
-                          <button
-                            type="button"
-                            className={active ? 'is-active' : ''}
-                            role="option"
-                            aria-selected={active}
-                            data-hint={hint}
-                            key={option.tier}
-                            onClick={() => {
-                              if (hasStartedConversation && option.tier !== selectedModelTier) {
-                                showNotice?.('在对话中途切换推理强度会降低性能表现')
-                              }
+                    <div className="ai-editor-model-tier-menu" role="dialog" aria-label="模型和推理强度">
+                      {reasoningOptions.length ? (
+                        <section className="ai-editor-reasoning-slider" aria-labelledby="ai-editor-reasoning-slider-title">
+                          <header>
+                            <strong id="ai-editor-reasoning-slider-title">推理强度</strong>
+                          </header>
+                          <input
+                            type="range"
+                            min={0}
+                            max={Math.max(0, reasoningOptions.length - 1)}
+                            step={1}
+                            value={selectedReasoningIndex}
+                            aria-label="推理强度"
+                            aria-valuetext={selectedReasoningOption?.label}
+                            style={{
+                              '--ai-reasoning-progress': `${reasoningOptions.length > 1 ? selectedReasoningIndex / (reasoningOptions.length - 1) * 100 : 100}%`,
+                            } as CSSProperties}
+                            onChange={(event) => {
+                              const option = reasoningOptions[Number(event.currentTarget.value)]
+                              if (!option) return
                               modelTierManuallySelectedRef.current = true
-                              writeWorkspaceModelTier(workspaceId, option.tier)
-                              setSelectedModelTier(option.tier)
-                              setModelMenuOpen(false)
+                              writeWorkspaceReasoningEffort(workspaceId, option.effort)
+                              setSelectedReasoningEffort(option.effort)
                             }}
+                          />
+                          <div
+                            className="ai-editor-reasoning-slider-labels"
+                            style={{ gridTemplateColumns: `repeat(${reasoningOptions.length}, minmax(0, 1fr))` }}
+                            aria-hidden="true"
                           >
-                            <span>{option.label}</span>
-                            {active ? <Check size={14} aria-hidden="true" /> : null}
-                          </button>
-                        )
-                      })}
+                            {reasoningOptions.map((option) => <span key={option.effort}>{option.label}</span>)}
+                          </div>
+                        </section>
+                      ) : null}
+                      <section className="ai-editor-model-option-group" aria-labelledby="ai-editor-model-group-title">
+                        <strong id="ai-editor-model-group-title">模型</strong>
+                        <div role="listbox" aria-label="模型">
+                          {modelOptions.map((option) => {
+                            const active = option.tier === selectedModelTier
+                            return (
+                              <button
+                                type="button"
+                                className={active ? 'is-active' : ''}
+                                role="option"
+                                aria-selected={active}
+                                key={option.tier}
+                                onClick={() => {
+                                  if (hasStartedConversation && option.tier !== selectedModelTier) {
+                                    showNotice?.('在对话中途切换模型可能影响上下文表现')
+                                  }
+                                  modelTierManuallySelectedRef.current = true
+                                  writeWorkspaceModelTier(workspaceId, option.tier)
+                                  setSelectedModelTier(option.tier)
+                                }}
+                              >
+                                <span className="ai-editor-model-option-copy">
+                                  <b>{option.label}</b>
+                                </span>
+                                {active ? <Check size={15} aria-hidden="true" /> : null}
+                              </button>
+                            )
+                          })}
+                        </div>
+                      </section>
                     </div>
                   ) : null}
                 </div>
@@ -5365,7 +5620,7 @@ export function AiProjectEditorPage({
               <Terminal size={18} />
               <span className="ai-editor-toolbar-tooltip">日志</span>
             </button>
-            {isSkillAuthoringWorkspace ? (
+            {canShowSkillTutorial ? (
               <button
                 type="button"
                 className={activeView === 'tutorial' ? 'is-active' : ''}
@@ -5394,58 +5649,31 @@ export function AiProjectEditorPage({
           </div>
 
           <div className="ai-editor-toolbar-right">
-            <div className="ai-editor-more" ref={moreMenuRef}>
+            <button
+              type="button"
+              aria-label={workspaceFullscreen ? '退出全屏' : '全屏'}
+              onClick={openFullscreen}
+            >
+              {workspaceFullscreen ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
+              <span className="ai-editor-toolbar-tooltip">{workspaceFullscreen ? '退出全屏' : '全屏'}</span>
+            </button>
+            {!isSkillUsageWorkspace ? (
               <button
                 type="button"
-                aria-label="更多"
-                aria-haspopup="menu"
-                aria-expanded={moreMenuOpen}
-                onClick={() => setMoreMenuOpen((open) => !open)}
+                aria-label="下载工作区"
+                onClick={() => void downloadArchive()}
+                disabled={!workspaceId}
               >
-                <MoreHorizontal size={19} />
-                <span className="ai-editor-toolbar-tooltip">更多</span>
+                <FileArchive size={18} />
+                <span className="ai-editor-toolbar-tooltip">下载工作区</span>
               </button>
-              {moreMenuOpen ? (
-                <div className="ai-editor-more-menu" role="menu">
-                  <button type="button" role="menuitem" onClick={() => {
-                    setMoreMenuOpen(false)
-                    openFullscreen()
-                  }}>
-                    {workspaceFullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
-                    <span>{workspaceFullscreen ? '退出全屏' : '全屏'}</span>
-                  </button>
-                  <button type="button" role="menuitem" onClick={() => {
-                    setMoreMenuOpen(false)
-                    void downloadArchive()
-                  }} disabled={!workspaceId}>
-                    <FileArchive size={16} />
-                    <span>下载工作区</span>
-                  </button>
-                  <div className="ai-editor-more-separator" />
-                  <button
-                    className="ai-editor-ai-toggle"
-                    type="button"
-                    role="menuitem"
-                    disabled={!workspaceId || isAiWorkspace || aiEnabling}
-                    onClick={() => {
-                      setMoreMenuOpen(false)
-                      if (!isAiWorkspace) setAiEnableConfirmOpen(true)
-                    }}
-                  >
-                    <Sparkles size={16} />
-                    <span>
-                      <strong>AI 能力</strong>
-                      <small>{isAiWorkspace ? '已开启' : '未开启'}</small>
-                    </span>
-                    <em className={isAiWorkspace ? 'is-on' : ''} aria-hidden="true" />
-                  </button>
-                </div>
-              ) : null}
-            </div>
-            <button type="button" className="ai-editor-publish" aria-label={isSkillAuthoringWorkspace ? '发布 Skill' : '发布'} onClick={() => void openPublishDialog()} disabled={publishing || running || !workspaceId}>
-              {publishing ? <Loader2 className="ai-editor-spinner" size={17} /> : <Upload size={17} />}
-              <span className="ai-editor-toolbar-tooltip">{isSkillAuthoringWorkspace ? '发布 Skill' : '发布'}</span>
-            </button>
+            ) : null}
+            {!isSkillUsageWorkspace ? (
+              <button type="button" className="ai-editor-publish" aria-label={isSkillAuthoringWorkspace ? '发布 Skill' : '发布'} onClick={() => void openPublishDialog()} disabled={publishing || running || !workspaceId}>
+                {publishing ? <Loader2 className="ai-editor-spinner" size={17} /> : <Upload size={17} />}
+                <span className="ai-editor-toolbar-tooltip">{isSkillAuthoringWorkspace ? '发布 Skill' : '发布'}</span>
+              </button>
+            ) : null}
           </div>
         </header>
 
@@ -5494,22 +5722,18 @@ export function AiProjectEditorPage({
                     const isSelected = selectedFile?.path === file.path
                     const canToggle = isDirectory && row.hasChildren
                     const canFileAction = !isProtectedWorkspacePath(file.path) && canManageFiles
-                    const deleteOpen = fileDeleteMenu?.path === file.path
-                    const deleteConfirming = Boolean(deleteOpen && fileDeleteMenu?.confirming)
-                    const deleting = fileDeletingPath === file.path
-                    const moving = fileMovingPath === file.path
                     return (
                       <div
                         className={[
                           'ai-editor-file-tree-row',
-                          deleteOpen ? 'has-actions' : '',
                           fileDraggingPath === file.path ? 'is-dragging' : '',
                         ].filter(Boolean).join(' ')}
                         key={file.path}
                         onContextMenu={(event) => {
                           if (!canFileAction) return
                           event.preventDefault()
-                          openFileDeleteMenu(file.path)
+                          event.stopPropagation()
+                          openFileContextMenu(file.path, event.clientX, event.clientY)
                         }}
                         onDragOver={(event) => {
                           if (!isDirectory || !fileDraggingPath || !canManageFiles) return
@@ -5539,7 +5763,7 @@ export function AiProjectEditorPage({
                           }}
                           onDragEnd={() => setFileDraggingPath('')}
                           onClick={() => {
-                            if (deleteOpen) setFileDeleteMenu(null)
+                            if (fileContextMenu) setFileContextMenu(null)
                             if (isDirectory) {
                               if (canToggle) toggleFileDir(file.path)
                               return
@@ -5557,40 +5781,6 @@ export function AiProjectEditorPage({
                           {isDirectory ? <FolderOpen size={15} /> : <FileText size={15} />}
                           <span className="ai-editor-file-name">{row.label}</span>
                         </button>
-                        {deleteOpen ? (
-                          <span className="ai-editor-file-actions">
-                            <button
-                              type="button"
-                              className="ai-editor-file-action"
-                              disabled={deleting || moving}
-                              onClick={() => openFileRenameDialog(file.path)}
-                            >
-                              重命名
-                            </button>
-                            <button
-                              type="button"
-                              className="ai-editor-file-action"
-                              disabled={deleting || moving}
-                              onClick={() => openFileMoveDialog(file.path)}
-                            >
-                              移动
-                            </button>
-                            <button
-                              type="button"
-                              className={`ai-editor-file-delete ${deleteConfirming ? 'is-confirming' : ''}`}
-                              disabled={deleting || moving}
-                              onClick={() => {
-                                if (!deleteConfirming) {
-                                  setFileDeleteMenu({ path: file.path, confirming: true })
-                                  return
-                                }
-                                void deleteWorkspaceFile(file.path)
-                              }}
-                            >
-                              {deleting ? '删除中' : deleteConfirming ? isDirectory ? '确认删目录' : '确认删除' : '删除'}
-                            </button>
-                          </span>
-                        ) : null}
                       </div>
                     )
                   }) : (
@@ -5609,11 +5799,26 @@ export function AiProjectEditorPage({
                 <header>
                   <span>{selectedPath || '未选择文件'}</span>
                   <em>{selectedFile?.type === 'file' ? formatFileSize(selectedFile.size) : ''}</em>
-                  {selectedPath ? (
-                    <button type="button" aria-label="下载文件" title="下载文件" onClick={() => void downloadSelectedFile()}>
-                      <Download size={16} />
-                    </button>
-                  ) : null}
+                  <span className="ai-editor-file-panel-actions">
+                    {selectedFileSaveError ? <em className="ai-editor-file-save-error">{selectedFileSaveError}</em> : null}
+                    {selectedFileCanEdit ? (
+                      <button
+                        type="button"
+                        aria-label="保存文件"
+                        title="保存文件"
+                        disabled={!selectedFileDirty || selectedFileSaving || running}
+                        onClick={() => void saveSelectedFile()}
+                      >
+                        {selectedFileSaving ? <Loader2 className="ai-editor-spinner" size={16} /> : <Check size={16} />}
+                        <span>保存</span>
+                      </button>
+                    ) : null}
+                    {selectedPath ? (
+                      <button type="button" aria-label="下载文件" title="下载文件" onClick={() => void downloadSelectedFile()}>
+                        <Download size={16} />
+                      </button>
+                    ) : null}
+                  </span>
                 </header>
                 {selectedContent === null ? (
                   selectedImagePreviewUrl ? (
@@ -5625,6 +5830,11 @@ export function AiProjectEditorPage({
                       <Loader2 className="ai-editor-spinner" size={24} />
                       <strong>正在打开图片预览</strong>
                     </section>
+                  ) : selectedFileLoading ? (
+                    <section className="ai-editor-code-binary ai-editor-file-loading" role="status">
+                      <Loader2 className="ai-editor-spinner" size={24} />
+                      <strong>正在打开文件</strong>
+                    </section>
                   ) : (
                     <section className="ai-editor-code-binary">
                       <FileArchive size={24} />
@@ -5633,15 +5843,121 @@ export function AiProjectEditorPage({
                     </section>
                   )
                 ) : (
-                  <textarea
-                    value={selectedContent ?? ''}
-                    readOnly
-                    spellCheck={false}
-                    aria-label="文件内容"
-                    placeholder="选择文件后会显示内容"
-                  />
+                  selectedFileIsMarkdown ? (
+                    <section className="ai-editor-markdown-split" aria-label="Markdown 文件编辑与预览">
+                      <textarea
+                        value={selectedContent ?? ''}
+                        readOnly={!selectedFileCanEdit || selectedFileSaving}
+                        spellCheck={false}
+                        aria-label="Markdown 文件内容"
+                        placeholder="编辑 Markdown 内容"
+                        onChange={(event) => {
+                          setSelectedContent(event.currentTarget.value)
+                          if (selectedFileSaveError) setSelectedFileSaveError('')
+                        }}
+                      />
+                      <div className="ai-editor-markdown-preview" aria-label="Markdown 文件预览">
+                        <MarkdownMessage
+                          text={selectedContent ?? ''}
+                          onOpenFile={(path) => {
+                            setActiveView('code')
+                            if (workspaceId) void loadSelectedFile(workspaceId, path)
+                          }}
+                        />
+                      </div>
+                    </section>
+                  ) : (
+                    <textarea
+                      value={selectedContent ?? ''}
+                      readOnly={!selectedFileCanEdit || selectedFileSaving}
+                      spellCheck={false}
+                      aria-label="文件内容"
+                      placeholder="选择文件后会显示内容"
+                      onChange={(event) => {
+                        setSelectedContent(event.currentTarget.value)
+                        if (selectedFileSaveError) setSelectedFileSaveError('')
+                      }}
+                    />
+                  )
                 )}
               </div>
+              {fileContextMenu ? (
+                <div
+                  className={`ai-editor-file-context-menu is-${fileContextMenu.mode}`}
+                  style={{ left: fileContextMenu.x, top: fileContextMenu.y } as CSSProperties}
+                  role={fileContextMenu.mode === 'actions' ? 'menu' : 'dialog'}
+                  aria-label={fileContextMenu.mode === 'actions' ? '文件操作' : fileContextMenu.mode === 'rename' ? '重命名文件' : '删除文件'}
+                  onContextMenu={(event) => event.preventDefault()}
+                  onDoubleClick={(event) => event.stopPropagation()}
+                >
+                  {fileContextMenu.mode === 'actions' ? (
+                    <>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        disabled={Boolean(fileMovingPath)}
+                        onClick={() => setFileContextMenu((current) => current ? {
+                          ...current,
+                          mode: 'rename',
+                          y: Math.min(current.y, window.innerHeight - 168),
+                        } : current)}
+                      >
+                        重命名
+                      </button>
+                      <button
+                        type="button"
+                        className="is-danger"
+                        role="menuitem"
+                        disabled={Boolean(fileDeletingPath)}
+                        onClick={() => setFileContextMenu((current) => current ? {
+                          ...current,
+                          mode: 'delete',
+                          y: Math.min(current.y, window.innerHeight - 148),
+                        } : current)}
+                      >
+                        删除
+                      </button>
+                    </>
+                  ) : fileContextMenu.mode === 'rename' ? (
+                    <>
+                      <strong>重命名</strong>
+                      <input
+                        value={fileContextMenu.renameValue}
+                        maxLength={255}
+                        autoFocus
+                        aria-label="新名称"
+                        onFocus={(event) => event.currentTarget.select()}
+                        onChange={(event) => {
+                          const renameValue = event.currentTarget.value
+                          setFileContextMenu((current) => current ? { ...current, renameValue } : current)
+                        }}
+                        onKeyDown={(event) => {
+                          event.stopPropagation()
+                          if (event.key === 'Enter') void submitFileRename()
+                          if (event.key === 'Escape') setFileContextMenu(null)
+                        }}
+                      />
+                      <footer>
+                        <button type="button" onClick={() => setFileContextMenu(null)}>取消</button>
+                        <button type="button" className="is-primary" disabled={Boolean(fileMovingPath) || !fileContextMenu.renameValue.trim()} onClick={() => void submitFileRename()}>
+                          {fileMovingPath ? '处理中' : '确定'}
+                        </button>
+                      </footer>
+                    </>
+                  ) : (
+                    <>
+                      <strong>确认删除？</strong>
+                      <p>{fileContextTarget?.type === 'dir' ? '目录及其中的文件都会被删除。' : '删除后无法恢复。'}</p>
+                      <footer>
+                        <button type="button" onClick={() => setFileContextMenu(null)}>取消</button>
+                        <button type="button" className="is-danger" disabled={Boolean(fileDeletingPath)} onClick={() => void deleteWorkspaceFile(fileContextMenu.path)}>
+                          {fileDeletingPath ? '删除中' : '删除'}
+                        </button>
+                      </footer>
+                    </>
+                  )}
+                </div>
+              ) : null}
             </section>
           ) : null}
 
@@ -5660,6 +5976,30 @@ export function AiProjectEditorPage({
                 className="ai-skill-tutorial-content"
                 dangerouslySetInnerHTML={{ __html: skillTutorialHtml }}
               />
+            </section>
+          ) : null}
+
+          {!loadingProject && activeView === 'tutorial' && isSkillUsageWorkspace ? (
+            <section className="ai-skill-tutorial-page ai-skill-readme-tutorial-page" aria-label="Skill 使用说明">
+              <article className="ai-skill-tutorial-content ai-skill-readme-tutorial-content">
+                <header className="ai-skill-readme-tutorial-header">
+                  <span>{skillUsageReadmePath}</span>
+                  <h1>{skillUsageTutorialTitle}</h1>
+                </header>
+                {skillUsageReadmeLoading ? (
+                  <div className="ai-skill-readme-tutorial-status" role="status">
+                    <Loader2 className="ai-editor-spinner" size={22} />
+                    <span>正在读取使用说明</span>
+                  </div>
+                ) : skillUsageReadmeMd ? (
+                  <MarkdownMessage text={skillUsageReadmeMd} />
+                ) : (
+                  <div className="ai-skill-readme-tutorial-status">
+                    <strong>暂无使用说明</strong>
+                    {skillUsageReadmeError ? <span>{skillUsageReadmeError}</span> : null}
+                  </div>
+                )}
+              </article>
             </section>
           ) : null}
         </section>
@@ -5721,109 +6061,6 @@ export function AiProjectEditorPage({
                 {imageGenerating ? '生成中' : '生成'}
               </button>
             </footer>
-          </section>
-        </div>
-      ) : null}
-
-      {aiEnableConfirmOpen ? (
-        <div className="ai-publish-overlay" role="presentation" onMouseDown={() => !aiEnabling && setAiEnableConfirmOpen(false)}>
-          <section
-            className="ai-publish-dialog ai-enable-dialog"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="ai-enable-title"
-            onMouseDown={(event) => event.stopPropagation()}
-          >
-            <button type="button" aria-label="关闭" onClick={() => setAiEnableConfirmOpen(false)} disabled={aiEnabling}>
-              <X size={18} />
-            </button>
-            <h2 id="ai-enable-title">开启 AI 能力</h2>
-            <p>确定要为这个应用开启 AI 能力吗？本操作无法撤回。</p>
-            <footer>
-              <button type="button" onClick={() => setAiEnableConfirmOpen(false)} disabled={aiEnabling}>取消</button>
-              <button type="button" onClick={() => void enableWorkspaceAiAbility()} disabled={aiEnabling}>
-                {aiEnabling ? '开启中' : '确定开启'}
-              </button>
-            </footer>
-          </section>
-        </div>
-      ) : null}
-
-      {fileMoveDialog ? (
-        <div className="ai-publish-overlay" role="presentation" onMouseDown={() => !fileMovingPath && setFileMoveDialog(null)}>
-          <section
-            className="ai-publish-dialog ai-file-move-dialog"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="ai-file-move-title"
-            onMouseDown={(event) => event.stopPropagation()}
-          >
-            <button type="button" aria-label="关闭" onClick={() => setFileMoveDialog(null)} disabled={Boolean(fileMovingPath)}>
-              <X size={18} />
-            </button>
-            <h2 id="ai-file-move-title">{fileMoveDialog.mode === 'rename' ? '重命名' : '移动'}</h2>
-            <label>
-              <span>{fileMoveDialog.mode === 'rename' ? '新名称' : '目标完整路径'}</span>
-              <input
-                value={fileMoveDialog.targetPath}
-                maxLength={500}
-                autoFocus
-                onChange={(event) => setFileMoveDialog((current) => current ? { ...current, targetPath: event.currentTarget.value, overwriteConfirming: false } : current)}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter') void submitFileMoveDialog()
-                }}
-              />
-            </label>
-            {fileMoveDialog.overwriteConfirming ? <p>目标位置已有同名文件，确认后会覆盖。</p> : null}
-            <footer>
-              <button type="button" onClick={() => setFileMoveDialog(null)} disabled={Boolean(fileMovingPath)}>取消</button>
-              <button type="button" onClick={() => void submitFileMoveDialog()} disabled={Boolean(fileMovingPath) || !fileMoveDialog.targetPath.trim()}>
-                {fileMovingPath ? '处理中' : fileMoveDialog.overwriteConfirming ? '确认覆盖' : '确定'}
-              </button>
-            </footer>
-          </section>
-        </div>
-      ) : null}
-
-      {skillImportOpen ? (
-        <div className="ai-publish-overlay" role="presentation" onMouseDown={closeSkillImportGuide}>
-          <section
-            className="ai-publish-dialog ai-skill-import-dialog"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="ai-skill-import-title"
-            onMouseDown={(event) => event.stopPropagation()}
-          >
-            <button type="button" aria-label="关闭" onClick={closeSkillImportGuide} disabled={fileUploading}>
-              <X size={18} />
-            </button>
-            <h2 id="ai-skill-import-title">上传 Skills 包</h2>
-            <p>把已经准备好的 Skills 文件夹上传到当前工作台，后续可以继续编辑和发布。</p>
-            <label
-              className={`ai-skill-import-dropzone${skillImportDragActive ? ' is-drag-active' : ''}`}
-              onDragOver={handleSkillImportDragOver}
-              onDragLeave={handleSkillImportDragLeave}
-              onDrop={handleSkillImportDrop}
-            >
-              <input
-                ref={skillImportInputRef}
-                type="file"
-                multiple
-                {...{ webkitdirectory: '', directory: '' }}
-                disabled={fileUploading}
-                onChange={(event) => void uploadSkillImportFiles(event.currentTarget.files)}
-              />
-              <span>
-                {fileUploading ? <Loader2 className="ai-editor-spinner" size={24} /> : <Upload size={24} />}
-              </span>
-              <strong>{fileUploading ? '正在上传' : '点击选择，或拖入文件夹'}</strong>
-              <small>支持上传多文件或整个文件夹，文件会进入当前工作台。</small>
-            </label>
-            <div className="ai-skill-import-actions">
-              <button type="button" className="ai-skill-import-later" onClick={closeSkillImportGuide} disabled={fileUploading}>
-                稍后再说
-              </button>
-            </div>
           </section>
         </div>
       ) : null}

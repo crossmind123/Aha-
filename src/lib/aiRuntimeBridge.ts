@@ -6,7 +6,7 @@ export type LycheeRuntimeRequestMessage = {
   workspaceId?: string
   capability: LycheeRuntimeCapability
   agentId?: string
-  payload: Record<string, unknown>
+  payload?: Record<string, unknown>
 }
 
 export type LycheeRuntimeResponseMessage = {
@@ -27,6 +27,15 @@ export type LycheeRuntimeInstallOptions = {
   workspaceId?: string
   timeoutMs?: number
   handleRequest?: (message: LycheeRuntimeRequestMessage) => Promise<unknown>
+}
+
+export type LycheeRuntimeBridgeOptions = {
+  iframe: HTMLIFrameElement
+  previewUrl: string
+  scope: 'workspace' | 'tool'
+  runRequest: (message: LycheeRuntimeRequestMessage) => Promise<unknown>
+  onBalanceUpdate?: (balance: number) => void
+  onError?: (error: unknown, message: string) => void
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -236,4 +245,66 @@ export function runtimeErrorCodeFromMessage(message: string, scope: 'workspace' 
   if (message.includes('没有启用 AI 生图能力')) return `${prefix}_RUNTIME_IMAGE_DISABLED`
   if (message.includes('指定的 AI 助手不存在')) return `${prefix}_RUNTIME_AGENT_NOT_FOUND`
   return 'AI_RUNTIME_ERROR'
+}
+
+export function bindLycheeAiRuntimeBridge({
+  iframe,
+  previewUrl,
+  scope,
+  runRequest,
+  onBalanceUpdate,
+  onError,
+}: LycheeRuntimeBridgeOptions) {
+  const inFlight = new Set<string>()
+  const previewOrigin = new URL(previewUrl, window.location.href).origin
+  const opaqueOrigin = iframe.hasAttribute('sandbox') && !iframe.sandbox.contains('allow-same-origin')
+  const expectedOrigin = opaqueOrigin ? 'null' : previewOrigin
+  const responseOrigin = opaqueOrigin ? '*' : previewOrigin
+
+  function respond(message: LycheeRuntimeResponseMessage) {
+    iframe.contentWindow?.postMessage(message, responseOrigin)
+  }
+
+  async function handleMessage(event: MessageEvent) {
+    if (event.source !== iframe.contentWindow || event.origin !== expectedOrigin) return
+    if (!isLycheeRuntimeRequestMessage(event.data)) return
+
+    const request = event.data
+    if (inFlight.has(request.requestId)) return
+    inFlight.add(request.requestId)
+
+    try {
+      const result = await runRequest(request)
+      const remaining = lycheeRuntimeRemainingBalance(result)
+      if (remaining !== null) onBalanceUpdate?.(remaining)
+      respond({
+        type: 'lychee_ai_runtime_response',
+        requestId: request.requestId,
+        ok: true,
+        payload: result,
+        result,
+      })
+    } catch (error) {
+      const message = normalizeLycheeRuntimeError(error)
+      onError?.(error, message)
+      respond({
+        type: 'lychee_ai_runtime_response',
+        requestId: request.requestId,
+        ok: false,
+        error: {
+          code: runtimeErrorCodeFromMessage(message, scope),
+          message,
+        },
+        message,
+      })
+    } finally {
+      inFlight.delete(request.requestId)
+    }
+  }
+
+  window.addEventListener('message', handleMessage)
+  return () => {
+    window.removeEventListener('message', handleMessage)
+    inFlight.clear()
+  }
 }

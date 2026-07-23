@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent, type MouseEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent, type MouseEvent } from 'react'
 import {
   CalendarDays,
   CheckCircle2,
@@ -16,7 +16,7 @@ import {
 } from 'lucide-react'
 import {
   fetchAhaActivity,
-  fetchAhaActivitySubmissions,
+  fetchAhaActivitySubmissionsPage,
   fetchHtmlDraftSessions,
   fetchMe,
   fetchMyPosts,
@@ -38,6 +38,10 @@ import {
   type UserMe,
 } from './lib/api'
 import { AhaToast, type AhaToastKind } from './AhaToast'
+import { useInfiniteSentinel } from './hooks/useInfiniteSentinel'
+
+const ACTIVITY_PAGE_SIZE = 24
+const ACTIVITY_PROJECT_PAGE_SIZE = 30
 
 const participationLabels: Record<ActivityParticipationMode, string> = {
   solo: '个人参加',
@@ -348,6 +352,9 @@ function ActivityWorkCard({
 export function AhaPage({ showNotice }: { showNotice?: (text: string, kind?: ActivityNoticeKind) => void }) {
   const [activity, setActivity] = useState<ActivityDetail | null>(null)
   const [submissions, setSubmissions] = useState<ActivitySubmission[]>([])
+  const [submissionsLoadingMore, setSubmissionsLoadingMore] = useState(false)
+  const [submissionsHasMore, setSubmissionsHasMore] = useState(false)
+  const [submissionsNextPage, setSubmissionsNextPage] = useState(1)
   const [currentUser, setCurrentUser] = useState<UserMe | null>(null)
   const [loading, setLoading] = useState(true)
   const [noActivity, setNoActivity] = useState(false)
@@ -363,11 +370,16 @@ export function AhaPage({ showNotice }: { showNotice?: (text: string, kind?: Act
   const [selectedUploadLabel, setSelectedUploadLabel] = useState('')
   const [createCenterProjects, setCreateCenterProjects] = useState<CreateCenterProject[]>([])
   const [projectsLoading, setProjectsLoading] = useState(false)
+  const [projectsLoadingMore, setProjectsLoadingMore] = useState(false)
+  const [projectsHasMore, setProjectsHasMore] = useState(false)
+  const [projectsNextPage, setProjectsNextPage] = useState(1)
   const [selectedProjectId, setSelectedProjectId] = useState('')
   const [projectSearch, setProjectSearch] = useState('')
   const [selectedUploadFiles, setSelectedUploadFiles] = useState<File[]>([])
   const [likeBusyIds, setLikeBusyIds] = useState<Set<string>>(() => new Set())
   const uploadInputRef = useRef<HTMLInputElement | null>(null)
+  const submissionsLoadMoreRef = useRef<HTMLDivElement>(null)
+  const projectLoadMoreRef = useRef<HTMLDivElement>(null)
   const showActivityNotice = (text: string, kind: ActivityNoticeKind = 'status') => {
     showNotice?.(text, kind)
   }
@@ -391,12 +403,14 @@ export function AhaPage({ showNotice }: { showNotice?: (text: string, kind?: Act
           setNoActivity(true)
           return
         }
-        const voteItems = data.stage === 'review_voting'
-          ? await fetchAhaActivitySubmissions()
-          : []
+        const votePage = data.stage === 'review_voting'
+          ? await fetchAhaActivitySubmissionsPage({ page: 0, size: ACTIVITY_PAGE_SIZE })
+          : null
         if (!active) return
         setActivity(data)
-        setSubmissions(voteItems)
+        setSubmissions(votePage?.items ?? [])
+        setSubmissionsHasMore(Boolean(votePage?.has_next))
+        setSubmissionsNextPage(1)
         setRegistrationForm((prev) => ({
           ...prev,
           nickname: prev.nickname || user?.display_name || '',
@@ -421,6 +435,24 @@ export function AhaPage({ showNotice }: { showNotice?: (text: string, kind?: Act
     }
   }, [])
 
+  const loadMoreSubmissions = useCallback(() => {
+    if (submissionsLoadingMore || !submissionsHasMore) return
+    setSubmissionsLoadingMore(true)
+    fetchAhaActivitySubmissionsPage({ page: submissionsNextPage, size: ACTIVITY_PAGE_SIZE })
+      .then((page) => {
+        setSubmissions((current) => {
+          const existingIds = new Set(current.map((item) => item.id))
+          return [...current, ...page.items.filter((item) => !existingIds.has(item.id))]
+        })
+        setSubmissionsHasMore(page.has_next)
+        setSubmissionsNextPage((current) => current + 1)
+      })
+      .catch((err) => setError(err instanceof Error ? err.message : String(err)))
+      .finally(() => setSubmissionsLoadingMore(false))
+  }, [submissionsHasMore, submissionsLoadingMore, submissionsNextPage])
+
+  useInfiniteSentinel(submissionsLoadMoreRef, activity?.stage === 'review_voting' && submissionsHasMore && !submissionsLoadingMore, loadMoreSubmissions)
+
   useEffect(() => {
     if (!submissionOpen || submissionModeFromSource(submissionForm.sourceType) !== 'create_center' || !currentUser) return undefined
     let active = true
@@ -428,8 +460,8 @@ export function AhaPage({ showNotice }: { showNotice?: (text: string, kind?: Act
       setProjectsLoading(true)
       try {
         const [postResult, draftResult] = await Promise.allSettled([
-          fetchMyPosts({ status: 'APPROVED', page: 0, size: 50 }),
-          fetchHtmlDraftSessions({ page: 0, size: 50 }),
+          fetchMyPosts({ status: 'APPROVED', page: 0, size: ACTIVITY_PROJECT_PAGE_SIZE }),
+          fetchHtmlDraftSessions({ page: 0, size: ACTIVITY_PROJECT_PAGE_SIZE }),
         ])
         if (!active) return
         const publishedProjects = postResult.status === 'fulfilled'
@@ -441,6 +473,11 @@ export function AhaPage({ showNotice }: { showNotice?: (text: string, kind?: Act
         const nextProjects = [...draftProjects, ...publishedProjects]
           .sort((left, right) => right.updatedAtValue - left.updatedAtValue)
         setCreateCenterProjects(nextProjects)
+        setProjectsHasMore(
+          (postResult.status === 'fulfilled' && postResult.value.has_next)
+          || (draftResult.status === 'fulfilled' && draftResult.value.has_next),
+        )
+        setProjectsNextPage(1)
         setSelectedProjectId((currentId) => {
           const nextId = nextProjects.some((project) => project.id === currentId) ? currentId : nextProjects[0]?.id ?? ''
           const nextProject = nextProjects.find((project) => project.id === nextId)
@@ -463,6 +500,39 @@ export function AhaPage({ showNotice }: { showNotice?: (text: string, kind?: Act
       active = false
     }
   }, [currentUser, submissionForm.sourceType, submissionOpen])
+
+  const loadMoreCreateCenterProjects = useCallback(() => {
+    if (!submissionOpen || submissionModeFromSource(submissionForm.sourceType) !== 'create_center' || projectsLoading || projectsLoadingMore || !projectsHasMore) return
+    setProjectsLoadingMore(true)
+    Promise.allSettled([
+      fetchMyPosts({ status: 'APPROVED', page: projectsNextPage, size: ACTIVITY_PROJECT_PAGE_SIZE }),
+      fetchHtmlDraftSessions({ page: projectsNextPage, size: ACTIVITY_PROJECT_PAGE_SIZE }),
+    ])
+      .then(([postResult, draftResult]) => {
+        const publishedProjects = postResult.status === 'fulfilled'
+          ? postResult.value.items.filter(isHtmlProjectPost).map(createProjectFromPost)
+          : []
+        const draftProjects = draftResult.status === 'fulfilled'
+          ? draftResult.value.items.map(createProjectFromDraft)
+          : []
+        const nextProjects = [...draftProjects, ...publishedProjects]
+        setCreateCenterProjects((current) => {
+          const unique = new Map<string, CreateCenterProject>()
+          ;[...current, ...nextProjects].forEach((project) => {
+            if (!unique.has(project.id)) unique.set(project.id, project)
+          })
+          return Array.from(unique.values()).sort((left, right) => right.updatedAtValue - left.updatedAtValue)
+        })
+        setProjectsHasMore(
+          (postResult.status === 'fulfilled' && postResult.value.has_next)
+          || (draftResult.status === 'fulfilled' && draftResult.value.has_next),
+        )
+        setProjectsNextPage((current) => current + 1)
+      })
+      .finally(() => setProjectsLoadingMore(false))
+  }, [projectsHasMore, projectsLoading, projectsLoadingMore, projectsNextPage, submissionForm.sourceType, submissionOpen])
+
+  useInfiniteSentinel(projectLoadMoreRef, submissionOpen && submissionModeFromSource(submissionForm.sourceType) === 'create_center' && projectsHasMore && !projectsLoading && !projectsLoadingMore, loadMoreCreateCenterProjects)
 
   const registration = activity?.registration ?? null
   const registrationButton = useMemo(() => activity ? registrationAction(activity, currentUser) : { label: '加载中', disabled: true }, [activity, currentUser])
@@ -709,7 +779,7 @@ export function AhaPage({ showNotice }: { showNotice?: (text: string, kind?: Act
   const shareSubmission = async (submission: ActivitySubmission) => {
     const id = postDetailRouteId(submission.post)
     const url = `${window.location.origin}/works/${encodeURIComponent(id)}`
-    const text = `${postTitle(submission.post)} [Aha！用AI心想事成]点击体验朋友的AI作品！ ${url}`
+    const text = `${postTitle(submission.post)}\nAha！用AI心想事成 邀请你体验AI应用！${url}`
     try {
       await navigator.clipboard.writeText(text)
       showActivityNotice('分享内容已复制')
@@ -899,6 +969,8 @@ export function AhaPage({ showNotice }: { showNotice?: (text: string, kind?: Act
             onShare={shareSubmission}
           />
         ))}
+        <div className="activity-load-more-sentinel" ref={submissionsLoadMoreRef} aria-hidden="true" />
+        {submissionsLoadingMore ? <section className="activity-state">正在加载更多作品</section> : null}
         {submissions.length === 0 ? (
           <section className="activity-state" aria-label="暂无活动作品">
             <span>暂无已通过的活动作品</span>
@@ -1083,16 +1155,18 @@ export function AhaPage({ showNotice }: { showNotice?: (text: string, kind?: Act
                   <div className="activity-project-list">
                     {projectsLoading ? <p>正在读取创作中心项目</p> : null}
                     {!projectsLoading && visibleCreateCenterProjects.map((project) => (
-                    <button
-                      className={selectedProjectId === project.id ? 'is-selected' : ''}
-                      type="button"
-                      key={project.id}
-                      onClick={() => selectCreateCenterProject(project)}
-                    >
-                      <strong>{project.name}</strong>
-                      <time>{project.updatedAt}</time>
-                    </button>
+                      <button
+                        className={selectedProjectId === project.id ? 'is-selected' : ''}
+                        type="button"
+                        key={project.id}
+                        onClick={() => selectCreateCenterProject(project)}
+                      >
+                        <strong>{project.name}</strong>
+                        <time>{project.updatedAt}</time>
+                      </button>
                     ))}
+                    <div className="activity-project-sentinel" ref={projectLoadMoreRef} aria-hidden="true" />
+                    {projectsLoadingMore ? <p>正在加载更多项目</p> : null}
                     {!projectsLoading && visibleCreateCenterProjects.length === 0 ? <p>没有找到匹配项目</p> : null}
                   </div>
                 </section>

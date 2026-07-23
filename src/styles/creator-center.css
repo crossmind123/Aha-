@@ -126,6 +126,16 @@
   gap: 34px 28px;
 }
 
+.creator-work-sentinel,
+.creator-ledger-sentinel {
+  height: 1px;
+}
+
+.creator-work-sentinel,
+.creator-work-grid .creator-center-empty {
+  grid-column: 1 / -1;
+}
+
 .creator-ledger-panel {
   width: min(100%, 1200px);
   display: grid;
@@ -173,6 +183,20 @@
 .creator-ledger-list {
   display: grid;
   gap: 8px;
+  max-height: 294px;
+  overflow-y: auto;
+  padding-right: 4px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(25, 26, 31, .2) transparent;
+}
+
+.creator-ledger-list::-webkit-scrollbar {
+  width: 6px;
+}
+
+.creator-ledger-list::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: rgba(25, 26, 31, .18);
 }
 
 .creator-ledger-list > span {
@@ -369,6 +393,7 @@
 }
 
 .creator-payout-dialog label,
+.creator-payout-field,
 .creator-application-dialog label {
   min-width: 0;
   display: grid;
@@ -376,6 +401,63 @@
   color: #5f636c;
   font-size: 13px;
   font-weight: 760;
+}
+
+.creator-payout-available strong {
+  color: #171717;
+  font-size: 16px;
+}
+
+.creator-payout-amount-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+}
+
+.creator-payout-amount-input {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  height: 40px;
+  padding-right: 12px;
+  border: 1px solid rgba(25, 26, 31, .12);
+  border-radius: 12px;
+  background: rgba(25, 26, 31, .04);
+}
+
+.creator-payout-dialog .creator-payout-amount-input input {
+  height: 38px;
+  border: 0;
+  background: transparent;
+}
+
+.creator-payout-amount-input:focus-within {
+  border-color: rgba(25, 26, 31, .28);
+}
+
+.creator-payout-amount-input > span {
+  flex: none;
+  color: #626672;
+  font-weight: 500;
+}
+
+.creator-payout-amount-row > button {
+  padding: 0 14px;
+  border: 1px solid rgba(25, 26, 31, .12);
+  border-radius: 12px;
+  background: #fff;
+  color: #171717;
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 760;
+}
+
+.creator-payout-field > small {
+  color: #858993;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.5;
 }
 
 .creator-payout-dialog input,
@@ -546,6 +628,21 @@
   border-color: rgba(245, 242, 236, .12);
   background: rgba(245, 242, 236, .08);
   color: #f5f2ec;
+}
+
+:root[data-theme="night"] .creator-payout-available strong {
+  color: #f5f2ec;
+}
+
+:root[data-theme="night"] .creator-payout-amount-input,
+:root[data-theme="night"] .creator-payout-amount-row > button {
+  border-color: rgba(245, 242, 236, .12);
+  background: rgba(245, 242, 236, .08);
+  color: #f5f2ec;
+}
+
+:root[data-theme="night"] .creator-payout-amount-input input {
+  background: transparent;
 }
 
 :root[data-theme="night"] .creator-payout-dialog footer button,

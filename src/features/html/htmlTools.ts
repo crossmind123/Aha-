@@ -81,7 +81,7 @@ const FRONTEND_DESIGN_SKILL_GUIDE = [
 ].join('\n')
 
 const HTML_POST_BACKEND_LIMITS = [
-  'HTML 网页作品规则：',
+  'HTML AI 作品规则：',
   '输出完整 HTML，可以包含 <!doctype>、html、head、body、style 和 script；不要输出 Markdown 代码块。',
   `可以使用平台库：${HTML_ALLOWED_LIBRARY_NAMES.join('、')}。全局对象分别是 gsap、anime、Chart、THREE。`,
   '可以使用显式 https:// 的第三方 JS、CSS、图片、字体、音频、视频资源，也可以使用 /api/media/、/media/、/web-libs/ 平台资源。',

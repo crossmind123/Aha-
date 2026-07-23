@@ -787,6 +787,10 @@
   scrollbar-color: rgba(25, 26, 31, 0.22) transparent;
 }
 
+.activity-project-sentinel {
+  height: 1px;
+}
+
 .activity-project-list::-webkit-scrollbar {
   width: 6px;
 }
@@ -932,6 +936,15 @@
 
 .activity-work-grid {
   padding-bottom: 40px;
+}
+
+.activity-load-more-sentinel,
+.activity-work-grid .activity-state {
+  grid-column: 1 / -1;
+}
+
+.activity-load-more-sentinel {
+  height: 1px;
 }
 
 .activity-work-card {
