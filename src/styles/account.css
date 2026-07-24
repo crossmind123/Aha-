@@ -1469,21 +1469,94 @@
 
   .profile-route-page .published-card-list,
   .profile-route-page .published-card-list.is-html {
-    grid-template-columns: 1fr;
-    gap: 22px 14px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px 12px;
   }
 
   .profile-route-page .published-card-list.is-quick {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .profile-route-page .published-idea-card {
     grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+    gap: 10px;
   }
 
   .profile-route-page .published-idea-cover {
     width: 100%;
-    height: 180px;
+    height: auto;
+    aspect-ratio: 4 / 3;
+    border-radius: 14px;
+  }
+
+  .profile-route-page .published-work-card .aha-work-cover {
+    border-radius: 14px;
+  }
+
+  .profile-route-page .published-work-card .aha-work-cover-fallback {
+    min-height: 0;
+    aspect-ratio: 4 / 3;
+  }
+
+  .profile-route-page .published-work-card h2,
+  .profile-route-page .published-card-main h2 {
+    display: -webkit-box;
+    margin-top: 8px;
+    overflow: hidden;
+    font-size: 15px;
+    line-height: 1.45;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+
+  .profile-route-page .published-work-card footer {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: 5px 7px;
+    font-size: 12px;
+  }
+
+  .profile-route-page .published-work-card footer .aha-work-author {
+    grid-column: 1 / -1;
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  .profile-route-page .published-card-footer {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 7px;
+    margin-top: 8px;
+  }
+
+  .profile-route-page .published-card-metrics {
+    width: 100%;
+    max-width: none;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: 6px;
+    font-size: 12px;
+  }
+
+  .profile-route-page .published-card-author {
+    max-width: none;
+  }
+
+  .profile-route-page .published-row-actions {
+    width: 100%;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+
+  .profile-route-page .published-row-actions button {
+    font-size: 12px;
+  }
+
+  .profile-route-page .published-card-meta {
+    gap: 6px;
+    margin-top: 8px;
+    font-size: 12px;
   }
 
   .profile-route-page .profile-settings-stack {

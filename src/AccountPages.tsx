@@ -39,6 +39,7 @@ import { createPortal } from 'react-dom'
 import { readTheme, writeTheme, type ThemeMode } from './theme'
 import { requestGuideAfterRegister } from './lib/tutorial'
 import { getImageUploadSizeIssue } from './lib/uploadLimits'
+import { takeAuthPrompt, takeAuthReturnTo } from './lib/authRedirect'
 import { AhaToast } from './AhaToast'
 import { useInfiniteSentinel } from './hooks/useInfiniteSentinel'
 
@@ -640,7 +641,7 @@ function splitProfileColumns(items: AccountItem[], columnCount: number) {
 
 function resolveProfileColumnCount() {
   if (typeof window === 'undefined') return 3
-  if (window.matchMedia('(max-width: 620px)').matches) return 1
+  if (window.matchMedia('(max-width: 620px)').matches) return 2
   if (window.matchMedia('(max-width: 1180px)').matches) return 2
   return 3
 }
@@ -834,7 +835,7 @@ function AuthPage({ initialView }: { initialView: AuthView }) {
   const [confirmPassword, setConfirmPassword] = useState('')
   const [smsCode, setSmsCode] = useState('')
   const [visible, setVisible] = useState(false)
-  const [message, setMessage] = useState('')
+  const [message, setMessage] = useState(takeAuthPrompt)
   const [submitting, setSubmitting] = useState(false)
   const [submitKind, setSubmitKind] = useState<'primary' | null>(null)
   const [smsSending, setSmsSending] = useState(false)
@@ -1042,9 +1043,7 @@ function AuthPage({ initialView }: { initialView: AuthView }) {
       } else {
         await withCaptchaRetry((token) => loginRequest(phone.trim(), password, token))
       }
-      const returnTo = sessionStorage.getItem('aha:auth-return-to')
-      sessionStorage.removeItem('aha:auth-return-to')
-      window.location.href = returnTo && returnTo.startsWith('/') ? returnTo : '/'
+      window.location.href = takeAuthReturnTo()
     } catch (error) {
       setMessage(formatAuthError(error))
     } finally {

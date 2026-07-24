@@ -1003,6 +1003,23 @@ body:has(.ai-project-editor) {
   white-space: pre-wrap;
 }
 
+.ai-editor-stream-caret {
+  width: 5px;
+  height: 1.05em;
+  display: inline-block;
+  margin-left: 3px;
+  border-radius: 3px;
+  background: currentColor;
+  vertical-align: -0.14em;
+  animation: ai-editor-stream-caret 900ms steps(1, end) infinite;
+}
+
+@keyframes ai-editor-stream-caret {
+  50% {
+    opacity: .18;
+  }
+}
+
 .ai-editor-message-actions {
   display: inline-flex;
   align-items: center;
@@ -1348,6 +1365,19 @@ body:has(.ai-project-editor) {
   padding-left: 26px;
 }
 
+.ai-editor-process-block.is-reasoning .ai-editor-reasoning-detail {
+  margin-left: 7px;
+  padding: 9px 12px;
+  border-left: 2px solid rgba(25, 26, 31, .12);
+  color: var(--ai-muted);
+}
+
+.ai-editor-process-block.is-reasoning .ai-markdown-message,
+.ai-editor-process-block.is-reasoning .ai-markdown-message p {
+  font-size: 13px;
+  line-height: 1.65;
+}
+
 .ai-editor-run-summary {
   padding: 2px 0 4px;
 }
@@ -1413,6 +1443,10 @@ body:has(.ai-project-editor) {
 .ai-editor-running-status span {
   position: relative;
   z-index: 1;
+}
+
+.ai-editor-running-status.is-error {
+  color: #c43b32;
 }
 
 .ai-editor-command-row > summary::-webkit-details-marker {
@@ -1550,6 +1584,10 @@ body:has(.ai-project-editor) {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .ai-editor-stream-caret {
+    animation: none;
+  }
+
   .ai-editor-command-row.is-running > summary span:not(.ai-editor-process-chevron)::after,
   .ai-editor-command-row.is-running > summary code::after,
   .ai-editor-command-row.is-running > summary em::after,
@@ -4331,6 +4369,10 @@ body:has(.ai-project-editor) {
   border-color: rgba(245, 242, 236, .08);
   background: rgba(245, 242, 236, .1);
   color: #f5f2ec;
+}
+
+:root[data-theme="night"] .ai-editor-process-block.is-reasoning .ai-editor-reasoning-detail {
+  border-left-color: rgba(245, 242, 236, .16);
 }
 
 :root[data-theme="night"] .ai-editor-compose.is-drag-active {

@@ -24,6 +24,7 @@ import {
   Sparkles,
   ThumbsUp,
   Trash2,
+  UserRound,
   X,
 } from 'lucide-react'
 import {
@@ -70,6 +71,7 @@ import {
   type LycheeRuntimeRequestMessage,
 } from './lib/aiRuntimeBridge'
 import { bindLycheeDbBridge } from './lib/lycheeDbBridge'
+import { prepareAuthRedirect } from './lib/authRedirect'
 import { AHA_DEFAULT_CAMPUS_ID, AHA_DEFAULT_PLACE_ID, AHA_PUBLISH_CONTEXT } from './lib/publishContext'
 import { AhaToast, type AhaToastKind } from './AhaToast'
 
@@ -633,7 +635,7 @@ function splitWorkColumns(posts: ApiPost[], columnCount: number) {
 
 function resolveGalleryColumnCount() {
   if (typeof window === 'undefined') return 3
-  if (window.matchMedia('(max-width: 560px)').matches) return 1
+  if (window.matchMedia('(max-width: 560px)').matches) return 2
   if (window.matchMedia('(max-width: 1180px)').matches) return 2
   return 3
 }
@@ -1110,9 +1112,10 @@ function AhaAppShell({
 }) {
   const pathname = route.pathname
   const navItems = [
-    { href: '/', label: '首页', icon: Home, active: pathname === '/' },
-    { href: '/create', label: '创作中心', icon: PenTool, active: pathname.startsWith('/create') || pathname.startsWith('/memory/edit') },
-    { href: '/brainstorm/new', label: '需求发布', icon: Lightbulb, active: pathname === '/brainstorm/new' || (pathname === '/brainstorm' && new URLSearchParams(route.search).get('compose') === '1') },
+    { href: '/', label: '首页', icon: Home, active: pathname === '/', mobileOnly: false },
+    { href: '/create', label: '创作中心', icon: PenTool, active: pathname.startsWith('/create') || pathname.startsWith('/memory/edit'), mobileOnly: false },
+    { href: '/brainstorm/new', label: '需求发布', icon: Lightbulb, active: pathname === '/brainstorm/new' || (pathname === '/brainstorm' && new URLSearchParams(route.search).get('compose') === '1'), mobileOnly: false },
+    { href: currentUser ? '/profile' : '/login', label: '个人中心', icon: UserRound, active: pathname.startsWith('/profile'), mobileOnly: true },
   ]
 
   return (
@@ -1125,7 +1128,7 @@ function AhaAppShell({
           {navItems.map((item) => {
             const Icon = item.icon
             return (
-              <AhaLink href={item.href} className={`aha-nav-item ${item.active ? 'is-active' : ''}`} key={item.href}>
+              <AhaLink href={item.href} className={`aha-nav-item${item.mobileOnly ? ' aha-nav-mobile-only' : ''} ${item.active ? 'is-active' : ''}`} key={item.label}>
                 <Icon size={20} />
                 <span>{item.label}</span>
               </AhaLink>
@@ -1674,7 +1677,7 @@ function GalleryPage({
       <section className="aha-work-grid" aria-label={mode === 'home' ? '首页内容' : '作品列表'}>
         {workColumns.map((column, columnIndex) => (
           <div className="aha-work-column" aria-label={`作品列表第 ${columnIndex + 1} 列`} key={columnIndex}>
-            {column.map((item) => <WorkCard post={item.post} index={item.index} key={postId(item.post)} />)}
+            {column.map((item) => <WorkCard currentUser={currentUser} post={item.post} index={item.index} key={postId(item.post)} />)}
           </div>
         ))}
       </section>
@@ -1683,20 +1686,24 @@ function GalleryPage({
   )
 }
 
-function WorkCard({ post, index }: { post: ApiPost; index: number }) {
+function WorkCard({ currentUser, post, index }: { currentUser: AhaUser | null; post: ApiPost; index: number }) {
   const cover = postCover(post)
   const description = postDescription(post)
   const isDemand = isBrainstormPost(post)
   const href = isDemand
     ? `/brainstorm/${encodeURIComponent(postId(post))}`
     : `/works/${encodeURIComponent(postDetailRouteId(post))}`
+  const requiresLogin = !isDemand && !currentUser
   return (
     <AhaLink
-      href={href}
+      href={requiresLogin ? '/login' : href}
       className={`aha-work-card tone-${index % 5}`}
-      target={isDemand ? undefined : '_blank'}
-      rel={isDemand ? undefined : 'noreferrer'}
-      onClick={rememberHomeScrollPosition}
+      target={!isDemand && currentUser ? '_blank' : undefined}
+      rel={!isDemand && currentUser ? 'noreferrer' : undefined}
+      onClick={() => {
+        rememberHomeScrollPosition()
+        if (requiresLogin) prepareAuthRedirect(href, '请先登录')
+      }}
     >
       <div className="aha-work-cover">
         {cover ? (
@@ -1730,6 +1737,7 @@ function WorkDetailPage({
   highlightedCommentId,
   returnHref = '/',
   currentUser,
+  authReady,
   requireAuth,
   showNotice,
   refreshCurrentUser,
@@ -1738,6 +1746,7 @@ function WorkDetailPage({
   highlightedCommentId?: string | null
   returnHref?: string
   currentUser: AhaUser | null
+  authReady: boolean
   requireAuth: (message?: string) => boolean
   showNotice: (text: string, kind?: NoticeState['kind']) => void
   refreshCurrentUser: () => void
@@ -1858,6 +1867,13 @@ function WorkDetailPage({
   const author = postAuthor(activePost)
   const authorAvatar = postAuthorAvatar(activePost)
   const description = postDescription(activePost)
+  const workLocked = authReady && !currentUser
+
+  function openWorkLogin() {
+    const returnTo = `${window.location.pathname}${window.location.search}${window.location.hash}`
+    prepareAuthRedirect(returnTo, '请先登录')
+    navigate('/login')
+  }
 
   async function toggleLike() {
     if (!requireAuth('登录后才能点赞作品')) return
@@ -2040,29 +2056,37 @@ function WorkDetailPage({
             </div>
           </header>
           {isSkillPost ? (
-            <section className="aha-skill-readme" aria-label="Skill 使用说明">
-              {skillReadmeMd ? (
+            <section className={`aha-skill-readme${workLocked ? ' is-auth-locked' : ''}`} aria-label="Skill 使用说明">
+              {workLocked ? (
+                <WorkAuthLock onLogin={openWorkLogin} />
+              ) : skillReadmeMd ? (
                 <MarkdownDocument text={skillReadmeMd} />
               ) : (
                 <div className="aha-skill-readme-empty">
                   <Sparkles size={30} />
-                  <strong>暂无使用说明</strong>
-                  {description ? <p>{description}</p> : null}
+                  <strong>{authReady ? '暂无使用说明' : '正在确认登录状态'}</strong>
+                  {authReady && description ? <p>{description}</p> : null}
                 </div>
               )}
             </section>
           ) : (
             <div className="aha-work-preview-section">
-              <div className={`aha-work-frame-wrap${workFullscreen ? ' is-window-fullscreen' : ''}`}>
-                <WorkPreviewFrame
-                  src={renderUrl}
-                  title={`${postTitle(post)} 作品预览`}
-                  contentType={activeContentType}
-                  toolId={runtimeToolId}
-                  canUseRuntime={Boolean(currentUser)}
-                  showNotice={showNotice}
-                  refreshCurrentUser={refreshCurrentUser}
-                />
+              <div className={`aha-work-frame-wrap${workFullscreen ? ' is-window-fullscreen' : ''}${workLocked ? ' is-auth-locked' : ''}`}>
+                {workLocked ? (
+                  <WorkAuthLock onLogin={openWorkLogin} />
+                ) : authReady ? (
+                  <WorkPreviewFrame
+                    src={renderUrl}
+                    title={`${postTitle(post)} 作品预览`}
+                    contentType={activeContentType}
+                    toolId={runtimeToolId}
+                    canUseRuntime
+                    showNotice={showNotice}
+                    refreshCurrentUser={refreshCurrentUser}
+                  />
+                ) : (
+                  <div className="aha-work-auth-pending">正在确认登录状态</div>
+                )}
               </div>
               {workFullscreen && mobileWorkspace ? (
                 <div className="aha-work-fullscreen-toolbar" role="toolbar" aria-label="全屏作品操作">
@@ -2107,10 +2131,10 @@ function WorkDetailPage({
               className="aha-experience-button"
               type="button"
               disabled={isSkillPost && skillUsing}
-              onClick={isSkillPost ? () => void startSkillUsage() : toggleWorkFullscreen}
+              onClick={!currentUser ? openWorkLogin : isSkillPost ? () => void startSkillUsage() : toggleWorkFullscreen}
             >
-              {isSkillPost && mobileWorkspace ? <Monitor size={19} /> : isSkillPost ? <Sparkles size={19} /> : <Maximize2 size={19} />}
-              <span>{isSkillPost ? mobileWorkspace ? '请在电脑端使用' : skillUsing ? '创建中' : '使用这个 Skill' : '全屏体验'}</span>
+              {!currentUser ? <LogIn size={19} /> : isSkillPost && mobileWorkspace ? <Monitor size={19} /> : isSkillPost ? <Sparkles size={19} /> : <Maximize2 size={19} />}
+              <span>{!currentUser ? '登录 / 注册' : isSkillPost ? mobileWorkspace ? '请在电脑端使用' : skillUsing ? '创建中' : '使用这个 Skill' : '全屏体验'}</span>
             </button>
           </section>
           {description ? (
@@ -2154,6 +2178,19 @@ function WorkDetailPage({
         </article>
       </div>
     </section>
+  )
+}
+
+function WorkAuthLock({ onLogin }: { onLogin: () => void }) {
+  return (
+    <div className="aha-work-auth-lock">
+      <div>
+        <LogIn size={24} />
+        <strong>登录后使用这个作品</strong>
+        <p>登录或注册后会自动回到当前作品。</p>
+        <button type="button" onClick={onLogin}>登录 / 注册</button>
+      </div>
+    </div>
   )
 }
 
@@ -3292,7 +3329,7 @@ export function AhaApp() {
   const requireAuth = useCallback((message = '登录后才能继续') => {
     if (currentUser) return true
     showNotice(message)
-    sessionStorage.setItem('aha:auth-return-to', `${window.location.pathname}${window.location.search}`)
+    prepareAuthRedirect(`${window.location.pathname}${window.location.search}`)
     navigate('/login')
     return false
   }, [currentUser, showNotice])
@@ -3316,6 +3353,7 @@ export function AhaApp() {
         highlightedCommentId={highlightedCommentId}
         returnHref={returnHref}
         currentUser={currentUser}
+        authReady={authReady}
         requireAuth={requireAuth}
         showNotice={showNotice}
         refreshCurrentUser={refreshCurrentUser}

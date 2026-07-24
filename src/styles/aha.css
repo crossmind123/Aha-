@@ -144,6 +144,10 @@ body:has(.aha-app-shell),
   cursor: pointer;
 }
 
+.aha-nav-mobile-only {
+  display: none;
+}
+
 .aha-nav-action-row {
   position: relative;
   display: flex;
@@ -782,6 +786,86 @@ body:has(.aha-app-shell),
   border-radius: 18px;
   background: #111;
   aspect-ratio: 16 / 9;
+}
+
+.aha-work-frame-wrap.is-auth-locked,
+.aha-skill-readme.is-auth-locked {
+  background: #dfe1e5;
+}
+
+.aha-skill-readme.is-auth-locked {
+  position: relative;
+  padding: 0;
+}
+
+.aha-work-auth-lock {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  overflow: hidden;
+  background:
+    linear-gradient(135deg, rgba(255, 255, 255, .52), rgba(214, 216, 221, .82)),
+    repeating-linear-gradient(135deg, transparent 0 22px, rgba(255, 255, 255, .28) 22px 23px);
+  color: #292b30;
+  text-align: center;
+}
+
+.aha-work-auth-lock > div {
+  position: relative;
+  z-index: 1;
+  max-width: 360px;
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 22px 26px;
+  border: 1px solid rgba(25, 26, 31, .1);
+  border-radius: 18px;
+  background: rgba(255, 255, 255, .82);
+  box-shadow: 0 14px 34px rgba(25, 26, 31, .1);
+  backdrop-filter: blur(12px);
+}
+
+.aha-work-auth-lock strong {
+  font-size: 18px;
+  line-height: 1.35;
+}
+
+.aha-work-auth-lock p {
+  margin: 0;
+  color: #6a6d74;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.aha-work-auth-lock button {
+  min-height: 38px;
+  margin-top: 3px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 999px;
+  background: #171717;
+  color: #fff;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.aha-work-auth-lock button:hover {
+  background: #2b2b2b;
+}
+
+.aha-work-auth-pending {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  background: #e6e7ea;
+  color: var(--aha-muted);
+  font-size: 14px;
+  font-weight: 700;
 }
 
 .aha-work-preview-section {
@@ -2145,8 +2229,12 @@ body:has(.aha-app-shell),
 
   .aha-nav {
     width: 100%;
-    grid-template-columns: repeat(6, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 4px;
+  }
+
+  .aha-nav-mobile-only {
+    display: flex;
   }
 
   .aha-nav-item {
@@ -2322,7 +2410,7 @@ body:has(.aha-app-shell),
   }
 
   .aha-work-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .aha-gallery-head h1,
@@ -5865,6 +5953,38 @@ body:has(.aha-app-shell),
   background: rgba(245, 242, 236, 0.06);
 }
 
+:root[data-theme="night"] .aha-work-frame-wrap.is-auth-locked,
+:root[data-theme="night"] .aha-skill-readme.is-auth-locked {
+  background: #25272c;
+}
+
+:root[data-theme="night"] .aha-work-auth-lock {
+  background:
+    linear-gradient(135deg, rgba(44, 46, 51, .88), rgba(25, 27, 31, .94)),
+    repeating-linear-gradient(135deg, transparent 0 22px, rgba(255, 255, 255, .04) 22px 23px);
+  color: #f5f2ec;
+}
+
+:root[data-theme="night"] .aha-work-auth-lock > div {
+  border-color: rgba(245, 242, 236, .12);
+  background: rgba(23, 25, 29, .86);
+  box-shadow: 0 14px 34px rgba(0, 0, 0, .28);
+}
+
+:root[data-theme="night"] .aha-work-auth-lock p {
+  color: rgba(245, 242, 236, .62);
+}
+
+:root[data-theme="night"] .aha-work-auth-lock button {
+  background: #f5f2ec;
+  color: #171717;
+}
+
+:root[data-theme="night"] .aha-work-auth-pending {
+  background: #25272c;
+  color: rgba(245, 242, 236, .62);
+}
+
 :root[data-theme="night"] .aha-skill-readme-body code {
   background: rgba(245, 242, 236, 0.08);
   color: #f5f2ec;
@@ -7403,7 +7523,7 @@ body:has(.aha-app-shell),
   }
 }
 
-/* Mobile gallery: compact, steady single-column browsing. */
+/* Mobile gallery: compact two-column browsing. */
 @media (max-width: 560px) {
   .aha-app-shell {
     padding-bottom: 68px;
@@ -7425,7 +7545,7 @@ body:has(.aha-app-shell),
   }
 
   .aha-nav {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 6px;
   }
 
@@ -7597,11 +7717,12 @@ body:has(.aha-app-shell),
   }
 
   .aha-gallery-page .aha-work-grid {
-    gap: 14px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
   }
 
   .aha-gallery-page .aha-work-column {
-    gap: 14px;
+    gap: 12px;
   }
 
   .aha-gallery-page .aha-work-card {
@@ -7644,7 +7765,7 @@ body:has(.aha-app-shell),
     display: -webkit-box;
     margin: 11px 0 3px;
     overflow: hidden;
-    font-size: 16px;
+    font-size: 15px;
     line-height: 1.4;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
@@ -7659,13 +7780,14 @@ body:has(.aha-app-shell),
 
   .aha-gallery-page .aha-work-card footer {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto auto auto;
-    gap: 6px;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: 6px 8px;
     margin-top: 9px;
     font-size: 12px;
   }
 
   .aha-gallery-page .aha-work-author {
+    grid-column: 1 / -1;
     overflow: hidden;
   }
 

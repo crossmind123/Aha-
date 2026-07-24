@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   ArrowUp,
   BookOpen,
+  BrainCircuit,
   Check,
   ChevronDown,
   Code2,
@@ -172,19 +173,43 @@ type ImageThreadItem = {
 type RunningStatusThreadItem = {
   kind: 'running-status'
   id: string
-  mode: 'thinking' | 'image' | 'file' | 'progress'
+  mode: 'thinking' | 'image' | 'file' | 'progress' | 'error'
   label: string
   files?: FileEditDisplay[]
+  active?: boolean
 }
+
+type FileActivityPhase = 'started' | 'updated' | 'completed' | 'failed'
 
 type CurrentFileActivity = {
   id: string
+  streamId: string
   text: string
   action: string
+  phase: FileActivityPhase
   paths: string[]
   total: number
   at: string
   receivedAtMs?: number
+}
+
+type CurrentImageActivity = {
+  id: string
+  status: 'generating' | 'completed' | 'failed'
+  text: string
+  path: string
+  at: string
+  receivedAtMs?: number
+}
+
+type WorkspaceStreamingItemType = 'assistant' | 'reasoning' | 'command' | 'progress'
+
+type WorkspaceStreamingItem = {
+  streamId: string
+  type: WorkspaceStreamingItemType
+  text: string
+  at: string
+  turnId: string
 }
 
 type ProcessThreadItem = MessageThreadItem | CommandThreadItem | FileThreadItem
@@ -291,7 +316,32 @@ type FileTreeNode = {
 type PreviewRefreshMode = 'immediate' | 'queued' | 'token'
 
 const terminalEventTypes = new Set(['run_complete', 'run_failed', 'stopped', 'error'])
-const visibleMessageTypes = new Set(['system', 'user', 'codex', 'run_start', 'run_complete', 'run_failed', 'error', 'stopped'])
+const visibleMessageTypes = new Set([
+  'system',
+  'user',
+  'codex',
+  'codex_delta',
+  'reasoning_delta',
+  'reasoning_complete',
+  'tool_complete',
+  'tool_failed',
+  'image_complete',
+  'image_failed',
+  'image_view',
+  'run_failed',
+  'error',
+  'stopped',
+])
+const workspaceDeltaEventTypes = new Set(['codex_delta', 'reasoning_delta', 'command_delta', 'run_progress_delta'])
+const workspaceLifecycleMessageLabels: Record<string, string> = {
+  tool_start: '正在使用工具',
+  tool_complete: '工具调用完成',
+  tool_failed: '工具调用失败',
+  image_start: '正在处理图片',
+  image_complete: '图片处理完成',
+  image_failed: '图片处理失败',
+  image_view: '已查看图片',
+}
 const textFilePattern = /\.(html?|css|m?js|json|txt|csv|svg|mdx?|xml|yml|yaml)$/i
 const imageFilePattern = /\.(png|jpe?g|webp|gif|avif|svg)$/i
 const staticToolMode = 'static-tool'
@@ -307,7 +357,9 @@ const imagePreviewLocalStoragePrefix = 'aha:ai-workspace-image-preview:'
 const imagePreviewCacheMaxAgeMs = 7 * 24 * 60 * 60 * 1000
 const imagePreviewCacheMaxEntries = 24
 const imagePreviewCacheMaxChars = 8_000_000
-const fileActivityStatusMaxAgeMs = 45_000
+const fileActivityStatusMaxAgeMs = 8_000
+const completedActivityStatusMaxAgeMs = 3_500
+const failedActivityStatusMaxAgeMs = 8_000
 const runProgressStatusMaxAgeMs = 45_000
 const assistantOutputStatusMaxAgeMs = 1_800
 const skillReadmePath = 'skills/README.md'
@@ -812,6 +864,115 @@ function hasSkillReadme(files: AiWorkspaceFile[]) {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value && typeof value === 'object' && !Array.isArray(value))
+}
+
+function workspaceStreamId(event: AiWorkspaceEvent) {
+  if (!isRecord(event.payload)) return ''
+  const item = isRecord(event.payload.item) ? event.payload.item : null
+  const value = [
+    event.payload.streamId,
+    event.payload.stream_id,
+    event.payload.itemId,
+    event.payload.item_id,
+    item?.id,
+  ].find((candidate) => typeof candidate === 'string' && candidate.trim())
+  return typeof value === 'string' ? value.trim() : ''
+}
+
+function workspaceStreamTurnId(event: AiWorkspaceEvent) {
+  if (!isRecord(event.payload)) return ''
+  const value = event.payload.turnId ?? event.payload.turn_id
+  return typeof value === 'string' ? value.trim() : ''
+}
+
+function streamingItemType(eventType: string): WorkspaceStreamingItemType | null {
+  if (eventType === 'codex_delta') return 'assistant'
+  if (eventType === 'reasoning_delta') return 'reasoning'
+  if (eventType === 'command_delta') return 'command'
+  if (eventType === 'run_progress_delta') return 'progress'
+  return null
+}
+
+function isWorkspaceDeltaEvent(event: AiWorkspaceEvent) {
+  return workspaceDeltaEventTypes.has(event.type)
+}
+
+function replacesWorkspaceStream(event: AiWorkspaceEvent) {
+  return isRecord(event.payload) && event.payload.replace === true && Boolean(workspaceStreamId(event))
+}
+
+function workspaceLifecycleDisplayKey(event: AiWorkspaceEvent) {
+  if (event.type.startsWith('tool_')) {
+    const streamId = workspaceStreamId(event)
+    return streamId ? `tool:${streamId}` : ''
+  }
+  if (!event.type.startsWith('image_') || event.type === 'image_view') return ''
+  const payload = isRecord(event.payload) ? event.payload : {}
+  const file = isRecord(payload.file) ? payload.file : {}
+  const streamId = workspaceStreamId(event)
+  const filePath = typeof file.path === 'string' ? cleanWorkspaceFilePath(file.path) : ''
+  const targetPath = typeof payload.targetPath === 'string' ? cleanWorkspaceFilePath(payload.targetPath) : ''
+  const filename = typeof payload.filename === 'string' ? cleanWorkspaceFilePath(payload.filename) : ''
+  const targetFile = cleanWorkspaceFilePath([targetPath, filename].filter(Boolean).join('/'))
+  const identity = streamId || filePath || targetFile
+  return identity ? `image:${identity}` : ''
+}
+
+function collapseWorkspaceLifecycleEvents(events: AiWorkspaceEvent[]) {
+  const latestByKey = new Map<string, number>()
+  const hidden = new Set<number>()
+  events.forEach((event, index) => {
+    const key = workspaceLifecycleDisplayKey(event)
+    if (!key) return
+    const previousIndex = latestByKey.get(key)
+    if (previousIndex !== undefined) hidden.add(previousIndex)
+    latestByKey.set(key, index)
+  })
+  return hidden.size ? events.filter((_, index) => !hidden.has(index)) : events
+}
+
+function isRawWorkspaceReasoningEvent(event: AiWorkspaceEvent) {
+  if (event.type === 'reasoning_delta' || event.type === 'reasoning_complete') return false
+  const type = event.type.toLowerCase()
+  const rawType = (event.raw_type ?? '').toLowerCase()
+  return type === 'reasoning' || type === 'reasoning_raw' || rawType === 'reasoning' || rawType === 'reasoning_raw'
+}
+
+function streamingTextLimit(type: WorkspaceStreamingItemType) {
+  if (type === 'command') return 12_000
+  if (type === 'progress') return 4_000
+  return 60_000
+}
+
+function appendWorkspaceStreamingText(current: string, delta: string, type: WorkspaceStreamingItemType, append = true) {
+  const next = append ? `${current}${delta}` : delta
+  const limit = streamingTextLimit(type)
+  return next.length > limit ? next.slice(-limit) : next
+}
+
+function streamingDisplayEvent(item: WorkspaceStreamingItem, workspaceId: string): AiWorkspaceEvent {
+  const eventType = item.type === 'assistant'
+    ? 'codex_delta'
+    : item.type === 'reasoning'
+      ? 'reasoning_delta'
+      : item.type === 'command'
+        ? 'command_delta'
+        : 'run_progress_delta'
+  return {
+    id: `streaming-${item.type}-${item.streamId}`,
+    workspace_id: workspaceId,
+    at: item.at,
+    type: eventType,
+    label: eventType,
+    text: item.text,
+    raw_type: eventType,
+    payload: {
+      streamId: item.streamId,
+      turnId: item.turnId || undefined,
+      append: true,
+      delta: true,
+    },
+  }
 }
 
 function readPayloadItem(event: AiWorkspaceEvent) {
@@ -1583,13 +1744,24 @@ function failureReasonFromEvents(events: AiWorkspaceEvent[], index: number) {
 function displayBodyForEvent(event: AiWorkspaceEvent, events: AiWorkspaceEvent[], index: number) {
   if (event.type === 'run_failed') return displayCreditText(`运行失败：${failureReasonFromEvents(events, index)}`)
   if (event.type === 'user') return displayCreditText(preserveText(event.text || '', 6000))
-  if (event.type === 'codex') return displayCreditText(preserveText(event.text || event.label || event.type, 6000))
+  if (event.type === 'codex' || event.type === 'codex_delta' || event.type === 'reasoning_delta' || event.type === 'reasoning_complete') {
+    return displayCreditText(preserveText(event.text || event.label || event.type, 6000))
+  }
+  const imageActivity = imageActivityFromEvent(event)
+  if (imageActivity) return displayCreditText(compact(imageActivity.text, 180))
+  const lifecycleLabel = workspaceLifecycleMessageLabels[event.type]
+  if (lifecycleLabel) {
+    const detail = event.text && event.text !== event.label && event.text !== event.type
+      ? displayCreditText(compact(event.text, 180))
+      : ''
+    return detail || lifecycleLabel
+  }
   return eventBody(event)
 }
 
 function eventRole(event: AiWorkspaceEvent): MessageRole {
   if (event.type === 'user') return 'user'
-  if (event.type === 'codex') return 'assistant'
+  if (event.type === 'codex' || event.type === 'codex_delta') return 'assistant'
   return 'system'
 }
 
@@ -1613,31 +1785,95 @@ function messageItemFromEvent(event: AiWorkspaceEvent, events: AiWorkspaceEvent[
     body: display.body,
     at: event.at,
     eventType: event.type,
-    completed: false,
+    completed: event.type === 'reasoning_complete',
     attachments,
   }
 }
 
 function fileActivityFromEvent(event: AiWorkspaceEvent): CurrentFileActivity | null {
-  if (event.type !== 'file_activity') return null
+  const isFileActivity = event.type === 'file_activity'
+  const isToolActivity = event.type === 'tool_start' || event.type === 'tool_complete' || event.type === 'tool_failed'
+  if (!isFileActivity && !isToolActivity) return null
   const payload = isRecord(event.payload) ? event.payload : {}
-  const rawPaths = Array.isArray(payload.paths) ? payload.paths : []
-  const paths = rawPaths
+  if (isToolActivity && payload.itemType !== 'fileChange') return null
+  const changePaths = Array.isArray(payload.changes)
+    ? payload.changes.flatMap((change) => {
+      if (!isRecord(change)) return []
+      return [change.path, change.movePath]
+    })
+    : []
+  const rawPaths = Array.isArray(payload.paths) && payload.paths.length ? payload.paths : changePaths
+  const paths = Array.from(new Set(rawPaths
     .filter((path): path is string => typeof path === 'string' && Boolean(path.trim()))
     .map(cleanWorkspaceFilePath)
-    .filter(Boolean)
+    .filter(Boolean)))
+    .slice(0, 5)
   const total = typeof payload.total === 'number' && Number.isFinite(payload.total)
-    ? payload.total
+    ? Math.max(paths.length, Math.trunc(payload.total))
     : paths.length
   const action = typeof payload.action === 'string' && payload.action.trim() ? payload.action.trim() : 'mixed'
-  const text = event.text?.trim()
-    || (total > 1 ? `正在更新 ${total} 个文件` : paths[0] ? `正在编辑 ${paths[0]}` : '正在更新工作区文件')
+  const payloadPhase = typeof payload.phase === 'string' ? payload.phase : ''
+  const phase: FileActivityPhase = payloadPhase === 'started' || payloadPhase === 'updated' || payloadPhase === 'completed' || payloadPhase === 'failed'
+    ? payloadPhase
+    : event.type === 'tool_start'
+      ? 'started'
+      : event.type === 'tool_complete'
+        ? 'completed'
+        : event.type === 'tool_failed'
+          ? 'failed'
+          : 'updated'
+  const target = total > 1 ? `${total} 个文件` : paths[0] || '工作区文件'
+  const fallbackText = phase === 'completed'
+    ? `已更新 ${target}`
+    : phase === 'failed'
+      ? `更新 ${target} 失败`
+      : total > 1
+        ? `正在更新 ${target}`
+        : `正在编辑 ${target}`
+  const text = event.text?.trim() || fallbackText
   return {
-    id: event.id,
+    id: workspaceStreamId(event) || event.id,
+    streamId: workspaceStreamId(event),
     text,
     action,
+    phase,
     paths,
     total,
+    at: event.at,
+  }
+}
+
+function imageActivityFromEvent(event: AiWorkspaceEvent): CurrentImageActivity | null {
+  if (event.type !== 'image_start' && event.type !== 'image_complete' && event.type !== 'image_failed') return null
+  const payload = isRecord(event.payload) ? event.payload : {}
+  const file = isRecord(payload.file) ? payload.file : {}
+  const targetPath = typeof payload.targetPath === 'string' ? cleanWorkspaceFilePath(payload.targetPath) : ''
+  const filename = typeof payload.filename === 'string' ? cleanWorkspaceFilePath(payload.filename) : ''
+  const targetFile = cleanWorkspaceFilePath([targetPath, filename].filter(Boolean).join('/'))
+  const completedPath = typeof file.path === 'string' ? cleanWorkspaceFilePath(file.path) : ''
+  const path = completedPath || targetFile
+  const references = Array.isArray(payload.referencePaths)
+    ? payload.referencePaths.filter((value): value is string => typeof value === 'string' && Boolean(value.trim()))
+    : []
+  const status = event.type === 'image_start' ? 'generating' : event.type === 'image_complete' ? 'completed' : 'failed'
+  const fallback = status === 'generating'
+    ? path
+      ? `${references.length ? '正在根据参考图生成' : '正在生成图片'} ${path}`
+      : '正在生成图片'
+    : status === 'completed'
+      ? path ? `图片已生成：${path}` : '图片已生成'
+      : event.text?.trim() || '图片生成失败'
+  const eventText = event.text?.trim() || ''
+  const text = status === 'generating'
+    ? fallback
+    : status === 'completed' && path && !eventText.includes(path)
+      ? `${eventText || '图片已生成'}：${path}`
+      : eventText || fallback
+  return {
+    id: workspaceLifecycleDisplayKey(event) || event.id,
+    status,
+    text,
+    path,
     at: event.at,
   }
 }
@@ -1646,9 +1882,10 @@ function fileActivityStatusFromActivity(activity: CurrentFileActivity): RunningS
   return {
     kind: 'running-status',
     id: `running-file-${activity.id}`,
-    mode: 'file',
+    mode: activity.phase === 'failed' ? 'error' : 'file',
     label: displayCreditText(compact(activity.text, 120)),
     files: activity.paths.map((path) => ({ path, lineCount: null })),
+    active: activity.phase === 'started' || activity.phase === 'updated',
   }
 }
 
@@ -1658,13 +1895,35 @@ function fileActivityStatusFromEvent(event: AiWorkspaceEvent): RunningStatusThre
 }
 
 function runProgressStatusFromEvent(event: AiWorkspaceEvent): RunningStatusThreadItem | null {
-  if (event.type !== 'run_progress') return null
+  if (event.type !== 'run_progress' && event.type !== 'run_progress_delta') return null
   const text = event.text && !event.text.includes('任务仍在运行') ? event.text : '正在编辑'
   return {
     kind: 'running-status',
     id: `running-progress-${event.id}`,
     mode: 'progress',
     label: displayCreditText(compact(text, 140)),
+  }
+}
+
+function imageActivityStatusFromActivity(activity: CurrentImageActivity): RunningStatusThreadItem {
+  return {
+    kind: 'running-status',
+    id: `running-image-${activity.id}-${activity.status}`,
+    mode: activity.status === 'failed' ? 'error' : 'image',
+    label: displayCreditText(compact(activity.text, 160)),
+    active: activity.status === 'generating',
+  }
+}
+
+function toolActivityStatusFromEvent(event: AiWorkspaceEvent): RunningStatusThreadItem | null {
+  if (event.type !== 'tool_start' && event.type !== 'tool_complete' && event.type !== 'tool_failed') return null
+  const label = event.text?.trim() || workspaceLifecycleMessageLabels[event.type] || '正在使用工具'
+  return {
+    kind: 'running-status',
+    id: `running-tool-${workspaceStreamId(event) || event.id}-${event.type}`,
+    mode: event.type === 'tool_failed' ? 'error' : 'progress',
+    label: displayCreditText(compact(label, 160)),
+    active: event.type === 'tool_start',
   }
 }
 
@@ -1681,20 +1940,16 @@ function runningStatusFromEvent(event: AiWorkspaceEvent, activeItems: ThreadItem
   if (terminalEventTypes.has(event.type)) return null
   const fileActivity = fileActivityStatusFromEvent(event)
   if (fileActivity) return fileActivity
+  const imageActivity = imageActivityFromEvent(event)
+  if (imageActivity) return imageActivityStatusFromActivity(imageActivity)
+  const toolActivity = toolActivityStatusFromEvent(event)
+  if (toolActivity) return toolActivity
   if (
-    (event.type === 'command_start' || event.type === 'stdout' || event.type === 'stderr')
+    (event.type === 'command_start' || event.type === 'command_delta' || event.type === 'stdout' || event.type === 'stderr')
     && hasRunningCommand(activeItems)
   ) return null
   const runProgress = runProgressStatusFromEvent(event)
   if (runProgress) return runProgress
-  if (event.type === 'image_start') {
-    return {
-      kind: 'running-status',
-      id: `running-${event.id}`,
-      mode: 'image',
-      label: '正在生成图片',
-    }
-  }
   return {
     kind: 'running-status',
     id: `running-${event.id}`,
@@ -1734,9 +1989,10 @@ function latestFreshFileActivity(events: AiWorkspaceEvent[], nowMs: number) {
   for (let index = events.length - 1; index >= 0; index -= 1) {
     const event = events[index]
     if (terminalEventTypes.has(event.type)) break
-    if (event.type !== 'file_activity') continue
+    if (!fileActivityFromEvent(event)) continue
     const eventMs = eventTimeMs(event)
-    if (!eventMs || nowMs - eventMs > fileActivityStatusMaxAgeMs) return null
+    const activity = fileActivityFromEvent(event)
+    if (!activity || !eventMs || !isFreshFileActivity(activity, nowMs)) return null
     return event
   }
   return null
@@ -1748,14 +2004,43 @@ function latestFreshFileActivityState(events: AiWorkspaceEvent[], running: boole
   return event ? fileActivityFromEvent(event) : null
 }
 
+function latestImageActivityState(events: AiWorkspaceEvent[], running: boolean, nowMs: number): CurrentImageActivity | null {
+  if (!running) return null
+  for (let index = events.length - 1; index >= 0; index -= 1) {
+    const event = events[index]
+    if (terminalEventTypes.has(event.type)) break
+    const activity = imageActivityFromEvent(event)
+    if (!activity) continue
+    return isFreshImageActivity(activity, nowMs) ? activity : null
+  }
+  return null
+}
+
 function latestFreshRunProgress(events: AiWorkspaceEvent[], nowMs: number): AiWorkspaceEvent | null {
   for (let index = events.length - 1; index >= 0; index -= 1) {
     const event = events[index]
     if (terminalEventTypes.has(event.type)) break
-    if (event.type !== 'run_progress') continue
+    if (event.type !== 'run_progress' && event.type !== 'run_progress_delta') continue
     const eventMs = eventTimeMs(event)
     if (!eventMs || nowMs - eventMs > runProgressStatusMaxAgeMs) return null
     return event
+  }
+  return null
+}
+
+function latestFreshToolActivity(events: AiWorkspaceEvent[], nowMs: number): RunningStatusThreadItem | null {
+  for (let index = events.length - 1; index >= 0; index -= 1) {
+    const event = events[index]
+    if (terminalEventTypes.has(event.type)) break
+    const activity = toolActivityStatusFromEvent(event)
+    if (!activity) continue
+    const eventMs = eventTimeMs(event)
+    const duration = event.type === 'tool_complete'
+      ? completedActivityStatusMaxAgeMs
+      : event.type === 'tool_failed'
+        ? failedActivityStatusMaxAgeMs
+        : fileActivityStatusMaxAgeMs
+    return eventMs && nowMs <= eventMs + duration ? activity : null
   }
   return null
 }
@@ -1766,19 +2051,38 @@ function liveRunningStatusFromThread(
   running: boolean,
   nowMs: number,
   currentFileActivity: CurrentFileActivity | null,
+  currentImageActivity: CurrentImageActivity | null,
 ): RunningStatusThreadItem | null {
   if (!running) return null
+  const toolActivity = latestFreshToolActivity(events, nowMs)
+  if (currentImageActivity?.status === 'failed' && isFreshImageActivity(currentImageActivity, nowMs)) {
+    return imageActivityStatusFromActivity(currentImageActivity)
+  }
+  if (currentFileActivity?.phase === 'failed' && isFreshFileActivity(currentFileActivity, nowMs)) {
+    return fileActivityStatusFromActivity(currentFileActivity)
+  }
+  if (toolActivity?.mode === 'error') return toolActivity
+  if (currentImageActivity?.status === 'generating') {
+    return imageActivityStatusFromActivity(currentImageActivity)
+  }
   if (currentFileActivity) {
     if (isFreshFileActivity(currentFileActivity, nowMs)) {
       return fileActivityStatusFromActivity(currentFileActivity)
     }
   }
+  if (currentImageActivity?.status === 'completed' && isFreshImageActivity(currentImageActivity, nowMs)) {
+    return imageActivityStatusFromActivity(currentImageActivity)
+  }
+  if (toolActivity) return toolActivity
   if (hasRunningCommand(items)) return null
-  const runProgress = latestFreshRunProgress(events, nowMs)
-  if (runProgress) return runProgressStatusFromEvent(runProgress)
   const lastEvent = latestNonTerminalEvent(events)
   if (!lastEvent) return defaultRunningStatus()
-  if (lastEvent.type === 'codex' && nowMs - eventTimeMs(lastEvent) <= assistantOutputStatusMaxAgeMs) return null
+  if (
+    (lastEvent.type === 'codex' || lastEvent.type === 'codex_delta' || lastEvent.type === 'reasoning_delta')
+    && nowMs - eventTimeMs(lastEvent) <= assistantOutputStatusMaxAgeMs
+  ) return null
+  const runProgress = latestFreshRunProgress(events, nowMs)
+  if (runProgress) return runProgressStatusFromEvent(runProgress)
   if (lastEvent.type === 'file_activity') return defaultRunningStatus(`running-${lastEvent.id}`)
   return defaultRunningStatus(`running-${lastEvent.id}`)
 }
@@ -1804,12 +2108,28 @@ function eventTimeMs(event: AiWorkspaceEvent) {
 
 function fileActivityFreshUntilMs(activity: CurrentFileActivity) {
   const baseMs = activity.receivedAtMs ?? eventTimeMs({ at: activity.at } as AiWorkspaceEvent)
-  return baseMs ? baseMs + fileActivityStatusMaxAgeMs : 0
+  const duration = activity.phase === 'completed'
+    ? completedActivityStatusMaxAgeMs
+    : activity.phase === 'failed'
+      ? failedActivityStatusMaxAgeMs
+      : fileActivityStatusMaxAgeMs
+  return baseMs ? baseMs + duration : 0
 }
 
 function isFreshFileActivity(activity: CurrentFileActivity, nowMs: number) {
   const freshUntilMs = fileActivityFreshUntilMs(activity)
   return Boolean(freshUntilMs && nowMs <= freshUntilMs)
+}
+
+function imageActivityFreshUntilMs(activity: CurrentImageActivity) {
+  if (activity.status === 'generating') return Number.POSITIVE_INFINITY
+  const baseMs = activity.receivedAtMs ?? eventTimeMs({ at: activity.at } as AiWorkspaceEvent)
+  const duration = activity.status === 'failed' ? failedActivityStatusMaxAgeMs : completedActivityStatusMaxAgeMs
+  return baseMs ? baseMs + duration : 0
+}
+
+function isFreshImageActivity(activity: CurrentImageActivity, nowMs: number) {
+  return nowMs <= imageActivityFreshUntilMs(activity)
 }
 
 function processingDurationText(durationMs: number) {
@@ -1947,6 +2267,7 @@ function threadItemsFromEvents(events: AiWorkspaceEvent[], running = false, nowM
           ? command.id === nextCommand.id
           : command.matchKey === nextCommand.matchKey
       ))
+    let updatedExistingCommand = false
     if (existingIndex >= 0) {
       const current = run.pendingCommands[existingIndex]
       run.pendingCommands[existingIndex] = {
@@ -1954,21 +2275,64 @@ function threadItemsFromEvents(events: AiWorkspaceEvent[], running = false, nowM
         ...nextCommand,
         output: nextCommand.output || current.output,
       }
+      updatedExistingCommand = true
     } else {
-      run.pendingCommands.push(nextCommand)
+      for (let itemIndex = run.items.length - 1; itemIndex >= 0; itemIndex -= 1) {
+        const item = run.items[itemIndex]
+        if (item.kind !== 'commands') continue
+        const commandIndex = item.commands.findIndex((command) => (
+          command.id === nextCommand.id
+          || Boolean(nextCommand.matchKey && command.matchKey === nextCommand.matchKey)
+        ))
+        if (commandIndex < 0) continue
+        const current = item.commands[commandIndex]
+        const commands = [...item.commands]
+        commands[commandIndex] = {
+          ...current,
+          ...nextCommand,
+          output: nextCommand.output || current.output,
+        }
+        run.items[itemIndex] = { ...item, commands }
+        updatedExistingCommand = true
+        break
+      }
     }
+    if (!updatedExistingCommand) run.pendingCommands.push(nextCommand)
     run.commandIds.add(nextCommand.id)
     const estimate = lineEstimateFromCommand(nextCommand.command)
     if (estimate) run.lineEstimates.set(estimate.path, estimate.lineCount)
   }
 
   const appendOutput = (run: RunBuilder, event: AiWorkspaceEvent) => {
-    if (!event.text || !run.pendingCommands.length) return
-    const lastIndex = run.pendingCommands.length - 1
-    const current = run.pendingCommands[lastIndex]
-    run.pendingCommands[lastIndex] = {
-      ...current,
-      output: displayCreditText([current.output, event.text].filter(Boolean).join('\n')),
+    if (!event.text) return
+    const streamId = workspaceStreamId(event)
+    const matchedIndex = streamId
+      ? run.pendingCommands.findIndex((command) => command.id === streamId || command.matchKey === streamId)
+      : -1
+    const commandIndex = matchedIndex >= 0 ? matchedIndex : run.pendingCommands.length - 1
+    if (commandIndex >= 0) {
+      const current = run.pendingCommands[commandIndex]
+      run.pendingCommands[commandIndex] = {
+        ...current,
+        output: displayCreditText([current.output, event.text].filter(Boolean).join('\n')),
+      }
+      return
+    }
+    for (let itemIndex = run.items.length - 1; itemIndex >= 0; itemIndex -= 1) {
+      const item = run.items[itemIndex]
+      if (item.kind !== 'commands') continue
+      const matchedCommandIndex = streamId
+        ? item.commands.findIndex((command) => command.id === streamId || command.matchKey === streamId)
+        : item.commands.length - 1
+      if (matchedCommandIndex < 0) continue
+      const commands = [...item.commands]
+      const current = commands[matchedCommandIndex]
+      commands[matchedCommandIndex] = {
+        ...current,
+        output: displayCreditText([current.output, event.text].filter(Boolean).join('\n')),
+      }
+      run.items[itemIndex] = { ...item, commands }
+      return
     }
   }
 
@@ -2000,10 +2364,11 @@ function threadItemsFromEvents(events: AiWorkspaceEvent[], running = false, nowM
       appendCommand(run, event)
       return
     }
-    if (event.type === 'stdout' || event.type === 'stderr') {
+    if (event.type === 'command_delta' || event.type === 'stdout' || event.type === 'stderr') {
       appendOutput(run, event)
       return
     }
+    if (event.type === 'run_progress' || event.type === 'run_progress_delta' || event.type === 'file_activity') return
     flushCommands(run)
     if (event.type === 'file_snapshot') {
       appendFileSnapshot(run, event)
@@ -2141,6 +2506,7 @@ function logItemsFromEvents(events: AiWorkspaceEvent[], options: { showDebug?: b
   events.forEach((event, index) => {
     if (event.type === 'debug' && !options.showDebug) return
     if (event.type === 'file_activity') return
+    if (isRawWorkspaceReasoningEvent(event)) return
 
     if (event.type === 'command_start' || event.type === 'command_complete' || event.type === 'command_failed') {
       const command = commandFromEvent(event)
@@ -2369,6 +2735,28 @@ function fileGroupTitle(item: FileThreadItem) {
   return `编辑了 ${item.files.length} 个文件`
 }
 
+function ReasoningThreadMessage({
+  item,
+  onOpenFile,
+}: {
+  item: MessageThreadItem
+  onOpenFile?: (path: string) => void
+}) {
+  const completed = item.eventType === 'reasoning_complete' || item.completed
+  return (
+    <ProcessDetails className={`ai-editor-process-block is-reasoning ${completed ? '' : 'is-running'}`} collapsed={Boolean(completed)}>
+      <summary>
+        <BrainCircuit size={15} />
+        {completed ? <span>思考摘要</span> : <RunningText>正在思考</RunningText>}
+        <span className="ai-editor-process-chevron" aria-hidden="true">{'>'}</span>
+      </summary>
+      <div className="ai-editor-process-detail ai-editor-reasoning-detail">
+        <MarkdownMessage text={item.body} onOpenFile={onOpenFile} />
+      </div>
+    </ProcessDetails>
+  )
+}
+
 function ThreadMessage({
   item,
   compact: dense = false,
@@ -2384,6 +2772,9 @@ function ThreadMessage({
   workspaceId: string
   previewVersion: string
 }) {
+  if (item.eventType === 'reasoning_delta' || item.eventType === 'reasoning_complete') {
+    return <ReasoningThreadMessage item={item} onOpenFile={onOpenFile} />
+  }
   const showActions = item.role === 'assistant' && item.completed && !dense
   const hasBody = Boolean(item.body.trim())
   const attachments = item.attachments ?? []
@@ -2395,6 +2786,7 @@ function ThreadMessage({
       {hasBody ? (
         item.role === 'assistant' ? <MarkdownMessage text={item.body} onOpenFile={onOpenFile} /> : <p>{item.body}</p>
       ) : null}
+      {item.eventType === 'codex_delta' ? <span className="ai-editor-stream-caret" aria-hidden="true" /> : null}
       {showActions ? (
         <footer className="ai-editor-message-actions" aria-label="回答操作">
           <time dateTime={item.at}>{messageActionTimeLabel(item.at)}</time>
@@ -2747,16 +3139,16 @@ function FileProcessBlock({ item, compact: dense = false }: { item: FileThreadIt
 function RunningStatusMessage({ item }: { item: RunningStatusThreadItem }) {
   if (item.mode === 'file' && item.files?.length) {
     return (
-      <ProcessDetails className="ai-editor-process-block is-files is-running" collapsed>
+      <ProcessDetails className={`ai-editor-process-block is-files ${item.active === false ? '' : 'is-running'}`} collapsed>
         <summary>
           <FileText size={15} />
-          <RunningText>{item.label}</RunningText>
+          {item.active === false ? <span>{item.label}</span> : <RunningText>{item.label}</RunningText>}
           <span className="ai-editor-process-chevron" aria-hidden="true">{'>'}</span>
         </summary>
         <div className="ai-editor-process-detail">
           {item.files.map((file) => (
             <div className="ai-editor-file-row" key={file.path}>
-              <span>正在编辑</span>
+              <span>{item.active === false ? '已更新' : '正在编辑'}</span>
               <code>{file.path}</code>
             </div>
           ))}
@@ -2768,7 +3160,7 @@ function RunningStatusMessage({ item }: { item: RunningStatusThreadItem }) {
   return (
     <div className="ai-editor-running-wrap" role="status" aria-live="polite">
       <div className={`ai-editor-running-status is-${item.mode}`}>
-        <RunningText>{item.label}</RunningText>
+        {item.active === false ? <span>{item.label}</span> : <RunningText>{item.label}</RunningText>}
       </div>
     </div>
   )
@@ -3044,6 +3436,7 @@ export function AiProjectEditorPage({
   const [workspaceFullscreen, setWorkspaceFullscreen] = useState(false)
   const [input, setInput] = useState('')
   const [events, setEvents] = useState<AiWorkspaceEvent[]>([])
+  const [streamingItems, setStreamingItems] = useState<WorkspaceStreamingItem[]>([])
   const [files, setFiles] = useState<AiWorkspaceFile[]>([])
   const [collapsedFileDirs, setCollapsedFileDirs] = useState<Set<string>>(() => new Set())
   const [selectedPath, setSelectedPath] = useState('')
@@ -3074,6 +3467,7 @@ export function AiProjectEditorPage({
   const [streamConnected, setStreamConnected] = useState(false)
   const [streamDisconnectedAt, setStreamDisconnectedAt] = useState<number | null>(null)
   const [currentFileActivity, setCurrentFileActivity] = useState<CurrentFileActivity | null>(null)
+  const [currentImageActivity, setCurrentImageActivity] = useState<CurrentImageActivity | null>(null)
   const [lycheeBalance, setLycheeBalance] = useState<number | null>(null)
   const [lycheeLoading, setLycheeLoading] = useState(false)
   const [modelOptions, setModelOptions] = useState<AiWorkspaceModelOption[]>([])
@@ -3120,6 +3514,8 @@ export function AiProjectEditorPage({
   const publishLockRef = useRef(false)
   const lastPublishedSignatureRef = useRef('')
   const streamAbortRef = useRef<AbortController | null>(null)
+  const streamingItemsRef = useRef(new Map<string, WorkspaceStreamingItem>())
+  const streamingFrameRef = useRef<number | null>(null)
   const workspaceFileInputRef = useRef<HTMLInputElement | null>(null)
   const workspaceFolderInputRef = useRef<HTMLInputElement | null>(null)
   const imageInputRef = useRef<HTMLInputElement | null>(null)
@@ -3192,16 +3588,30 @@ export function AiProjectEditorPage({
   const selectedFileIsMarkdown = isMarkdownWorkspacePath(selectedPath)
   const selectedFileCanEdit = Boolean(selectedFileIsText && !isProtectedWorkspacePath(selectedPath))
   const selectedFileDirty = Boolean(selectedFileCanEdit && selectedContent !== null && selectedOriginalContent !== null && selectedContent !== selectedOriginalContent)
-  const threadItems = useMemo(() => visibleThreadItems(threadItemsFromEvents(events, running, nowMs)), [events, nowMs, running])
+  const streamingEvents = useMemo(
+    () => streamingItems
+      .map((item) => streamingDisplayEvent(item, workspaceId))
+      .sort((left, right) => eventTimeMs(left) - eventTimeMs(right)),
+    [streamingItems, workspaceId],
+  )
+  const threadEvents = useMemo(
+    () => collapseWorkspaceLifecycleEvents([...events, ...streamingEvents]),
+    [events, streamingEvents],
+  )
+  const threadItems = useMemo(() => visibleThreadItems(threadItemsFromEvents(threadEvents, running, nowMs)), [nowMs, running, threadEvents])
   const liveRunningStatus = useMemo(
-    () => liveRunningStatusFromThread(events, threadItems, running, nowMs, currentFileActivity),
-    [currentFileActivity, events, nowMs, running, threadItems],
+    () => liveRunningStatusFromThread(threadEvents, threadItems, running, nowMs, currentFileActivity, currentImageActivity),
+    [currentFileActivity, currentImageActivity, nowMs, running, threadEvents, threadItems],
   )
   const logs = useMemo(() => logItemsFromEvents(events, { showDebug: showDebugLogs }), [events, showDebugLogs])
   const hiddenDebugLogCount = useMemo(() => events.filter((event) => event.type === 'debug').length, [events])
   const hasStartedConversation = useMemo(() => (
-    events.some((event) => event.type === 'user' || event.type === 'codex' || event.type === 'run_start')
-  ), [events])
+    streamingItems.length > 0 || events.some((event) => event.type === 'user' || event.type === 'codex' || event.type === 'run_start')
+  ), [events, streamingItems.length])
+  const streamingTextSize = useMemo(
+    () => streamingItems.reduce((total, item) => total + item.text.length, 0),
+    [streamingItems],
+  )
   const lycheeBalanceText = formatLycheeCount(lycheeBalance)
   const selectedModelOption = useMemo(() => (
     modelOptions.find((option) => option.tier === selectedModelTier) ?? modelOptions[0] ?? null
@@ -3545,11 +3955,66 @@ export function AiProjectEditorPage({
     window.requestAnimationFrame(() => {
       node.scrollTo({ top: node.scrollHeight })
     })
-  }, [liveRunningStatus?.id, liveRunningStatus?.label, nowMs, threadItems.length])
+  }, [liveRunningStatus?.id, liveRunningStatus?.label, nowMs, streamingTextSize, threadItems.length])
 
   useEffect(() => {
     selectedPathRef.current = selectedPath
   }, [selectedPath])
+
+  const scheduleStreamingItemsRender = useCallback(() => {
+    if (streamingFrameRef.current !== null) return
+    streamingFrameRef.current = window.requestAnimationFrame(() => {
+      streamingFrameRef.current = null
+      setStreamingItems(Array.from(streamingItemsRef.current.values()))
+    })
+  }, [])
+
+  const clearWorkspaceStreamingItems = useCallback(() => {
+    streamingItemsRef.current.clear()
+    if (streamingFrameRef.current !== null) {
+      window.cancelAnimationFrame(streamingFrameRef.current)
+      streamingFrameRef.current = null
+    }
+    setStreamingItems([])
+  }, [])
+
+  const removeWorkspaceStreamingItem = useCallback((streamId: string) => {
+    if (!streamId || !streamingItemsRef.current.delete(streamId)) return
+    if (streamingFrameRef.current !== null) {
+      window.cancelAnimationFrame(streamingFrameRef.current)
+      streamingFrameRef.current = null
+    }
+    setStreamingItems(Array.from(streamingItemsRef.current.values()))
+  }, [])
+
+  const applyWorkspaceStreamingDelta = useCallback((event: AiWorkspaceEvent) => {
+    const type = streamingItemType(event.type)
+    const streamId = workspaceStreamId(event)
+    if (!type || !streamId) return false
+    const current = streamingItemsRef.current.get(streamId)
+    const payload = isRecord(event.payload) ? event.payload : null
+    const append = payload?.append !== false
+    streamingItemsRef.current.set(streamId, {
+      streamId,
+      type,
+      text: appendWorkspaceStreamingText(current?.type === type ? current.text : '', event.text ?? '', type, append),
+      at: event.at,
+      turnId: current?.type === type ? current.turnId : workspaceStreamTurnId(event),
+    })
+    scheduleStreamingItemsRender()
+    return true
+  }, [scheduleStreamingItemsRender])
+
+  useEffect(() => {
+    clearWorkspaceStreamingItems()
+    setCurrentFileActivity(null)
+    setCurrentImageActivity(null)
+  }, [clearWorkspaceStreamingItems, workspaceId])
+
+  useEffect(() => () => {
+    streamingItemsRef.current.clear()
+    if (streamingFrameRef.current !== null) window.cancelAnimationFrame(streamingFrameRef.current)
+  }, [])
 
   function appendLocalLog(text: string) {
     const event: AiWorkspaceEvent = {
@@ -3919,17 +4384,19 @@ export function AiProjectEditorPage({
     }, 650)
   }, [refreshFiles])
 
-  const applyWorkspaceDetail = useCallback((detail: { project: AiWorkspaceProject; events: AiWorkspaceEvent[]; files: AiWorkspaceFile[]; running: boolean }, options: { refreshPreview: boolean }) => {
+  const applyWorkspaceDetail = useCallback((detail: { project: AiWorkspaceProject; events: AiWorkspaceEvent[]; files: AiWorkspaceFile[]; running: boolean }, options: { refreshPreview: boolean; replaceEvents?: boolean }) => {
     const sorted = sortFiles(detail.files)
     const nextRunning = detail.running || isRunningStatus(detail.project.status)
     setProject(detail.project)
     setRunning(nextRunning)
     const nextEvents = dedupeEvents(detail.events).slice(-400)
+    if (options.replaceEvents) seenEventIdsRef.current.clear()
     nextEvents.forEach((event) => seenEventIdsRef.current.add(event.id))
     const lastEventId = nextEvents.at(-1)?.id
     if (lastEventId) writeWorkspaceLastEventId(detail.project.workspace_id, lastEventId)
-    setEvents((current) => dedupeEvents([...current, ...nextEvents]).slice(-400))
+    setEvents((current) => options.replaceEvents ? nextEvents : dedupeEvents([...current, ...nextEvents]).slice(-400))
     setCurrentFileActivity(latestFreshFileActivityState(nextEvents, nextRunning, Date.now()))
+    setCurrentImageActivity(latestImageActivityState(nextEvents, nextRunning, Date.now()))
     filesSignatureRef.current = fileTreeSignature(sorted)
     filesByPathRef.current = fileMapByPath(sorted)
     setFiles(sorted)
@@ -3960,10 +4427,10 @@ export function AiProjectEditorPage({
     }
   }, [applyWorkspaceDetail])
 
-  const refreshWorkspaceDetail = useCallback(async (nextWorkspaceId: string, refreshPreview = false) => {
+  const refreshWorkspaceDetail = useCallback(async (nextWorkspaceId: string, refreshPreview = false, replaceEvents = false) => {
     if (!nextWorkspaceId) return
     const detail = await fetchAiWorkspace(nextWorkspaceId)
-    applyWorkspaceDetail(detail, { refreshPreview })
+    applyWorkspaceDetail(detail, { refreshPreview, replaceEvents })
   }, [applyWorkspaceDetail])
 
   useEffect(() => {
@@ -4004,6 +4471,7 @@ export function AiProjectEditorPage({
     setRuntimeConfigDetected(false)
     setRunning(false)
     setCurrentFileActivity(null)
+    setCurrentImageActivity(null)
     setStreamConnected(false)
     setStreamDisconnectedAt(null)
     streamAbortRef.current?.abort()
@@ -4132,13 +4600,26 @@ export function AiProjectEditorPage({
       const nextBalance = lycheeCountFromBillingPayload(event.payload)
       if (nextBalance !== null) setLycheeBalance(nextBalance)
     }
-    if (event.type === 'file_activity') {
-      const activity = fileActivityFromEvent(event)
-      setCurrentFileActivity(activity ? { ...activity, receivedAtMs: Date.now() } : null)
+    const fileActivity = fileActivityFromEvent(event)
+    if (fileActivity) {
+      setCurrentFileActivity({ ...fileActivity, receivedAtMs: Date.now() })
+      if (fileActivity.phase === 'started' || fileActivity.phase === 'updated') {
+        setRunning(true)
+        setProject((current) => current ? { ...current, status: 'RUNNING' } : current)
+      }
+    }
+    const imageActivity = imageActivityFromEvent(event)
+    if (imageActivity) {
+      setCurrentImageActivity({ ...imageActivity, receivedAtMs: Date.now() })
+      if (imageActivity.status === 'generating') {
+        setRunning(true)
+        setProject((current) => current ? { ...current, status: 'RUNNING' } : current)
+      }
     }
     if (terminalEventTypes.has(event.type)) {
       setRunning(false)
       setCurrentFileActivity(null)
+      setCurrentImageActivity(null)
       const nextStatus = terminalStatus(event.type)
       if (nextStatus) setProject((current) => current ? { ...current, status: nextStatus } : current)
       void refreshLycheeBalance()
@@ -4148,6 +4629,19 @@ export function AiProjectEditorPage({
       queueFilesRefresh(event.workspace_id || workspaceId)
     }
   }, [queueFilesRefresh, queueRunCompleteRefresh, refreshLycheeBalance, workspaceId])
+
+  const applyWorkspaceStreamEvent = useCallback((event: AiWorkspaceEvent) => {
+    if (isWorkspaceDeltaEvent(event)) {
+      if (!applyWorkspaceStreamingDelta(event)) return
+      setRunning(true)
+      setProject((current) => current ? { ...current, status: 'RUNNING' } : current)
+      return
+    }
+
+    if (replacesWorkspaceStream(event)) removeWorkspaceStreamingItem(workspaceStreamId(event))
+    if (terminalEventTypes.has(event.type)) clearWorkspaceStreamingItems()
+    applyWorkspaceEvent(event)
+  }, [applyWorkspaceEvent, applyWorkspaceStreamingDelta, clearWorkspaceStreamingItems, removeWorkspaceStreamingItem])
 
   useEffect(() => {
     if (!workspaceId || !canUseWorkspace) return undefined
@@ -4162,7 +4656,7 @@ export function AiProjectEditorPage({
       const lastEventId = readWorkspaceLastEventId(workspaceId)
       streamAiWorkspace(
         workspaceId,
-        applyWorkspaceEvent,
+        applyWorkspaceStreamEvent,
         {
           lastEventId,
           onEventId: (eventId) => writeWorkspaceLastEventId(workspaceId, eventId),
@@ -4174,6 +4668,7 @@ export function AiProjectEditorPage({
             } else {
               setStreamConnected(false)
               setStreamDisconnectedAt((current) => current ?? Date.now())
+              clearWorkspaceStreamingItems()
             }
           },
           onSpecialEvent: (event) => {
@@ -4182,7 +4677,10 @@ export function AiProjectEditorPage({
               setStreamDisconnectedAt(null)
               return
             }
-            if (event === 'stream_reset') void refreshWorkspaceDetail(workspaceId, true)
+            if (event === 'stream_reset') {
+              clearWorkspaceStreamingItems()
+              void refreshWorkspaceDetail(workspaceId, true, true)
+            }
           },
         },
         controller.signal,
@@ -4206,7 +4704,7 @@ export function AiProjectEditorPage({
       setStreamConnected(false)
       setStreamDisconnectedAt(null)
     }
-  }, [applyWorkspaceEvent, canUseWorkspace, refreshWorkspaceDetail, workspaceId])
+  }, [applyWorkspaceStreamEvent, canUseWorkspace, clearWorkspaceStreamingItems, refreshWorkspaceDetail, workspaceId])
 
   useEffect(() => {
     clearStreamFallbackPollTimer()
@@ -4950,6 +5448,9 @@ export function AiProjectEditorPage({
       updatedAt: new Date().toISOString(),
       previewUrl: image.previewUrl,
     }))
+    clearWorkspaceStreamingItems()
+    setCurrentFileActivity(null)
+    setCurrentImageActivity(null)
     setRunning(true)
     setInput('')
     setContextPaths([])
@@ -5024,6 +5525,9 @@ export function AiProjectEditorPage({
         setLycheeBalance(result.remaining_lychee_count)
       }
     } catch (error) {
+      clearWorkspaceStreamingItems()
+      setCurrentFileActivity(null)
+      setCurrentImageActivity(null)
       setRunning(false)
       setInput(prompt)
       setContextPaths(previousContextPaths)
@@ -5049,6 +5553,9 @@ export function AiProjectEditorPage({
     if (!workspaceId || !running) return
     try {
       const result = await stopAiWorkspace(workspaceId)
+      clearWorkspaceStreamingItems()
+      setCurrentFileActivity(null)
+      setCurrentImageActivity(null)
       setRunning(false)
       if (!result.stopped) appendLocalLog('当前没有正在运行的任务')
       void loadWorkspace(workspaceId)
