@@ -182,6 +182,10 @@ export function FeedbackPage() {
         <p className={`feedback-note ${status === 'error' ? 'is-error' : status === 'submitted' ? 'is-saved' : ''}`} role="status">
           {message}
         </p>
+        <section className="feedback-community" aria-label="Aha！官方社群">
+          <img src="/community/wechat-group-qr.jpg" alt="Aha！官方社群微信二维码" />
+          <strong>加入 Aha！社群更快获得反馈结果</strong>
+        </section>
       </form>
     </main>
   )

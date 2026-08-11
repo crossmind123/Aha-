@@ -1803,6 +1803,19 @@ body:has(.auth-route-page),
   box-shadow: 0 0 0 4px color-mix(in srgb, var(--auth-accent) 12%, transparent);
 }
 
+.auth-route-fields .auth-route-invite {
+  display: grid;
+  gap: 7px;
+}
+
+.auth-route-invite > span {
+  padding: 0 2px;
+  color: var(--auth-muted);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
 .auth-password-field {
   position: relative;
 }

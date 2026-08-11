@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>AI 图片生成动效原型</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font-family: Inter, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+      background: #f5f5f3;
+      color: #1f2024;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      min-height: 100vh;
+      margin: 0;
+      display: grid;
+      place-items: center;
+      padding: 36px 18px;
+      background:
+        radial-gradient(circle at 50% 20%, rgba(255, 255, 255, .96), rgba(255, 255, 255, 0) 42%),
+        #f5f5f3;
+    }
+
+    .demo {
+      width: min(100%, 480px);
+    }
+
+    .generation-card {
+      overflow: hidden;
+      border: 1px solid rgba(28, 29, 33, .1);
+      border-radius: 22px;
+      background: rgba(255, 255, 255, .92);
+      box-shadow: 0 18px 55px rgba(31, 32, 36, .09);
+    }
+
+    .artboard {
+      position: relative;
+      isolation: isolate;
+      aspect-ratio: 16 / 10;
+      overflow: hidden;
+      margin: 8px;
+      border-radius: 16px;
+      background: #e9e8e3;
+    }
+
+    .scene,
+    .color-wash,
+    .light-sweep,
+    .grain,
+    .edge-glow {
+      position: absolute;
+      inset: 0;
+    }
+
+    .scene {
+      width: 100%;
+      height: 100%;
+      transform: scale(1.07);
+      filter: blur(17px) saturate(.72);
+      opacity: .68;
+      animation: scene-focus 7.2s cubic-bezier(.2, .78, .2, 1) infinite;
+    }
+
+    .scene .sky {
+      fill: #dbddf2;
+    }
+
+    .scene .sun {
+      fill: #ffb756;
+    }
+
+    .scene .mountain-back {
+      fill: #8d9eb6;
+    }
+
+    .scene .mountain-front {
+      fill: #4a675e;
+    }
+
+    .scene .lake {
+      fill: #7198a5;
+    }
+
+    .scene .shore {
+      fill: #e3c48c;
+    }
+
+    .scene .tree {
+      fill: #243e37;
+    }
+
+    .scene .cabin {
+      fill: #b55f45;
+    }
+
+    .scene .roof {
+      fill: #402d31;
+    }
+
+    .scene .window {
+      fill: #ffd57e;
+    }
+
+    .color-wash {
+      z-index: 2;
+      background:
+        radial-gradient(circle at 22% 24%, rgba(255, 184, 89, .7), transparent 27%),
+        radial-gradient(circle at 78% 30%, rgba(121, 105, 255, .48), transparent 34%),
+        radial-gradient(circle at 58% 78%, rgba(64, 176, 149, .48), transparent 32%),
+        linear-gradient(125deg, rgba(255, 255, 255, .42), rgba(255, 255, 255, 0));
+      mix-blend-mode: soft-light;
+      animation: color-breathe 4.6s ease-in-out infinite alternate;
+    }
+
+    .light-sweep {
+      z-index: 3;
+      width: 46%;
+      left: -58%;
+      right: auto;
+      background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .76), transparent);
+      filter: blur(13px);
+      transform: skewX(-12deg);
+      animation: sweep 1.45s cubic-bezier(.42, 0, .2, 1) infinite;
+    }
+
+    .edge-glow {
+      z-index: 4;
+      border: 1px solid rgba(255, 255, 255, .68);
+      border-radius: inherit;
+      box-shadow: inset 0 0 45px rgba(255, 255, 255, .26);
+      pointer-events: none;
+    }
+
+    .center-status {
+      position: absolute;
+      z-index: 6;
+      inset: 0;
+      display: grid;
+      place-items: center;
+      pointer-events: none;
+    }
+
+    .center-status span {
+      padding: 9px 14px;
+      border: 1px solid rgba(255, 255, 255, .34);
+      border-radius: 999px;
+      background: rgba(26, 28, 32, .28);
+      box-shadow: 0 8px 28px rgba(18, 20, 24, .14);
+      color: rgba(255, 255, 255, .96);
+      font-size: 14px;
+      font-weight: 650;
+      letter-spacing: .03em;
+      line-height: 1;
+      text-shadow: 0 1px 8px rgba(0, 0, 0, .26);
+      backdrop-filter: blur(10px);
+      animation: status-breathe 2.2s ease-in-out infinite;
+    }
+
+    .grain {
+      z-index: 5;
+      opacity: .13;
+      pointer-events: none;
+      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.95' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.7'/%3E%3C/svg%3E");
+      animation: grain-shift .7s steps(2) infinite;
+    }
+
+    @keyframes scene-focus {
+      0%, 8% {
+        transform: scale(1.09);
+        filter: blur(19px) saturate(.68);
+        opacity: .56;
+      }
+      58%, 86% {
+        transform: scale(1.015);
+        filter: blur(2.5px) saturate(1.02);
+        opacity: .96;
+      }
+      100% {
+        transform: scale(1.035);
+        filter: blur(8px) saturate(.82);
+        opacity: .74;
+      }
+    }
+
+    @keyframes color-breathe {
+      from { transform: scale(1); opacity: .62; }
+      to { transform: scale(1.08); opacity: .92; }
+    }
+
+    @keyframes sweep {
+      0% { left: -58%; opacity: 0; }
+      13% { opacity: .72; }
+      68%, 100% { left: 116%; opacity: 0; }
+    }
+
+    @keyframes grain-shift {
+      0% { transform: translate(0, 0); }
+      25% { transform: translate(-2%, 1%); }
+      50% { transform: translate(1%, -2%); }
+      75% { transform: translate(2%, 2%); }
+      100% { transform: translate(-1%, -1%); }
+    }
+
+    @keyframes status-breathe {
+      0%, 100% { transform: scale(.98); opacity: .72; }
+      50% { transform: scale(1); opacity: 1; }
+    }
+
+    @media (max-width: 520px) {
+      body {
+        padding: 22px 14px;
+      }
+
+      .generation-card {
+        border-radius: 18px;
+      }
+
+      .artboard {
+        border-radius: 13px;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: .01ms !important;
+        animation-iteration-count: 1 !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="demo">
+    <section class="generation-card" aria-label="图片生成动画">
+      <div class="artboard" aria-hidden="true">
+        <svg class="scene" viewBox="0 0 800 500" preserveAspectRatio="xMidYMid slice">
+          <rect class="sky" width="800" height="500" />
+          <circle class="sun" cx="608" cy="112" r="58" />
+          <path class="mountain-back" d="M0 310 155 168l96 95 92-118 160 165 93-95 204 165v120H0Z" />
+          <path class="mountain-front" d="M0 355 150 244l96 76 138-111 180 147 104-84 132 103v125H0Z" />
+          <path class="lake" d="M0 338c142 26 229-13 366 5 151 20 286-13 434 14v143H0Z" />
+          <path class="shore" d="M0 403c175-38 298 8 443-18 121-21 235 10 357-5v120H0Z" />
+          <g transform="translate(475 294)">
+            <rect class="cabin" x="0" y="43" width="123" height="82" rx="3" />
+            <path class="roof" d="m-13 52 75-57 77 57Z" />
+            <rect class="window" x="26" y="69" width="25" height="30" rx="2" />
+            <rect class="window" x="74" y="69" width="25" height="30" rx="2" />
+          </g>
+          <path class="tree" d="M102 358h27l-4-42h25l-34-94-35 94h25Zm77 23h24l-4-37h22l-30-85-32 85h23Z" />
+          <path class="tree" d="M677 383h27l-4-44h25l-35-96-36 96h27Zm65 13h22l-3-33h19l-27-73-28 73h20Z" />
+        </svg>
+        <div class="color-wash"></div>
+        <div class="light-sweep"></div>
+        <div class="grain"></div>
+        <div class="edge-glow"></div>
+        <div class="center-status"><span>正在生成图片</span></div>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

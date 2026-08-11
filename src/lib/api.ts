@@ -1,5 +1,6 @@
 import { makeClientId } from './clientId'
 import { AHA_DEFAULT_CAMPUS_ID, type AhaPublishContext } from './publishContext'
+import type { WorkScoreSummary } from './workScoreTypes'
 
 export type CampusId = string
 
@@ -484,6 +485,8 @@ export type ApiPostAiTool = {
   visibility?: string | null
   cover_url?: string | null
   coverUrl?: string | null
+  score_summary?: WorkScoreSummary | null
+  scoreSummary?: WorkScoreSummary | null
 }
 
 export type ApiPostAiSkill = {
@@ -512,6 +515,8 @@ export type ApiPostAiSkill = {
   usageCount?: number | null
   updated_at?: string | null
   updatedAt?: string | null
+  score_summary?: WorkScoreSummary | null
+  scoreSummary?: WorkScoreSummary | null
 }
 
 export type ApiPost = {
@@ -545,6 +550,8 @@ export type ApiPost = {
   aiTool?: ApiPostAiTool | null
   ai_skill?: ApiPostAiSkill | null
   aiSkill?: ApiPostAiSkill | null
+  score_summary?: WorkScoreSummary | null
+  scoreSummary?: WorkScoreSummary | null
   external_scripts?: string[] | null
   external_stylesheets?: string[] | null
   external_assets?: string[] | null
@@ -3046,7 +3053,7 @@ export async function resetPasswordRequest(phone: string, smsCode: string, newPa
   })
 }
 
-export async function registerRequest(phone: string, password: string, captchaToken: string, displayName?: string, smsCode?: string): Promise<UserMe> {
+export async function registerRequest(phone: string, password: string, captchaToken: string, displayName?: string, smsCode?: string, inviteCode?: string): Promise<UserMe> {
   const data = new FormData()
   data.append('phone', phone)
   data.append('password', password)
@@ -3061,6 +3068,8 @@ export async function registerRequest(phone: string, password: string, captchaTo
     data.append('captcha_verify_param', token)
   }
   if (displayName) data.append('nickname', displayName)
+  const normalizedInviteCode = inviteCode?.trim() ?? ''
+  if (normalizedInviteCode) data.append('inviteCode', normalizedInviteCode)
   const session = (await apiFetch('/api/auth/register', {
     method: 'POST',
     auth: false,

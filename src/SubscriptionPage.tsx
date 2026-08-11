@@ -84,7 +84,9 @@ function planQuoteGrantLychee(plan: PaymentPlan) {
 
 function isMobileDevice() {
   if (typeof window === 'undefined') return false
-  return window.matchMedia('(max-width: 900px) and (hover: none) and (pointer: coarse)').matches
+  const mobileViewport = window.matchMedia('(max-width: 900px)').matches
+  const mobileUserAgent = /Android|iPhone|iPad|iPod|Mobile/i.test(window.navigator.userAgent)
+  return mobileViewport || mobileUserAgent
 }
 
 function normalizeStatus(status: PaymentOrderStatus | null | undefined) {
@@ -155,6 +157,7 @@ function paymentErrorMessage(error: unknown) {
     PAYMENT_LYCHEE_AMOUNT_INVALID: '请输入有效的灵感数量',
     PAYMENT_NEWCOMER_PACKAGE_ALREADY_PURCHASED: '你已经购买过新人体验包',
     PAYMENT_NEWCOMER_PACKAGE_ORDER_PENDING: '你已有一笔待支付的新人体验包订单',
+    WECHAT_PAY_PREPAY_FAILED: '微信支付下单失败，请稍后重试',
     INTERNAL_ERROR: '服务器暂时无法创建微信支付订单，请稍后再试',
     UNAUTHORIZED: '登录状态已失效，请重新登录',
   }
@@ -346,23 +349,6 @@ function planMainBenefit(plan: PaymentPlan) {
   return `每月基础额度 ${formatNumber(plan.base_lychee)} 灵感`
 }
 
-function MobileSubscriptionDesktopHint() {
-  return (
-    <section className="mobile-editor-desktop-hint subscription-mobile-hint" aria-label="订阅方案电脑端提示">
-      <button className="account-back web-detail-back mobile-editor-back" type="button" onClick={() => { window.location.href = '/' }}>
-        <ChevronLeft size={24} />
-        <strong>返回</strong>
-        <span className="account-back-divider" aria-hidden="true" />
-        <em>订阅方案</em>
-      </button>
-      <div className="mobile-editor-desktop-hint-content">
-        <img src="/favicon.svg" alt="" aria-hidden="true" />
-        <p>请在电脑端体验</p>
-      </div>
-    </section>
-  )
-}
-
 function LycheePile({ count, planId }: { count: number; planId: string }) {
   return (
     <div className={`subscription-lychee-pile pile-${planCssId(planId)}`} aria-hidden="true">
@@ -374,7 +360,6 @@ function LycheePile({ count, planId }: { count: number; planId: string }) {
 }
 
 export function SubscriptionPage() {
-  const [mobile, setMobile] = useState(() => isMobileDevice())
   const [user, setUser] = useState<UserMe | null>(null)
   const [plansData, setPlansData] = useState<PaymentPlansResponse | null>(null)
   const [lycheeProducts, setLycheeProducts] = useState<LycheeProductsResponse | null>(null)
@@ -582,19 +567,6 @@ export function SubscriptionPage() {
   }
 
   useEffect(() => {
-    function updateMobile() {
-      setMobile(isMobileDevice())
-    }
-    updateMobile()
-    window.addEventListener('resize', updateMobile)
-    window.addEventListener('orientationchange', updateMobile)
-    return () => {
-      window.removeEventListener('resize', updateMobile)
-      window.removeEventListener('orientationchange', updateMobile)
-    }
-  }, [])
-
-  useEffect(() => {
     loadAccountAndPaymentData()
   }, [loadAccountAndPaymentData])
 
@@ -669,8 +641,6 @@ export function SubscriptionPage() {
     }
   }, [activeOrder?.order_id, loadAccountAndPaymentData, paymentStep])
 
-  if (mobile) return <MobileSubscriptionDesktopHint />
-
   return (
     <main className="subscription-page">
       {toast ? <AhaToast kind={toast.kind}>{toast.text}</AhaToast> : null}
@@ -696,6 +666,7 @@ export function SubscriptionPage() {
 
         {loadError ? <AhaToast kind="error" variant="inline">{loadError}</AhaToast> : null}
         {plansData && !payConfigured ? <AhaToast kind="error" variant="inline">支付暂不可用</AhaToast> : null}
+        {loadingData ? <SendSpinner className="subscription-loading" label="正在读取账户" showLabel /> : null}
 
         <section className="subscription-overview-card" aria-label="当前订阅">
           <div className="subscription-overview-plan">
@@ -750,7 +721,7 @@ export function SubscriptionPage() {
               const quoteAmountText = planQuoteAmountText(plan)
               const showQuote = Boolean(plan.quote && planQuoteAmountCents(plan) !== plan.price_cents)
               return (
-                <article className={`subscription-plan-card ${showRecommended ? 'is-recommended' : ''} ${active ? 'is-current' : ''}`} key={plan.plan_id}>
+                <article className={`subscription-plan-card plan-${planCssId(plan.plan_id)} ${showRecommended ? 'is-recommended' : ''} ${active ? 'is-current' : ''}`} key={plan.plan_id}>
                   {showRecommended ? <span className="subscription-plan-badge">推荐</span> : null}
                   <PlanIcon planId={plan.plan_id} />
                   <div className="subscription-plan-title">
@@ -949,7 +920,7 @@ export function SubscriptionPage() {
               const quoteAmountText = planQuoteAmountText(plan)
               const showQuote = Boolean(plan.quote && planQuoteAmountCents(plan) !== plan.price_cents)
               return (
-                <article className={`subscription-plan-card ${showRecommended ? 'is-recommended' : ''} ${active ? 'is-current' : ''}`} key={plan.plan_id}>
+                <article className={`subscription-plan-card plan-${planCssId(plan.plan_id)} ${showRecommended ? 'is-recommended' : ''} ${active ? 'is-current' : ''}`} key={plan.plan_id}>
                   <div className="subscription-plan-visual">
                     <LycheePile count={planPileCount(plan.plan_id)} planId={plan.plan_id} />
                     {showRecommended ? <span className="subscription-plan-badge">推荐</span> : null}
@@ -1065,8 +1036,6 @@ export function SubscriptionPage() {
           </>
         ) : null}
       </section>
-
-      {loadingData ? <SendSpinner className="subscription-loading" label="正在读取账户" showLabel /> : null}
 
       {selection ? (
         <PaymentDialog

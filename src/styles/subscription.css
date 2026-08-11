@@ -1404,10 +1404,18 @@ body:has(.subscription-page),
 }
 
 .subscription-loading {
-  position: fixed;
-  right: 30px;
-  bottom: 30px;
-  z-index: 40;
+  position: static;
+  min-height: 48px;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin: 12px 0 0;
+  padding: 0 16px;
+  border: 1px solid var(--subscription-line);
+  border-radius: 14px;
+  background: var(--subscription-paper);
+  color: var(--subscription-muted);
+  font-size: 14px;
 }
 
 :root[data-theme="night"] .subscription-balance-entry {

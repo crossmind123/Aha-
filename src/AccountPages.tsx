@@ -834,6 +834,7 @@ function AuthPage({ initialView }: { initialView: AuthView }) {
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [smsCode, setSmsCode] = useState('')
+  const [inviteCode, setInviteCode] = useState('')
   const [visible, setVisible] = useState(false)
   const [message, setMessage] = useState(takeAuthPrompt)
   const [submitting, setSubmitting] = useState(false)
@@ -986,6 +987,7 @@ function AuthPage({ initialView }: { initialView: AuthView }) {
     setSmsCode('')
     setPassword('')
     setConfirmPassword('')
+    setInviteCode('')
     setSmsCooldown(0)
     if (next !== 'register') setPolicyAccepted(false)
     resetCaptcha({ silent: true })
@@ -1033,7 +1035,7 @@ function AuthPage({ initialView }: { initialView: AuthView }) {
     setSubmitting(true)
     try {
       if (isRegister) {
-        const registeredUser = await withCaptchaRetry((token) => registerRequest(phone.trim(), password, token, undefined, smsCode.trim()))
+        const registeredUser = await withCaptchaRetry((token) => registerRequest(phone.trim(), password, token, undefined, smsCode.trim(), inviteCode))
         requestGuideAfterRegister(registeredUser.id)
       } else if (isReset) {
         await withCaptchaRetry((token) => resetPasswordRequest(phone.trim(), smsCode.trim(), password, token))
@@ -1089,6 +1091,18 @@ function AuthPage({ initialView }: { initialView: AuthView }) {
                   <input value={confirmPassword} autoComplete="new-password" onChange={(event) => setConfirmPassword(event.currentTarget.value)} placeholder="确认密码" type={visible ? 'text' : 'password'} />
                 </label>
               )}
+              {isRegister ? (
+                <label className="auth-route-invite">
+                  <span>邀请码（选填）</span>
+                  <input
+                    value={inviteCode}
+                    maxLength={32}
+                    autoComplete="off"
+                    onChange={(event) => setInviteCode(event.currentTarget.value)}
+                    placeholder="请输入邀请码"
+                  />
+                </label>
+              ) : null}
             </div>
             {captchaEnabled && captchaConfig ? (
               <AliyunCaptchaBox

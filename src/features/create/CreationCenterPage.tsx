@@ -46,9 +46,13 @@ const workspaceKindFilterOptions: Array<{ value: WorkspaceKindFilter; label: str
   { value: 'ai_app', label: 'AI 应用' },
 ]
 
-function projectEditorHref(workspaceId: string, options: { skillImport?: boolean } = {}) {
+function projectEditorHref(workspaceId: string, options: { skillImport?: boolean; welcomeTutorial?: boolean } = {}) {
   const base = `/create/projects/${encodeURIComponent(workspaceId)}/editor`
-  return options.skillImport ? `${base}?skillImport=1` : base
+  const query = new URLSearchParams()
+  if (options.skillImport) query.set('skillImport', '1')
+  if (options.welcomeTutorial) query.set('welcomeTutorial', '1')
+  const search = query.toString()
+  return search ? `${base}?${search}` : base
 }
 
 function compact(value: string | null | undefined, max: number) {
@@ -463,7 +467,10 @@ export function CreationCenterPage({
       setCreateDialogOpen(false)
       setCreateTitle('新建 AI 工作区')
       setCreateWorkspaceKind('CREATION')
-      const href = projectEditorHref(workspace.workspace_id, { skillImport: createWorkspaceKind === 'SKILL_AUTHORING' })
+      const href = projectEditorHref(workspace.workspace_id, {
+        skillImport: createWorkspaceKind === 'SKILL_AUTHORING',
+        welcomeTutorial: true,
+      })
       if (nextWindow) nextWindow.location.href = href
       else window.location.href = href
     } catch (err) {

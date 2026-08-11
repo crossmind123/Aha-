@@ -1,0 +1,631 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>手机端 AI 工作台交互原型</title>
+    <link rel="preconnect" href="https://cdn.jsdelivr.net" />
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/remixicon@4.6.0/fonts/remixicon.css" />
+    <style>
+      :root {
+        color-scheme: dark;
+        font-family: "PingFang SC", "Microsoft YaHei UI", system-ui, sans-serif;
+        background: #0d0d0e;
+        color: #f7f7f7;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        width: 100%;
+        min-width: 320px;
+        height: 100%;
+        margin: 0;
+        overflow: hidden;
+        background: #0d0d0e;
+      }
+
+      button,
+      textarea {
+        font: inherit;
+      }
+
+      button {
+        -webkit-tap-highlight-color: transparent;
+      }
+
+      .workbench {
+        position: relative;
+        width: min(100%, 430px);
+        height: 100dvh;
+        margin: 0 auto;
+        overflow: hidden;
+        background: #111214;
+      }
+
+      .app-stage {
+        position: absolute;
+        inset: 0 0 92px;
+        overflow: hidden;
+        background: #f4f2ee;
+      }
+
+      .app-page {
+        height: 100%;
+        overflow-y: auto;
+        padding: max(18px, env(safe-area-inset-top)) 18px 34px;
+        background: #f7f4ee;
+        color: #1e2023;
+        scrollbar-width: none;
+      }
+
+      .app-page::-webkit-scrollbar {
+        display: none;
+      }
+
+      .app-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 30px;
+      }
+
+      .app-brand {
+        display: grid;
+        gap: 3px;
+      }
+
+      .app-brand strong {
+        font-size: 18px;
+        letter-spacing: -.02em;
+      }
+
+      .app-brand span {
+        color: #8b8580;
+        font-size: 11px;
+      }
+
+      .app-head button {
+        width: 38px;
+        height: 38px;
+        border: 1px solid #ded9d1;
+        border-radius: 13px;
+        background: #fff;
+        color: #252525;
+        font-size: 20px;
+      }
+
+      .hero {
+        padding: 26px 22px;
+        border: 1px solid #e3ded6;
+        border-radius: 24px;
+        background: #fff;
+        box-shadow: 0 16px 40px rgba(52, 43, 34, .08);
+      }
+
+      .eyebrow {
+        margin: 0 0 10px;
+        color: #ec6558;
+        font-size: 12px;
+        font-weight: 750;
+        letter-spacing: .12em;
+      }
+
+      .hero h1 {
+        margin: 0;
+        font-size: clamp(30px, 9vw, 38px);
+        line-height: 1.12;
+        letter-spacing: -.045em;
+      }
+
+      .hero > p:last-of-type {
+        margin: 16px 0 22px;
+        color: #69635e;
+        font-size: 14px;
+        line-height: 1.7;
+      }
+
+      .primary-action {
+        width: 100%;
+        min-height: 50px;
+        border: 0;
+        border-radius: 15px;
+        background: #242427;
+        color: #fff;
+        font-weight: 720;
+      }
+
+      .section-title {
+        display: flex;
+        align-items: end;
+        justify-content: space-between;
+        margin: 28px 2px 12px;
+      }
+
+      .section-title strong {
+        font-size: 17px;
+      }
+
+      .section-title span {
+        color: #928d86;
+        font-size: 12px;
+      }
+
+      .recommendations {
+        display: grid;
+        gap: 10px;
+      }
+
+      .recommendation {
+        display: grid;
+        grid-template-columns: 44px minmax(0, 1fr) auto;
+        align-items: center;
+        gap: 12px;
+        padding: 13px;
+        border: 1px solid #e4dfd7;
+        border-radius: 17px;
+        background: #fff;
+      }
+
+      .recommendation > i {
+        width: 44px;
+        height: 44px;
+        display: grid;
+        place-items: center;
+        border-radius: 14px;
+        background: #f3e3d4;
+        color: #b85f42;
+        font-size: 22px;
+      }
+
+      .recommendation:nth-child(2) > i {
+        background: #dde9df;
+        color: #47745a;
+      }
+
+      .recommendation strong,
+      .recommendation span {
+        display: block;
+      }
+
+      .recommendation strong {
+        margin-bottom: 3px;
+        font-size: 14px;
+      }
+
+      .recommendation span {
+        color: #918b84;
+        font-size: 11px;
+      }
+
+      .recommendation > small {
+        color: #625d58;
+        font-size: 11px;
+      }
+
+      .composer-shell {
+        position: absolute;
+        right: 0;
+        bottom: 0;
+        left: 0;
+        z-index: 5;
+        padding: 9px 10px max(10px, env(safe-area-inset-bottom));
+        background: #0d0d0e;
+      }
+
+      .composer {
+        min-height: 64px;
+        display: grid;
+        grid-template-columns: 44px minmax(0, 1fr) 44px;
+        align-items: center;
+        gap: 4px;
+        padding: 8px;
+        border: 1px solid #333438;
+        border-radius: 24px;
+        background: #242426;
+        box-shadow: 0 14px 34px rgba(0, 0, 0, .28);
+        transition: border-color .18s ease, background .18s ease;
+      }
+
+      .composer:focus-within {
+        border-color: #56575d;
+        background: #29292c;
+      }
+
+      .composer.is-recording {
+        border-color: #f17c70;
+        background: #342422;
+      }
+
+      .icon-button {
+        width: 44px;
+        height: 44px;
+        display: grid;
+        place-items: center;
+        border: 0;
+        border-radius: 16px;
+        background: transparent;
+        color: #fafafa;
+        font-size: 25px;
+        cursor: pointer;
+      }
+
+      .icon-button:active {
+        background: rgba(255, 255, 255, .08);
+        transform: scale(.96);
+      }
+
+      #messageInput {
+        width: 100%;
+        max-height: 84px;
+        min-height: 24px;
+        resize: none;
+        overflow-y: auto;
+        border: 0;
+        outline: 0;
+        background: transparent;
+        color: #f5f5f5;
+        font-size: 15px;
+        line-height: 1.55;
+      }
+
+      #messageInput::placeholder {
+        color: #85858a;
+      }
+
+      .voice-state {
+        display: none;
+        min-width: 0;
+        align-items: center;
+        gap: 10px;
+        color: #ffc0ba;
+        font-size: 14px;
+        font-weight: 670;
+      }
+
+      .voice-wave {
+        display: flex;
+        align-items: center;
+        gap: 3px;
+        height: 24px;
+      }
+
+      .voice-wave span {
+        width: 3px;
+        height: 7px;
+        border-radius: 99px;
+        background: #ff8d82;
+        animation: voice-wave .72s ease-in-out infinite alternate;
+      }
+
+      .voice-wave span:nth-child(2) { animation-delay: -.3s; }
+      .voice-wave span:nth-child(3) { animation-delay: -.5s; }
+      .voice-wave span:nth-child(4) { animation-delay: -.2s; }
+
+      @keyframes voice-wave {
+        to { height: 22px; }
+      }
+
+      .composer.is-recording #messageInput {
+        display: none;
+      }
+
+      .composer.is-recording .voice-state {
+        display: flex;
+      }
+
+      .tool-tray {
+        position: absolute;
+        right: 10px;
+        bottom: calc(100% + 8px);
+        left: 10px;
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 8px;
+        padding: 12px;
+        border: 1px solid #34353a;
+        border-radius: 22px;
+        background: #222225;
+        box-shadow: 0 18px 42px rgba(0, 0, 0, .36);
+        opacity: 0;
+        pointer-events: none;
+        transform: translateY(10px) scale(.98);
+        transition: opacity .18s ease, transform .2s ease;
+      }
+
+      .tool-tray.is-open {
+        opacity: 1;
+        pointer-events: auto;
+        transform: translateY(0) scale(1);
+      }
+
+      .tool-tray button {
+        min-width: 0;
+        display: grid;
+        justify-items: center;
+        gap: 7px;
+        padding: 12px 6px;
+        border: 0;
+        border-radius: 15px;
+        background: #2c2c30;
+        color: #ededee;
+        font-size: 12px;
+      }
+
+      .tool-tray button i {
+        font-size: 22px;
+      }
+
+      .context-chip {
+        position: absolute;
+        right: 18px;
+        bottom: calc(100% + 10px);
+        display: none;
+        align-items: center;
+        gap: 6px;
+        max-width: calc(100% - 36px);
+        padding: 7px 10px;
+        border: 1px solid #3c3d42;
+        border-radius: 12px;
+        background: #27272a;
+        color: #d7d7da;
+        font-size: 12px;
+        box-shadow: 0 10px 24px rgba(0, 0, 0, .25);
+      }
+
+      .context-chip.is-visible {
+        display: flex;
+      }
+
+      .context-chip button {
+        padding: 0;
+        border: 0;
+        background: transparent;
+        color: #9c9ca2;
+        font-size: 16px;
+      }
+
+      .toast {
+        position: absolute;
+        top: max(18px, env(safe-area-inset-top));
+        left: 50%;
+        z-index: 10;
+        max-width: calc(100% - 40px);
+        padding: 10px 14px;
+        border-radius: 13px;
+        background: rgba(25, 25, 27, .9);
+        color: #fff;
+        font-size: 13px;
+        opacity: 0;
+        pointer-events: none;
+        transform: translate(-50%, -8px);
+        transition: opacity .18s ease, transform .18s ease;
+      }
+
+      .toast.is-visible {
+        opacity: 1;
+        transform: translate(-50%, 0);
+      }
+
+      @media (min-width: 560px) {
+        body {
+          display: grid;
+          place-items: center;
+          padding: 24px;
+          background: #171719;
+        }
+
+        .workbench {
+          height: min(860px, calc(100dvh - 48px));
+          border: 1px solid #313236;
+          border-radius: 30px;
+          box-shadow: 0 28px 80px rgba(0, 0, 0, .35);
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="workbench">
+      <section class="app-stage" aria-label="应用预览区域">
+        <div class="app-page">
+          <header class="app-head">
+            <div class="app-brand">
+              <strong>食刻计划</strong>
+              <span>今天也好好吃饭</span>
+            </div>
+            <button type="button" aria-label="收藏"><i class="ri-heart-3-line" aria-hidden="true"></i></button>
+          </header>
+
+          <section class="hero">
+            <p class="eyebrow">TODAY, MADE PRACTICAL</p>
+            <h1>吃得清楚，<br />也吃得轻松</h1>
+            <p>根据你的时间、预算和饮食偏好，生成一份今天就能照着做的计划。</p>
+            <button class="primary-action" type="button" id="generatePlan">生成今日计划</button>
+          </section>
+
+          <div class="section-title">
+            <strong>今天的建议</strong>
+            <span>已根据偏好调整</span>
+          </div>
+
+          <div class="recommendations">
+            <article class="recommendation">
+              <i class="ri-bowl-line" aria-hidden="true"></i>
+              <div><strong>番茄鸡蛋荞麦面</strong><span>准备 15 分钟 · 高蛋白</span></div>
+              <small>午餐</small>
+            </article>
+            <article class="recommendation">
+              <i class="ri-leaf-line" aria-hidden="true"></i>
+              <div><strong>牛油果鸡胸沙拉</strong><span>准备 10 分钟 · 清爽</span></div>
+              <small>晚餐</small>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section class="composer-shell" aria-label="AI 对话输入">
+        <div class="context-chip" id="contextChip">
+          <i class="ri-file-text-line" aria-hidden="true"></i>
+          <span>已引用：当前应用页面</span>
+          <button type="button" id="removeContext" aria-label="移除上下文"><i class="ri-close-line"></i></button>
+        </div>
+
+        <div class="tool-tray" id="toolTray" aria-label="添加内容">
+          <button type="button" data-tool="图片"><i class="ri-image-add-line" aria-hidden="true"></i><span>图片</span></button>
+          <button type="button" data-tool="文件"><i class="ri-file-add-line" aria-hidden="true"></i><span>文件</span></button>
+          <button type="button" id="contextTool"><i class="ri-links-line" aria-hidden="true"></i><span>上下文</span></button>
+        </div>
+
+        <form class="composer" id="composer">
+          <button class="icon-button" type="button" id="addButton" aria-label="添加内容" aria-expanded="false">
+            <i class="ri-add-line" aria-hidden="true"></i>
+          </button>
+          <textarea id="messageInput" rows="1" placeholder="发消息，或长按说话…" aria-label="消息"></textarea>
+          <div class="voice-state" id="voiceState" aria-live="polite">
+            <span class="voice-wave" aria-hidden="true"><span></span><span></span><span></span><span></span></span>
+            <span id="voiceLabel">松开发送 · 0:00</span>
+          </div>
+          <button class="icon-button" type="button" id="actionButton" aria-label="长按说话">
+            <i class="ri-voiceprint-line" aria-hidden="true"></i>
+          </button>
+        </form>
+      </section>
+
+      <div class="toast" id="toast" role="status"></div>
+    </main>
+
+    <script>
+      const composer = document.querySelector('#composer')
+      const input = document.querySelector('#messageInput')
+      const addButton = document.querySelector('#addButton')
+      const actionButton = document.querySelector('#actionButton')
+      const toolTray = document.querySelector('#toolTray')
+      const contextTool = document.querySelector('#contextTool')
+      const contextChip = document.querySelector('#contextChip')
+      const removeContext = document.querySelector('#removeContext')
+      const voiceLabel = document.querySelector('#voiceLabel')
+      const toast = document.querySelector('#toast')
+      let holdTimer = null
+      let recordingTimer = null
+      let recordingStartedAt = 0
+      let recording = false
+      let voiceJustCompleted = false
+      let toastTimer = null
+
+      function showToast(message) {
+        toast.textContent = message
+        toast.classList.add('is-visible')
+        window.clearTimeout(toastTimer)
+        toastTimer = window.setTimeout(() => toast.classList.remove('is-visible'), 1600)
+      }
+
+      function resizeInput() {
+        input.style.height = 'auto'
+        input.style.height = `${Math.min(input.scrollHeight, 84)}px`
+        actionButton.innerHTML = input.value.trim()
+          ? '<i class="ri-arrow-up-line" aria-hidden="true"></i>'
+          : '<i class="ri-voiceprint-line" aria-hidden="true"></i>'
+        actionButton.setAttribute('aria-label', input.value.trim() ? '发送消息' : '长按说话')
+      }
+
+      function startRecording() {
+        if (input.value.trim()) return
+        recording = true
+        recordingStartedAt = Date.now()
+        composer.classList.add('is-recording')
+        navigator.vibrate?.(35)
+        recordingTimer = window.setInterval(() => {
+          const seconds = Math.floor((Date.now() - recordingStartedAt) / 1000)
+          voiceLabel.textContent = `松开发送 · 0:${String(seconds).padStart(2, '0')}`
+        }, 250)
+      }
+
+      function stopRecording(cancelled = false) {
+        window.clearTimeout(holdTimer)
+        holdTimer = null
+        if (!recording) return
+        recording = false
+        window.clearInterval(recordingTimer)
+        composer.classList.remove('is-recording')
+        voiceLabel.textContent = '松开发送 · 0:00'
+        if (cancelled) {
+          showToast('已取消语音输入')
+          return
+        }
+        input.value = '帮我把这个页面的操作步骤再简化一些。'
+        resizeInput()
+        input.focus()
+        showToast('语音已转成文字，可继续修改')
+      }
+
+      function beginHold(event) {
+        if (input.value.trim()) return
+        holdTimer = window.setTimeout(startRecording, 460)
+        if (event.currentTarget === actionButton) event.preventDefault()
+      }
+
+      function endHold() {
+        if (recording) stopRecording(false)
+        window.clearTimeout(holdTimer)
+        holdTimer = null
+      }
+
+      input.addEventListener('input', resizeInput)
+      input.addEventListener('pointerdown', beginHold)
+      input.addEventListener('pointerup', endHold)
+      input.addEventListener('pointercancel', () => stopRecording(true))
+      input.addEventListener('pointermove', (event) => {
+        if (recording && event.buttons === 0) stopRecording(false)
+      })
+
+      actionButton.addEventListener('pointerdown', beginHold)
+      actionButton.addEventListener('pointerup', () => {
+        const completedVoiceInput = recording
+        endHold()
+        if (completedVoiceInput) voiceJustCompleted = true
+      })
+      actionButton.addEventListener('pointercancel', () => stopRecording(true))
+      actionButton.addEventListener('click', () => {
+        if (voiceJustCompleted) {
+          voiceJustCompleted = false
+          return
+        }
+        if (!input.value.trim() || recording) return
+        showToast('消息已发送，应用保持在当前页面')
+        input.value = ''
+        resizeInput()
+      })
+
+      composer.addEventListener('submit', (event) => event.preventDefault())
+      composer.addEventListener('contextmenu', (event) => {
+        if (recording || event.target === input || event.target === actionButton) event.preventDefault()
+      })
+
+      addButton.addEventListener('click', () => {
+        const open = toolTray.classList.toggle('is-open')
+        addButton.setAttribute('aria-expanded', String(open))
+        addButton.innerHTML = open
+          ? '<i class="ri-close-line" aria-hidden="true"></i>'
+          : '<i class="ri-add-line" aria-hidden="true"></i>'
+      })
+
+      toolTray.querySelectorAll('[data-tool]').forEach((button) => {
+        button.addEventListener('click', () => showToast(`${button.dataset.tool}选择器将在这里打开`))
+      })
+
+      contextTool.addEventListener('click', () => {
+        contextChip.classList.add('is-visible')
+        toolTray.classList.remove('is-open')
+        addButton.setAttribute('aria-expanded', 'false')
+        addButton.innerHTML = '<i class="ri-add-line" aria-hidden="true"></i>'
+      })
+
+      removeContext.addEventListener('click', () => contextChip.classList.remove('is-visible'))
+      document.querySelector('#generatePlan').addEventListener('click', () => showToast('已根据你的偏好重新生成'))
+      resizeInput()
+    </script>
+  </body>
+</html>

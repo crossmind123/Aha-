@@ -1,18 +1,39 @@
 export type LycheeRuntimeCapability = 'chat' | 'image'
 
+export type LycheeRuntimeChatMessage = {
+  role?: string
+  content: string
+}
+
+export type LycheeRuntimePayload = {
+  requestId?: string
+  request_id?: string
+  agentId?: string
+  agent_id?: string
+  prompt?: string
+  messages?: LycheeRuntimeChatMessage[]
+  images?: Array<File | Blob>
+  size?: string
+  quality?: string
+  [key: string]: unknown
+}
+
 export type LycheeRuntimeRequestMessage = {
   type: 'lychee_ai_runtime_request'
   requestId: string
   workspaceId?: string
+  toolId?: string
+  versionId?: string
   capability: LycheeRuntimeCapability
   agentId?: string
-  payload?: Record<string, unknown>
+  payload?: LycheeRuntimePayload
 }
 
 export type LycheeRuntimeResponseMessage = {
   type: 'lychee_ai_runtime_response'
   requestId: string
   ok: boolean
+  code?: string
   payload?: unknown
   result?: unknown
   error?: {
@@ -199,6 +220,12 @@ export function isLycheeRuntimeRequestMessage(value: unknown): value is LycheeRu
 
 export function lycheeRuntimePayloadWithRequestId(message: LycheeRuntimeRequestMessage): Record<string, unknown> {
   const payload = isRecord(message.payload) ? { ...message.payload } : {}
+  delete payload.workspaceId
+  delete payload.workspace_id
+  delete payload.toolId
+  delete payload.tool_id
+  delete payload.versionId
+  delete payload.version_id
   if (typeof payload.request_id !== 'string' && typeof payload.requestId !== 'string') {
     payload.request_id = message.requestId
   }
@@ -247,6 +274,13 @@ export function runtimeErrorCodeFromMessage(message: string, scope: 'workspace' 
   return 'AI_RUNTIME_ERROR'
 }
 
+function runtimeErrorCodeFromError(error: unknown, message: string, scope: 'workspace' | 'tool') {
+  if (isRecord(error) && typeof error.code === 'string' && error.code.trim()) return error.code.trim()
+  const raw = error instanceof Error ? error.message : String(error)
+  const responseCode = raw.match(/返回\s+\d+:\s*([A-Z][A-Z0-9_]+)(?::|\s|$)/)?.[1]
+  return responseCode || runtimeErrorCodeFromMessage(message, scope)
+}
+
 export function bindLycheeAiRuntimeBridge({
   iframe,
   previewUrl,
@@ -286,13 +320,15 @@ export function bindLycheeAiRuntimeBridge({
       })
     } catch (error) {
       const message = normalizeLycheeRuntimeError(error)
+      const code = runtimeErrorCodeFromError(error, message, scope)
       onError?.(error, message)
       respond({
         type: 'lychee_ai_runtime_response',
         requestId: request.requestId,
         ok: false,
+        code,
         error: {
-          code: runtimeErrorCodeFromMessage(message, scope),
+          code,
           message,
         },
         message,

@@ -505,6 +505,10 @@ body:has(.aha-app-shell),
   min-height: 0;
 }
 
+.aha-work-kind-overlay {
+  display: none;
+}
+
 .aha-work-card:nth-child(3n + 1) .aha-work-cover {
   aspect-ratio: auto;
 }
@@ -571,6 +575,30 @@ body:has(.aha-app-shell),
   align-items: center;
   gap: 4px;
   text-decoration: none;
+}
+
+.aha-community-card {
+  cursor: default;
+}
+
+.aha-community-card:hover {
+  outline-color: transparent;
+  transform: none;
+}
+
+.aha-community-card-qr {
+  aspect-ratio: 1;
+  background: #fff;
+}
+
+.aha-community-card-qr img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.aha-community-avatar {
+  background: #faf6f2;
 }
 
 .aha-work-author {
@@ -891,6 +919,7 @@ body:has(.aha-app-shell),
   border-radius: 0;
   aspect-ratio: auto;
   background: #111;
+  overflow: hidden;
 }
 
 .aha-work-frame-wrap.is-window-fullscreen .aha-work-frame {
@@ -898,99 +927,126 @@ body:has(.aha-app-shell),
   height: 100%;
 }
 
-.aha-work-fullscreen-toolbar {
+.aha-work-fullscreen-floating-control {
   position: fixed;
-  top: 0;
-  right: 0;
-  left: 0;
+  top: calc(12px + env(safe-area-inset-top));
+  right: 12px;
   z-index: 130;
-  min-height: calc(56px + env(safe-area-inset-top));
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: env(safe-area-inset-top) 16px 0;
-  border-bottom: 1px solid rgba(25, 26, 31, .1);
-  background: rgba(255, 255, 255, .96);
-  box-shadow: 0 4px 18px rgba(25, 26, 31, .08);
-  backdrop-filter: blur(14px);
-}
-
-.aha-work-fullscreen-toolbar button {
-  min-height: 38px;
+  height: 42px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 7px;
-  padding: 0 13px;
-  border: 0;
-  border-radius: 999px;
-  background: #f4f4f5;
-  color: #313239;
-  font: inherit;
-  font-size: 13px;
-  font-weight: 760;
-  cursor: pointer;
-}
-
-.aha-work-fullscreen-toolbar button.is-active {
-  background: var(--aha-red-soft);
-  color: var(--aha-red);
-}
-
-.aha-work-fullscreen-toolbar .aha-work-fullscreen-exit {
-  background: #f4f4f5;
-  color: #44464d;
-}
-
-.aha-work-fullscreen-desktop-exit {
-  position: fixed;
-  top: 14px;
-  right: 14px;
-  z-index: 130;
-  min-height: 38px;
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 0 13px;
   border: 1px solid rgba(25, 26, 31, .12);
   border-radius: 999px;
-  background: rgba(255, 255, 255, .92);
-  color: #44464d;
+  background: rgba(255, 255, 255, .9);
+  color: #34363c;
+  box-shadow: 0 6px 20px rgba(25, 26, 31, .16);
+  backdrop-filter: blur(12px);
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.aha-work-fullscreen-floating-control button {
+  height: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
   font: inherit;
   font-size: 13px;
   font-weight: 760;
+}
+
+.aha-work-fullscreen-drag-handle {
+  width: 42px;
+  flex: 0 0 42px;
+  cursor: grab;
+  touch-action: none;
+}
+
+.aha-work-fullscreen-drag-handle:active {
+  cursor: grabbing;
+}
+
+.aha-nine-dot-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 3px);
+  grid-auto-rows: 3px;
+  gap: 3px;
+}
+
+.aha-nine-dot-grid i {
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: .72;
+}
+
+.aha-work-fullscreen-control-divider {
+  width: 1px;
+  height: 20px;
+  flex: 0 0 1px;
+  background: rgba(25, 26, 31, .14);
+}
+
+.aha-work-fullscreen-exit-action {
+  min-width: 76px;
+  padding: 0 14px !important;
   cursor: pointer;
-  box-shadow: 0 6px 18px rgba(25, 26, 31, .12);
-  backdrop-filter: blur(12px);
+}
+
+.aha-work-fullscreen-exit-action:hover {
+  background: rgba(25, 26, 31, .05) !important;
+}
+
+:root.aha-work-fullscreen-active .aha-main-surface {
+  overflow: hidden !important;
+  scrollbar-width: none;
+}
+
+:root.aha-work-fullscreen-active .aha-main-surface::-webkit-scrollbar {
+  display: none;
 }
 
 @media (max-width: 900px) {
   .aha-work-frame-wrap.is-window-fullscreen {
-    top: calc(56px + env(safe-area-inset-top));
+    top: 0;
     bottom: 0;
-    height: calc(100vh - 56px - env(safe-area-inset-top));
-    height: calc(100dvh - 56px - env(safe-area-inset-top));
+    height: 100vh;
+    height: 100dvh;
+  }
+
+  :root.aha-work-fullscreen-active .aha-app-shell {
+    padding-bottom: 0;
+  }
+
+  :root.aha-work-fullscreen-active .aha-main-surface {
+    height: 100vh;
+    height: 100dvh;
+  }
+
+  :root.aha-work-fullscreen-active .aha-sidebar {
+    display: none;
   }
 }
 
-:root[data-theme="night"] .aha-work-fullscreen-toolbar {
-  border-bottom-color: rgba(245, 242, 236, .12);
-  background: rgba(23, 25, 29, .96);
-}
-
-:root[data-theme="night"] .aha-work-fullscreen-toolbar button {
-  background: rgba(245, 242, 236, .1);
+:root[data-theme="night"] .aha-work-fullscreen-floating-control {
+  border-color: rgba(245, 242, 236, .14);
+  background: rgba(23, 25, 29, .88);
   color: #f5f2ec;
 }
 
-:root[data-theme="night"] .aha-work-fullscreen-toolbar button.is-active {
-  background: rgba(255, 59, 48, .18);
-  color: #ff736c;
+:root[data-theme="night"] .aha-work-fullscreen-control-divider {
+  background: rgba(245, 242, 236, .18);
 }
 
-:root[data-theme="night"] .aha-work-fullscreen-toolbar .aha-work-fullscreen-exit {
-  background: rgba(245, 242, 236, .1);
-  color: #f5f2ec;
+:root[data-theme="night"] .aha-work-fullscreen-exit-action:hover {
+  background: rgba(245, 242, 236, .08) !important;
 }
 
 .aha-frame-empty {
@@ -2235,6 +2291,10 @@ body:has(.aha-app-shell),
 
   .aha-nav-mobile-only {
     display: flex;
+  }
+
+  .aha-nav-desktop-only {
+    display: none;
   }
 
   .aha-nav-item {
@@ -5606,6 +5666,37 @@ body:has(.aha-app-shell),
   text-align: center;
 }
 
+.feedback-community {
+  width: min(260px, 100%);
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  justify-self: center;
+  margin-top: 18px;
+  padding: 18px;
+  border: 1px solid rgba(25, 26, 31, .1);
+  border-radius: 18px;
+  background: rgba(255, 255, 255, .72);
+  text-align: center;
+}
+
+.feedback-community img {
+  width: min(190px, 100%);
+  aspect-ratio: 1;
+  display: block;
+  padding: 6px;
+  box-sizing: border-box;
+  border-radius: 10px;
+  background: #fff;
+  object-fit: contain;
+}
+
+.feedback-community strong {
+  color: #191a1f;
+  font-size: 15px;
+  line-height: 1.55;
+}
+
 @media (max-width: 760px) {
   .feedback-page {
     padding: 84px 18px 40px;
@@ -5653,6 +5744,15 @@ body:has(.aha-app-shell),
 
 :root[data-theme="night"] .feedback-upload span {
   color: rgba(245, 242, 236, 0.72);
+}
+
+:root[data-theme="night"] .feedback-community {
+  border-color: rgba(245, 242, 236, .12);
+  background: rgba(245, 242, 236, .05);
+}
+
+:root[data-theme="night"] .feedback-community strong {
+  color: #f5f2ec;
 }
 
 :root[data-theme="night"] .feedback-submit,
@@ -7555,7 +7655,7 @@ body:has(.aha-app-shell),
   }
 
   .aha-gallery-page {
-    padding: 14px 12px 104px;
+    padding: 14px 8px 104px;
   }
 
   .aha-mobile-gallery-topbar {
@@ -7565,7 +7665,6 @@ body:has(.aha-app-shell),
     padding: 0 2px 8px;
   }
 
-  .aha-mobile-profile-link,
   .aha-mobile-search-trigger {
     width: 40px;
     height: 40px;
@@ -7584,6 +7683,13 @@ body:has(.aha-app-shell),
     top: 0;
     left: 2px;
     z-index: 4;
+    max-width: calc(100% - 58px);
+    height: 40px;
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    color: var(--aha-ink);
+    text-decoration: none;
   }
 
   .aha-mobile-search-trigger {
@@ -7607,15 +7713,70 @@ body:has(.aha-app-shell),
   }
 
   .aha-mobile-gallery-avatar {
-    width: 100%;
-    height: 100%;
+    width: 40px;
+    height: 40px;
+    flex: 0 0 40px;
     display: grid;
     place-items: center;
     overflow: hidden;
+    border: 1px solid rgba(25, 26, 31, .1);
     border-radius: 50%;
+    background: #fff;
     object-fit: cover;
+    box-shadow: 0 5px 16px rgba(25, 26, 31, .06);
     font-size: 14px;
     font-weight: 800;
+  }
+
+  .aha-mobile-profile-summary {
+    min-width: 0;
+    max-width: min(230px, calc(100vw - 116px));
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    overflow: hidden;
+    color: inherit;
+    opacity: 1;
+    transform: translateX(0);
+    transition:
+      max-width 220ms cubic-bezier(.22, 1, .36, 1),
+      opacity 130ms ease,
+      transform 200ms ease;
+  }
+
+  .aha-mobile-profile-name {
+    min-width: 0;
+    overflow: hidden;
+    font-size: 15px;
+    font-weight: 760;
+    line-height: 1.2;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .aha-mobile-profile-balance {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    color: rgba(25, 26, 31, .58);
+    font-family: Georgia, "Times New Roman", "Noto Serif SC", serif;
+    font-size: 12px;
+    font-weight: 720;
+    line-height: 1;
+    white-space: nowrap;
+  }
+
+  .aha-mobile-profile-balance img {
+    width: 14px;
+    height: 14px;
+    object-fit: contain;
+  }
+
+  .aha-mobile-gallery-topbar.is-search-open .aha-mobile-profile-summary {
+    max-width: 0;
+    opacity: 0;
+    transform: translateX(-6px);
   }
 
   .aha-gallery-page .aha-desktop-gallery-search {
@@ -7696,11 +7857,11 @@ body:has(.aha-app-shell),
   }
 
   .aha-gallery-page .aha-channel-row {
-    margin: 0 -12px;
+    margin: 0 -8px;
     gap: 4px;
-    padding: 12px 12px 14px;
+    padding: 12px 8px 14px;
     scrollbar-width: none;
-    scroll-padding-inline: 12px;
+    scroll-padding-inline: 8px;
     scroll-snap-type: x proximity;
   }
 
@@ -7718,35 +7879,66 @@ body:has(.aha-app-shell),
 
   .aha-gallery-page .aha-work-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px;
+    gap: 9px;
   }
 
   .aha-gallery-page .aha-work-column {
-    gap: 12px;
+    gap: 16px;
   }
 
   .aha-gallery-page .aha-work-card {
-    overflow: hidden;
-    padding: 7px 7px 11px;
-    border: 1px solid rgba(25, 26, 31, .1);
-    border-radius: 20px;
+    overflow: visible;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
     outline: 0;
-    background: #fff;
-    box-shadow: 0 4px 16px rgba(25, 26, 31, .035);
+    background: transparent;
+    box-shadow: none;
   }
 
   .aha-gallery-page .aha-work-cover {
     width: 100%;
     height: auto;
     min-height: 0;
-    border-radius: 14px;
+    border-radius: 5px;
     background: #f1f1f3;
+  }
+
+  .aha-gallery-page .aha-work-kind-overlay {
+    position: absolute;
+    top: 7px;
+    left: 7px;
+    z-index: 2;
+    display: block;
+    max-width: calc(100% - 14px);
+  }
+
+  .aha-gallery-page .aha-work-kind-overlay .create-work-kind {
+    min-height: 23px;
+    max-width: 100%;
+    padding: 3px 8px;
+    border: 1px solid rgba(255, 255, 255, .72);
+    border-radius: 8px;
+    background: rgba(255, 255, 255, .88);
+    color: rgba(25, 26, 31, .72);
+    font-size: 10px;
+    box-shadow: 0 3px 10px rgba(25, 26, 31, .08);
+    backdrop-filter: blur(8px);
   }
 
   .aha-gallery-page .aha-work-cover img {
     width: 100%;
     height: auto;
     object-fit: contain;
+  }
+
+  .aha-gallery-page .aha-work-cover.is-landscape-cover {
+    aspect-ratio: 1;
+  }
+
+  .aha-gallery-page .aha-work-cover.is-landscape-cover img {
+    height: 100%;
+    object-fit: cover;
   }
 
   .aha-gallery-page .aha-work-cover-fallback {
@@ -7758,37 +7950,87 @@ body:has(.aha-app-shell),
 
   .aha-gallery-page .aha-work-card-content {
     min-width: 0;
-    padding: 0 4px 1px;
+    padding: 0 1px;
   }
 
   .aha-gallery-page .aha-work-card h2 {
-    display: -webkit-box;
-    margin: 11px 0 3px;
+    display: block;
+    margin: 8px 0 6px;
     overflow: hidden;
     font-size: 15px;
-    line-height: 1.4;
+    line-height: 1.35;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .aha-gallery-page .aha-work-card-description {
+    display: none;
+  }
+
+  .aha-gallery-page .aha-work-card footer {
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    margin-top: 0;
+    font-size: 11px;
+  }
+
+  .aha-gallery-page .aha-work-author {
+    min-width: 0;
+    flex: 1 1 auto;
+    overflow: hidden;
+  }
+
+  .aha-gallery-page .aha-work-author .aha-mini-avatar {
+    width: 20px;
+    height: 20px;
+    flex-basis: 20px;
+  }
+
+  .aha-gallery-page .aha-work-author em {
+    font-size: 11px;
+  }
+
+  .aha-gallery-page .aha-work-card footer > .create-work-kind,
+  .aha-gallery-page .aha-work-card footer > span:last-child {
+    display: none;
+  }
+
+  .aha-gallery-page .aha-community-card h2 {
+    display: -webkit-box;
+    white-space: normal;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
   }
 
-  .aha-gallery-page .aha-work-card-description {
-    margin: 0 0 9px;
-    font-size: 13px;
-    line-height: 1.5;
-    -webkit-line-clamp: 2;
+  .aha-gallery-page .aha-community-card footer > .aha-work-author:last-child {
+    display: inline-flex;
   }
 
-  .aha-gallery-page .aha-work-card footer {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto auto;
-    gap: 6px 8px;
-    margin-top: 9px;
-    font-size: 12px;
+  .aha-gallery-page .aha-work-score-badge {
+    gap: 2px;
+    font-size: 10px;
   }
 
-  .aha-gallery-page .aha-work-author {
-    grid-column: 1 / -1;
-    overflow: hidden;
+  .aha-gallery-page .aha-work-score-badge svg {
+    width: 12px;
+    height: 12px;
+  }
+
+  .aha-gallery-page .aha-work-score-badge em {
+    display: none;
+  }
+
+  .aha-gallery-page .aha-work-card footer > span:nth-last-child(2) {
+    flex: 0 0 auto;
+    gap: 2px;
+    font-size: 10px;
+  }
+
+  .aha-gallery-page .aha-work-card footer > span:nth-last-child(2) svg {
+    width: 13px;
+    height: 13px;
   }
 
   .aha-gallery-page .create-work-kind {
@@ -7806,11 +8048,19 @@ body:has(.aha-app-shell),
     background: rgba(16, 17, 20, .96);
   }
 
-  :root[data-theme="night"] .aha-mobile-profile-link,
-  :root[data-theme="night"] .aha-mobile-search-trigger {
+  :root[data-theme="night"] .aha-mobile-search-trigger,
+  :root[data-theme="night"] .aha-mobile-gallery-avatar {
     border-color: rgba(245, 242, 236, .12);
     background: #17191d;
     color: #f5f2ec;
+  }
+
+  :root[data-theme="night"] .aha-mobile-profile-link {
+    color: #f5f2ec;
+  }
+
+  :root[data-theme="night"] .aha-mobile-profile-balance {
+    color: rgba(245, 242, 236, .62);
   }
 
   :root[data-theme="night"] .aha-mobile-gallery-topbar.is-search-open .aha-mobile-search-trigger {
@@ -7828,18 +8078,388 @@ body:has(.aha-app-shell),
   }
 
   :root[data-theme="night"] .aha-gallery-page .aha-work-card {
-    border-color: rgba(245, 242, 236, .12);
-    background: #17191d;
+    background: transparent;
+  }
+
+  :root[data-theme="night"] .aha-gallery-page .aha-work-kind-overlay .create-work-kind {
+    border-color: rgba(255, 255, 255, .14);
+    background: rgba(24, 25, 29, .82);
+    color: rgba(245, 242, 236, .78);
   }
 }
 
 @media (max-width: 560px) and (prefers-reduced-motion: reduce) {
   .aha-mobile-search-trigger,
+  .aha-mobile-profile-summary,
   .aha-mobile-search-form,
   .aha-mobile-search-form input,
   .aha-mobile-search-form .aha-mobile-search-close {
     transition-duration: 1ms;
     transition-delay: 0ms;
+  }
+}
+
+/* Keep the shared mobile shell on subscription routes. */
+@media (max-width: 900px) {
+  .aha-app-shell:has(.subscription-page) {
+    display: block;
+    grid-template-columns: none;
+    padding-bottom: 72px;
+  }
+
+  .aha-app-shell:has(.subscription-page) .aha-sidebar {
+    position: fixed;
+    top: auto;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    width: auto;
+    height: 64px;
+    min-height: 64px;
+    max-height: 64px;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 0;
+    padding: 8px 10px;
+    border-top: 1px solid var(--aha-line);
+    border-right: 0;
+    background: var(--aha-sidebar-bg);
+  }
+
+  .aha-app-shell:has(.subscription-page) .aha-nav {
+    width: 100%;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 4px;
+  }
+
+  .aha-app-shell:has(.subscription-page) .aha-nav-item {
+    min-width: 0;
+    min-height: 48px;
+    justify-content: center;
+    gap: 4px;
+    padding: 0;
+    border-radius: 14px;
+    font-size: 11px;
+    flex-direction: column;
+  }
+
+  .aha-app-shell:has(.subscription-page) .aha-nav-item span {
+    max-width: 100%;
+    white-space: nowrap;
+  }
+}
+
+/* Mobile subscription: compact plans and a readable two-column top-up console. */
+@media (max-width: 760px) {
+  .aha-app-shell:has(.subscription-page) {
+    padding-bottom: 68px;
+  }
+
+  .aha-app-shell:has(.subscription-page) .aha-sidebar {
+    height: 68px;
+    min-height: 68px;
+    max-height: 68px;
+    display: flex;
+    gap: 0;
+    padding: 7px 10px;
+    border-top-color: rgba(25, 26, 31, .1);
+    background: rgba(255, 255, 255, .96);
+    backdrop-filter: blur(18px);
+  }
+
+  .aha-app-shell:has(.subscription-page) .aha-nav {
+    gap: 6px;
+  }
+
+  .aha-app-shell:has(.subscription-page) .aha-nav-item {
+    min-height: 52px;
+    gap: 4px;
+    padding: 0;
+    border-radius: 14px;
+    font-size: 11px;
+  }
+
+  .aha-main-surface .subscription-page {
+    min-width: 0;
+  }
+
+  .aha-main-surface .subscription-shell {
+    width: min(100% - 24px, 720px);
+    padding-bottom: 96px;
+  }
+
+  .aha-main-surface .subscription-overview-card {
+    display: none;
+  }
+
+  .aha-main-surface .subscription-plans-section {
+    margin-top: 24px;
+  }
+
+  .aha-main-surface .subscription-section-head {
+    margin-bottom: 12px;
+  }
+
+  .aha-main-surface .subscription-section-head h2 {
+    font-size: 24px;
+  }
+
+  .aha-main-surface .subscription-plan-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    margin-top: 0;
+  }
+
+  .aha-main-surface .subscription-plan-card {
+    min-width: 0;
+    min-height: 286px;
+    gap: 8px;
+    padding: 14px 12px 12px;
+    border-radius: 12px;
+  }
+
+  .aha-main-surface .subscription-plan-card:not(.is-current):hover,
+  .aha-main-surface .subscription-plan-card:not(.is-current):focus-within {
+    transform: none;
+  }
+
+  .aha-main-surface .subscription-plan-card .subscription-plan-icon {
+    width: 40px;
+    height: 40px;
+  }
+
+  .aha-main-surface .subscription-plan-card .subscription-plan-icon svg {
+    width: 26px;
+    height: 26px;
+  }
+
+  .aha-main-surface .subscription-plan-title h3 {
+    font-size: 16px;
+  }
+
+  .aha-main-surface .subscription-plan-tagline {
+    min-height: 34px;
+    display: -webkit-box;
+    overflow: hidden;
+    color: #777982;
+    font-size: 12px;
+    line-height: 1.4;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+
+  .aha-main-surface .subscription-price {
+    min-height: 34px;
+  }
+
+  .aha-main-surface .subscription-price strong {
+    font-size: 26px;
+  }
+
+  .aha-main-surface .subscription-price span,
+  .aha-main-surface .subscription-plan-quote,
+  .aha-main-surface .subscription-plan-reason {
+    font-size: 11px;
+  }
+
+  .aha-main-surface .subscription-plan-card dl {
+    gap: 7px;
+    padding-top: 10px;
+  }
+
+  .aha-main-surface .subscription-plan-card dl div {
+    min-width: 0;
+    gap: 6px;
+  }
+
+  .aha-main-surface .subscription-plan-card dt,
+  .aha-main-surface .subscription-plan-card dd {
+    min-width: 0;
+    font-size: 11px;
+    line-height: 1.35;
+  }
+
+  .aha-main-surface .subscription-plan-card dd {
+    text-align: right;
+    overflow-wrap: anywhere;
+  }
+
+  .aha-main-surface .subscription-plan-card > button {
+    height: 40px;
+    border-radius: 9px;
+    font-size: 13px;
+  }
+
+  .aha-main-surface .subscription-plan-badge {
+    min-height: 24px;
+    padding: 0 7px;
+    font-size: 10px;
+  }
+
+  .aha-main-surface .subscription-plan-card.plan-free {
+    grid-column: 1 / -1;
+    min-height: 64px;
+    display: grid;
+    grid-template-columns: 40px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 12px;
+    padding: 11px 14px;
+  }
+
+  .aha-main-surface .subscription-plan-card.plan-free.is-current::after,
+  .aha-main-surface .subscription-plan-card.plan-free .subscription-plan-tagline,
+  .aha-main-surface .subscription-plan-card.plan-free .subscription-plan-quote,
+  .aha-main-surface .subscription-plan-card.plan-free .subscription-plan-reason,
+  .aha-main-surface .subscription-plan-card.plan-free dl,
+  .aha-main-surface .subscription-plan-card.plan-free > button {
+    display: none;
+  }
+
+  .aha-main-surface .subscription-plan-card.plan-free .subscription-plan-title,
+  .aha-main-surface .subscription-plan-card.plan-free .subscription-price {
+    min-height: 0;
+  }
+
+  .aha-main-surface .subscription-plan-card.plan-free .subscription-price {
+    justify-content: flex-end;
+  }
+
+  .aha-main-surface .subscription-plan-card.plan-free .subscription-price strong {
+    font-size: 20px;
+  }
+
+  .aha-main-surface .subscription-custom-buy {
+    margin-top: 24px;
+    padding: 16px;
+    border-radius: 14px;
+    box-shadow: none;
+  }
+
+  .aha-main-surface .subscription-custom-panel {
+    gap: 16px;
+  }
+
+  .aha-main-surface .subscription-custom-options {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    padding-bottom: 16px;
+  }
+
+  .aha-main-surface .subscription-custom-options button {
+    min-width: 0;
+    min-height: 106px;
+    height: auto;
+    display: grid;
+    grid-template-columns: 22px minmax(0, 1fr);
+    grid-template-areas:
+      "icon copy"
+      "icon price";
+    align-content: center;
+    align-items: center;
+    column-gap: 9px;
+    row-gap: 6px;
+    padding: 13px 12px;
+    border-radius: 10px;
+    text-align: left;
+  }
+
+  .aha-main-surface .subscription-custom-options button:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+
+  .aha-main-surface .subscription-custom-options img {
+    grid-area: icon;
+    width: 20px;
+    height: 20px;
+  }
+
+  .aha-main-surface .subscription-custom-product-copy {
+    grid-area: copy;
+    min-width: 0;
+    gap: 2px;
+  }
+
+  .aha-main-surface .subscription-custom-product-name {
+    max-width: 100%;
+    font-size: 11px;
+  }
+
+  .aha-main-surface .subscription-custom-product {
+    max-width: 100%;
+    gap: 3px;
+  }
+
+  .aha-main-surface .subscription-custom-number {
+    font-size: 16px;
+  }
+
+  .aha-main-surface .subscription-custom-product > span {
+    font-size: 11px;
+  }
+
+  .aha-main-surface .subscription-custom-options button em,
+  .aha-main-surface .subscription-custom-options button.is-newcomer > em {
+    grid-area: price;
+    justify-self: start;
+    min-width: 0;
+    margin-left: 0;
+    color: #55575f;
+    font-size: 14px;
+    white-space: nowrap;
+  }
+
+  .aha-main-surface .subscription-custom-product-copy .subscription-custom-product-reason {
+    display: -webkit-box;
+    overflow: hidden;
+    font-size: 10px;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+
+  .aha-main-surface .subscription-custom-summary {
+    grid-template-columns: 1fr;
+    gap: 14px;
+  }
+
+  .aha-main-surface .subscription-custom-summary-copy {
+    padding: 12px 0 0;
+    border-top: 1px solid rgba(25, 26, 31, 0.1);
+    border-left: 0;
+  }
+
+  .aha-main-surface .subscription-custom-summary strong {
+    font-size: 36px;
+  }
+
+  .aha-main-surface .subscription-custom-buy .subscription-custom-summary > button {
+    height: 52px;
+    border-radius: 10px;
+  }
+
+  .subscription-payment-dialog footer button,
+  .subscription-payment-success button {
+    min-width: 138px;
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+
+  :root[data-theme="night"] .aha-main-surface .subscription-plan-tagline {
+    color: rgba(245, 242, 236, 0.62);
+  }
+
+  :root[data-theme="night"] .aha-main-surface .subscription-custom-options button em,
+  :root[data-theme="night"] .aha-main-surface .subscription-custom-options button.is-newcomer > em {
+    color: rgba(245, 242, 236, 0.76);
+  }
+
+  :root[data-theme="night"] .aha-main-surface .subscription-custom-summary-copy {
+    border-top-color: rgba(245, 242, 236, 0.12);
+  }
+
+  :root[data-theme="night"] .aha-app-shell:has(.subscription-page) .aha-sidebar {
+    border-top-color: rgba(245, 242, 236, .12);
+    background: rgba(16, 17, 20, .96);
   }
 }
 
