@@ -1631,11 +1631,13 @@ export function getToken(): string | null {
 }
 
 export function setToken(token: string | null) {
-  if (token) localStorage.setItem(TOKEN_KEY, token)
-  else {
-    invalidateUserCaches()
-    localStorage.removeItem(TOKEN_KEY)
+  if (token) {
+    localStorage.setItem(TOKEN_KEY, token)
+    maintainApiCache(cacheScope(), true)
+    return
   }
+  clearApiCache()
+  localStorage.removeItem(TOKEN_KEY)
 }
 
 function setRefreshToken(token: string | null | undefined) {
@@ -2383,6 +2385,10 @@ const API_CACHE_PREFIX = 'aha_api_cache_v1:'
 const MINUTE = 60 * 1000
 const HOUR = 60 * MINUTE
 const DAY = 24 * HOUR
+const API_CACHE_RETENTION_MS = 7 * DAY
+const API_CACHE_MAX_ENTRIES = 120
+const API_CACHE_MAX_CHARS = 3_000_000
+let maintainedApiCacheScope = ''
 
 type CacheEnvelope<T> = {
   savedAt: number
@@ -2406,13 +2412,84 @@ function hashCacheScope(value: string) {
   return (hash >>> 0).toString(36)
 }
 
-function cacheScope() {
-  const token = getToken()
-  return token ? `user-${hashCacheScope(token)}` : 'guest'
+function jwtSubject(token: string) {
+  const subject = jwtDebugPayload(token)?.sub
+  if (typeof subject === 'string' && subject.trim()) return subject.trim()
+  if (typeof subject === 'number' && Number.isFinite(subject)) return String(subject)
+  return ''
 }
 
+function cacheScope() {
+  const token = getToken()
+  if (!token) return 'guest'
+  const subject = jwtSubject(token)
+  return subject ? `user-${encodeURIComponent(subject)}` : `user-token-${hashCacheScope(token)}`
+}
+
+function apiCacheKeys() {
+  if (!canUseStorage()) return []
+  return Array.from({ length: window.localStorage.length }, (_, index) => window.localStorage.key(index))
+    .filter((key): key is string => Boolean(key?.startsWith(API_CACHE_PREFIX)))
+}
+
+function clearApiCache() {
+  if (!canUseStorage()) return
+  try {
+    apiCacheKeys().forEach((key) => window.localStorage.removeItem(key))
+    maintainedApiCacheScope = ''
+  } catch {
+    // API response caching is best-effort.
+  }
+}
+
+function maintainApiCache(scope: string, force = false) {
+  if (!canUseStorage() || (!force && maintainedApiCacheScope === scope)) return
+  try {
+    const now = Date.now()
+    const scopeMarker = `:${scope}:`
+    const entries: Array<{ key: string; savedAt: number; size: number }> = []
+    apiCacheKeys().forEach((key) => {
+      const raw = window.localStorage.getItem(key)
+      if (!raw || !key.includes(scopeMarker)) {
+        window.localStorage.removeItem(key)
+        return
+      }
+      try {
+        const parsed = JSON.parse(raw) as Partial<CacheEnvelope<unknown>>
+        const savedAt = typeof parsed.savedAt === 'number' ? parsed.savedAt : 0
+        if (!savedAt || now - savedAt > API_CACHE_RETENTION_MS) {
+          window.localStorage.removeItem(key)
+          return
+        }
+        entries.push({ key, savedAt, size: key.length + raw.length })
+      } catch {
+        window.localStorage.removeItem(key)
+      }
+    })
+    let keptEntries = 0
+    let keptChars = 0
+    entries
+      .sort((left, right) => right.savedAt - left.savedAt)
+      .forEach((entry) => {
+        if (keptEntries >= API_CACHE_MAX_ENTRIES || keptChars + entry.size > API_CACHE_MAX_CHARS) {
+          window.localStorage.removeItem(entry.key)
+          return
+        }
+        keptEntries += 1
+        keptChars += entry.size
+      })
+    maintainedApiCacheScope = scope
+  } catch {
+    // A failed cleanup must not affect network requests.
+  }
+}
+
+maintainApiCache(cacheScope())
+
 function cacheKey(name: string, params: Record<string, unknown> = {}) {
-  return `${API_CACHE_PREFIX}${name}:${cacheScope()}:${JSON.stringify(params)}`
+  const scope = cacheScope()
+  maintainApiCache(scope)
+  return `${API_CACHE_PREFIX}${name}:${scope}:${JSON.stringify(params)}`
 }
 
 function readCacheEnvelope<T>(key: string): CacheEnvelope<T> | null {
@@ -2446,9 +2523,7 @@ function writeCache<T>(key: string, value: T) {
 function removeCacheByMatch(matches: string[]) {
   if (!canUseStorage()) return
   try {
-    const keys = Array.from({ length: window.localStorage.length }, (_, index) => window.localStorage.key(index))
-      .filter((key): key is string => Boolean(key && key.startsWith(API_CACHE_PREFIX)))
-    keys.forEach((key) => {
+    apiCacheKeys().forEach((key) => {
       if (matches.some((match) => key.includes(match))) window.localStorage.removeItem(key)
     })
   } catch {
@@ -2507,7 +2582,7 @@ function invalidatePostCaches(postId?: string) {
 }
 
 function invalidateUserCaches() {
-  removeCacheByMatch(['me:', 'my-posts:', 'my-liked-posts:', 'liked-post-ids:', 'html-draft-sessions:', 'html-draft-session:', 'html-draft-revisions:'])
+  removeCacheByMatch([`${USER_ME_CACHE_NAME}:`, 'my-posts:', 'my-liked-posts:', 'liked-post-ids:', 'html-draft-sessions:', 'html-draft-session:', 'html-draft-revisions:'])
 }
 
 function likedPostIdsCacheKey() {
