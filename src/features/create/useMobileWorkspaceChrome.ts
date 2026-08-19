@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 
-const mobileWorkspaceQuery = '(max-width: 560px)'
+const mobileWorkspaceQuery = '(max-width: 900px)'
 
 function mobileViewportMatches() {
   return typeof window !== 'undefined' && window.matchMedia(mobileWorkspaceQuery).matches

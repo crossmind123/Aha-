@@ -641,21 +641,48 @@ function appendUniquePosts(current: ApiPost[], incoming: ApiPost[]) {
   return next
 }
 
-type WorkGridColumnItem = {
-  post: ApiPost
-  index: number
-}
+type WorkGridColumnItem =
+  | {
+      kind: 'work'
+      post: ApiPost
+      index: number
+    }
+  | {
+      kind: 'community'
+      afterWorkCount: number
+    }
 
 const communityQrImagePath = '/community/wechat-group-qr.jpg'
 const communityCardLogoPath = '/favicon.svg'
 const communityCardTitle = '内测群 / 技术支持'
 const communityCardAuthor = 'Aha！官方社群'
+const firstCommunityCardAfterWorkCount = 2
+const communityCardWorkInterval = 7
 
-function splitWorkColumns(posts: ApiPost[], columnCount: number) {
+function buildWorkGridItems(posts: ApiPost[], includeCommunityCards: boolean) {
+  const items: WorkGridColumnItem[] = []
+
+  posts.forEach((post, index) => {
+    const workCount = index + 1
+    items.push({ kind: 'work', post, index })
+
+    if (
+      includeCommunityCards
+      && workCount >= firstCommunityCardAfterWorkCount
+      && (workCount - firstCommunityCardAfterWorkCount) % communityCardWorkInterval === 0
+    ) {
+      items.push({ kind: 'community', afterWorkCount: workCount })
+    }
+  })
+
+  return items
+}
+
+function splitWorkColumns(items: WorkGridColumnItem[], columnCount: number) {
   const count = Math.max(1, columnCount)
   const columns = Array.from({ length: count }, () => [] as WorkGridColumnItem[])
-  posts.forEach((post, index) => {
-    columns[index % count].push({ post, index })
+  items.forEach((item, index) => {
+    columns[index % count].push(item)
   })
   return columns
 }
@@ -1489,7 +1516,6 @@ function GalleryPage({
   const searchInputRef = useRef<HTMLInputElement | null>(null)
   const mobileSearchTriggerRef = useRef<HTMLButtonElement | null>(null)
   const [activeChannel, setActiveChannel] = useState<GalleryChannel>('推荐')
-  const [communityCardSeed] = useState(() => Math.floor(Math.random() * 10_000))
   const [channelStates, setChannelStates] = useState<Partial<Record<GalleryChannel, GalleryLoadState>>>(() => ({
     推荐: { ...emptyGalleryLoadState(), loading: true },
   }))
@@ -1501,18 +1527,12 @@ function GalleryPage({
     () => activeState.posts.filter((post) => channelMatches(post, activeChannel, activeState.publicWorkIndex)),
     [activeChannel, activeState.posts, activeState.publicWorkIndex],
   )
-  const workColumns = useMemo(() => splitWorkColumns(visiblePosts, columnCount), [columnCount, visiblePosts])
-  const communityCardAfterIndexes = useMemo(() => {
-    const positions = new Set<number>()
-    if (mode !== 'home' || activeChannel !== '推荐' || query.trim()) return positions
-
-    let afterCount = 6
-    for (let cardIndex = 0; cardIndex < 2; cardIndex += 1) {
-      positions.add(afterCount - 1)
-      afterCount += 8 + ((communityCardSeed + cardIndex * 7 + 3) % 5)
-    }
-    return positions
-  }, [activeChannel, communityCardSeed, mode, query])
+  const showCommunityCards = mode === 'home' && activeChannel === '推荐' && !query.trim()
+  const workGridItems = useMemo(
+    () => buildWorkGridItems(visiblePosts, showCommunityCards),
+    [showCommunityCards, visiblePosts],
+  )
+  const workColumns = useMemo(() => splitWorkColumns(workGridItems, columnCount), [columnCount, workGridItems])
 
   const loadPosts = useCallback((channel: GalleryChannel = activeChannel, page = 0, append = false) => {
     const activeQuery = query.trim()
@@ -1784,8 +1804,10 @@ function GalleryPage({
       <section className="aha-work-grid" aria-label={mode === 'home' ? '首页内容' : '作品列表'}>
         {workColumns.map((column, columnIndex) => (
           <div className="aha-work-column" aria-label={`作品列表第 ${columnIndex + 1} 列`} key={columnIndex}>
-            {column.flatMap((item) => {
-              const cards = [(
+            {column.map((item) => (
+              item.kind === 'community' ? (
+                <CommunityCard key={`community-${item.afterWorkCount}`} />
+              ) : (
                 <WorkCard
                   currentUser={currentUser}
                   post={item.post}
@@ -1793,12 +1815,8 @@ function GalleryPage({
                   key={postId(item.post)}
                   openDetailInCurrentPage={openDetailInCurrentPage}
                 />
-              )]
-              if (communityCardAfterIndexes.has(item.index)) {
-                cards.push(<CommunityCard key={`community-${item.index}`} />)
-              }
-              return cards
-            })}
+              )
+            ))}
           </div>
         ))}
       </section>

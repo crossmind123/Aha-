@@ -11,6 +11,7 @@ import {
   Download,
   ExternalLink,
   Eye,
+  EyeOff,
   FileArchive,
   FileText,
   FolderOpen,
@@ -90,12 +91,14 @@ import {
 } from '../../lib/aiRuntimeBridge'
 import { bindLycheeDbBridge, type DataRuntimeMode } from '../../lib/lycheeDbBridge'
 import { AiImageGenerationStatus, type AiImageGenerationStatusState } from './AiImageGenerationStatus'
+import { MobileWorkspaceActivityBubbles, type MobileWorkspaceActivityBubble } from './MobileWorkspaceActivityBubbles'
 import aiAppTutorialHtml from './tutorials/ai-app-workbench.html?raw'
 import skillTutorialHtml from './tutorials/skills-workbench.html?raw'
 
 type EditorView = 'preview' | 'code' | 'logs' | 'tutorial'
 type WorkspaceTutorialSource = 'first-create' | 'manual' | null
 type MessageRole = 'user' | 'assistant' | 'system'
+type MobileWorkspaceActivityPhase = 'idle' | 'running' | 'waiting-preview' | 'settling' | 'fading' | 'holding'
 
 type WorkspaceSpeechRecognitionResult = {
   isFinal: boolean
@@ -405,6 +408,9 @@ const previewTokenCache = new Map<string, {
 const previewTokenRenewBeforeMs = 5 * 60 * 1000
 const previewTokenRenewRetryMs = 60 * 1000
 const previewInvalidReloadCooldownMs = 15_000
+const mobileActivityPreferenceKey = 'aha:ai-workspace:mobile-activity-enabled'
+const mobileActivitySettleDurationMs = 4_000
+const mobileActivityFadeDurationMs = 280
 const visibilityOptions: Array<{ value: AiToolVisibility; label: string; icon: typeof Lock }> = [
   { value: 'PRIVATE', label: '私有', icon: Lock },
   { value: 'UNLISTED', label: '不进广场', icon: GlobeLock },
@@ -1457,6 +1463,23 @@ function writeWorkspaceLastEventId(workspaceId: string, eventId: string) {
   }
 }
 
+function readMobileActivityEnabled() {
+  if (typeof window === 'undefined') return true
+  try {
+    return window.localStorage.getItem(mobileActivityPreferenceKey) !== 'off'
+  } catch {
+    return true
+  }
+}
+
+function writeMobileActivityEnabled(enabled: boolean) {
+  try {
+    window.localStorage.setItem(mobileActivityPreferenceKey, enabled ? 'on' : 'off')
+  } catch {
+    // The preference is optional when browser storage is unavailable.
+  }
+}
+
 function readWorkspaceModelTier(workspaceId: string, options: AiWorkspaceModelOption[]) {
   if (!workspaceId || !canUseLocalStorage()) return ''
   try {
@@ -2069,7 +2092,7 @@ function fileActivityFromEvent(event: AiWorkspaceEvent): CurrentFileActivity | n
       ? 'APP_SERVER'
       : 'FILESYSTEM'
   const payloadPhase = typeof payload.phase === 'string' ? payload.phase : ''
-  const parsedPhase: FileActivityPhase = payloadPhase === 'started' || payloadPhase === 'updated' || payloadPhase === 'completed' || payloadPhase === 'failed' || payloadPhase === 'observed'
+  const phase: FileActivityPhase = payloadPhase === 'started' || payloadPhase === 'updated' || payloadPhase === 'completed' || payloadPhase === 'failed' || payloadPhase === 'observed'
     ? payloadPhase
     : event.type === 'tool_start'
       ? 'started'
@@ -2077,8 +2100,7 @@ function fileActivityFromEvent(event: AiWorkspaceEvent): CurrentFileActivity | n
         ? 'completed'
         : event.type === 'tool_failed'
           ? 'failed'
-          : source === 'FILESYSTEM' ? 'observed' : 'updated'
-  const phase: FileActivityPhase = source === 'FILESYSTEM' && parsedPhase === 'updated' ? 'observed' : parsedPhase
+          : 'updated'
   const target = total > 1 ? `${total} 个文件` : paths[0] || '工作区文件'
   const fallbackText = phase === 'completed' || phase === 'observed'
     ? `已更新 ${target}`
@@ -2086,7 +2108,7 @@ function fileActivityFromEvent(event: AiWorkspaceEvent): CurrentFileActivity | n
       ? `更新 ${target} 失败`
       : total > 1
         ? `正在更新 ${target}`
-        : `正在编辑 ${target}`
+        : `正在修改 ${target}`
   const eventText = event.text?.trim() || ''
   const text = phase === 'observed' && /^正在/.test(eventText) ? fallbackText : eventText || fallbackText
   return {
@@ -2357,6 +2379,105 @@ function liveRunningStatusFromThread(
   const runProgress = latestRunProgress(events)
   if (runProgress) return runProgressStatusFromEvent(runProgress)
   return defaultRunningStatus(`running-${lastEvent.id}`)
+}
+
+function mobileActivityTurnEvents(events: AiWorkspaceEvent[]) {
+  for (let index = events.length - 1; index >= 0; index -= 1) {
+    if (events[index].type === 'user') return events.slice(index)
+  }
+  return events
+}
+
+function mobileActivityBubblesFromEvents(
+  events: AiWorkspaceEvent[],
+  liveStatus: RunningStatusThreadItem | null,
+  phase: MobileWorkspaceActivityPhase,
+): MobileWorkspaceActivityBubble[] {
+  if (phase === 'idle') return []
+  const turnEvents = mobileActivityTurnEvents(events)
+  const candidates: Array<MobileWorkspaceActivityBubble & { order: number }> = []
+  let assistant: (MobileWorkspaceActivityBubble & { order: number }) | null = null
+  let failure: (MobileWorkspaceActivityBubble & { order: number }) | null = null
+  const commandStates = new Map<string, { order: number; status: CommandStatus }>()
+  let lastCommandKey = ''
+
+  turnEvents.forEach((event, index) => {
+    if ((event.type === 'codex' || event.type === 'codex_delta') && event.text?.trim()) {
+      assistant = {
+        id: `mobile-assistant-${workspaceStreamId(event) || event.id}`,
+        kind: 'assistant',
+        text: displayCreditText(event.text),
+        active: event.type === 'codex_delta',
+        order: index,
+      }
+    }
+    if (event.type === 'command_start' || event.type === 'command_delta' || event.type === 'command_complete' || event.type === 'command_failed') {
+      const parsedCommand = event.type === 'command_delta' ? null : commandFromEvent(event)
+      const commandKey = workspaceStreamId(event) || parsedCommand?.matchKey || lastCommandKey || `command-${event.id}`
+      lastCommandKey = commandKey
+      commandStates.set(commandKey, {
+        order: index,
+        status: event.type === 'command_failed'
+          ? 'failed'
+          : event.type === 'command_complete'
+            ? 'completed'
+            : 'running',
+      })
+    }
+    if (event.type === 'run_failed' || event.type === 'error' || event.type === 'stopped') {
+      failure = {
+        id: `mobile-terminal-${event.id}`,
+        kind: 'status',
+        text: event.type === 'stopped' ? '任务已停止' : displayBodyForEvent(event, turnEvents, index),
+        statusMode: 'error',
+        order: index + 1,
+      }
+    }
+  })
+
+  if (phase === 'settling' || phase === 'fading') {
+    const completedAssistant = assistant as MobileWorkspaceActivityBubble | null
+    return completedAssistant ? [{ ...completedAssistant, active: false }] : []
+  }
+  if (assistant) candidates.push(assistant)
+  if (commandStates.size) {
+    const commandEntries = [...commandStates.entries()]
+    const latestCommand = commandEntries.reduce((latest, current) => (
+      current[1].order > latest[1].order ? current : latest
+    ))
+    const runningCommand = commandEntries.some(([, state]) => state.status === 'running')
+    const failedCommand = commandEntries.some(([, state]) => state.status === 'failed')
+    const commandCount = commandEntries.length
+    candidates.push({
+      id: `mobile-command-${latestCommand[0]}`,
+      kind: 'command',
+      text: runningCommand
+        ? '正在执行命令'
+        : failedCommand
+          ? '命令执行失败'
+          : commandCount === 1
+            ? '已运行 1 个命令'
+            : `已运行 ${commandCount} 个命令`,
+      active: runningCommand,
+      statusMode: failedCommand ? 'error' : 'progress',
+      order: latestCommand[1].order,
+    })
+  }
+  if (liveStatus) {
+    candidates.push({
+      id: `mobile-status-${liveStatus.mode}`,
+      kind: 'status',
+      text: liveStatus.label,
+      active: liveStatus.active !== false && liveStatus.mode !== 'error',
+      statusMode: liveStatus.mode,
+      order: turnEvents.length + 1,
+    })
+  } else if (failure) candidates.push(failure)
+
+  return candidates
+    .sort((left, right) => left.order - right.order)
+    .slice(-2)
+    .map(({ order: _order, ...item }) => item)
 }
 
 function markAssistantMessagesComplete(items: ThreadItem[]) {
@@ -3869,6 +3990,8 @@ export function AiProjectEditorPage({
   const [lycheeBalance, setLycheeBalance] = useState<number | null>(null)
   const [lycheeLoading, setLycheeLoading] = useState(false)
   const [mobilePreviewRefreshing, setMobilePreviewRefreshing] = useState(false)
+  const [mobileActivityEnabled, setMobileActivityEnabled] = useState(readMobileActivityEnabled)
+  const [mobileActivityPhase, setMobileActivityPhase] = useState<MobileWorkspaceActivityPhase>('idle')
   const [modelOptions, setModelOptions] = useState<AiWorkspaceModelOption[]>([])
   const [selectedModelTier, setSelectedModelTier] = useState<AiWorkspaceModelTier | ''>('')
   const [reasoningOptions, setReasoningOptions] = useState<AiWorkspaceReasoningOption[]>([])
@@ -3952,6 +4075,10 @@ export function AiProjectEditorPage({
   const previewInvalidReloadAtRef = useRef(0)
   const fileSnapshotTimerRef = useRef<number | null>(null)
   const runCompleteRefreshTimerRef = useRef<number | null>(null)
+  const mobileActivitySettleTimerRef = useRef<number | null>(null)
+  const mobileActivityRemoveTimerRef = useRef<number | null>(null)
+  const mobileActivityAwaitingPreviewRef = useRef(false)
+  const mobileActivityPhaseRef = useRef<MobileWorkspaceActivityPhase>('idle')
   const streamReconnectTimerRef = useRef<number | null>(null)
   const streamFallbackPollTimerRef = useRef<number | null>(null)
   const pendingFileSnapshotRef = useRef<{ workspaceId: string } | null>(null)
@@ -3987,6 +4114,75 @@ export function AiProjectEditorPage({
   } | null>(null)
 
   const mobileChrome = useMobileWorkspaceChrome()
+
+  const updateMobileActivityPhase = useCallback((phase: MobileWorkspaceActivityPhase) => {
+    mobileActivityPhaseRef.current = phase
+    setMobileActivityPhase(phase)
+  }, [])
+
+  const clearMobileActivityTimers = useCallback(() => {
+    if (mobileActivitySettleTimerRef.current !== null) {
+      window.clearTimeout(mobileActivitySettleTimerRef.current)
+      mobileActivitySettleTimerRef.current = null
+    }
+    if (mobileActivityRemoveTimerRef.current !== null) {
+      window.clearTimeout(mobileActivityRemoveTimerRef.current)
+      mobileActivityRemoveTimerRef.current = null
+    }
+  }, [])
+
+  const beginMobileActivity = useCallback(() => {
+    clearMobileActivityTimers()
+    mobileActivityAwaitingPreviewRef.current = false
+    updateMobileActivityPhase('running')
+  }, [clearMobileActivityTimers, updateMobileActivityPhase])
+
+  const holdMobileActivity = useCallback(() => {
+    clearMobileActivityTimers()
+    mobileActivityAwaitingPreviewRef.current = false
+    updateMobileActivityPhase('holding')
+  }, [clearMobileActivityTimers, updateMobileActivityPhase])
+
+  const waitForMobileActivityPreview = useCallback(() => {
+    clearMobileActivityTimers()
+    mobileActivityAwaitingPreviewRef.current = false
+    updateMobileActivityPhase('waiting-preview')
+  }, [clearMobileActivityTimers, updateMobileActivityPhase])
+
+  const prepareMobileActivityPreview = useCallback(() => {
+    if (mobileActivityPhaseRef.current !== 'waiting-preview') return false
+    mobileActivityAwaitingPreviewRef.current = true
+    return true
+  }, [])
+
+  const settleMobileActivity = useCallback(() => {
+    if (!mobileActivityAwaitingPreviewRef.current && mobileActivityPhaseRef.current !== 'waiting-preview') return
+    mobileActivityAwaitingPreviewRef.current = false
+    clearMobileActivityTimers()
+    updateMobileActivityPhase('settling')
+    mobileActivitySettleTimerRef.current = window.setTimeout(() => {
+      mobileActivitySettleTimerRef.current = null
+      updateMobileActivityPhase('fading')
+      mobileActivityRemoveTimerRef.current = window.setTimeout(() => {
+        mobileActivityRemoveTimerRef.current = null
+        updateMobileActivityPhase('idle')
+      }, mobileActivityFadeDurationMs)
+    }, mobileActivitySettleDurationMs)
+  }, [clearMobileActivityTimers, updateMobileActivityPhase])
+
+  useEffect(() => {
+    writeMobileActivityEnabled(mobileActivityEnabled)
+  }, [mobileActivityEnabled])
+
+  useEffect(() => {
+    clearMobileActivityTimers()
+    mobileActivityAwaitingPreviewRef.current = false
+    updateMobileActivityPhase('idle')
+  }, [clearMobileActivityTimers, updateMobileActivityPhase, workspaceId])
+
+  useEffect(() => () => {
+    clearMobileActivityTimers()
+  }, [clearMobileActivityTimers])
 
   useEffect(() => {
     if (!mobileChrome.mobileViewport) return
@@ -4083,6 +4279,10 @@ export function AiProjectEditorPage({
   const liveRunningStatus = useMemo(
     () => liveRunningStatusFromThread(threadEvents, running, nowMs, currentFileActivity, currentImageActivity),
     [currentFileActivity, currentImageActivity, nowMs, running, threadEvents],
+  )
+  const mobileActivityBubbles = useMemo(
+    () => mobileActivityBubblesFromEvents(threadEvents, liveRunningStatus, mobileActivityPhase),
+    [liveRunningStatus, mobileActivityPhase, threadEvents],
   )
   const logs = useMemo(() => logItemsFromEvents(events, { showDebug: showDebugLogs }), [events, showDebugLogs])
   const hiddenDebugLogCount = useMemo(() => events.filter((event) => event.type === 'debug').length, [events])
@@ -4930,7 +5130,7 @@ export function AiProjectEditorPage({
     preferredPath?: string,
     previewMode: PreviewRefreshMode = 'immediate',
   ) => {
-    if (!nextWorkspaceId) return
+    if (!nextWorkspaceId) return false
     try {
       const nextFiles = await fetchAiWorkspaceFiles(nextWorkspaceId)
       const sorted = sortFiles(nextFiles)
@@ -4946,7 +5146,8 @@ export function AiProjectEditorPage({
           ? currentSelectedPath
           : defaultFilePath(sorted)
       if (nextPath) void loadSelectedFile(nextWorkspaceId, nextPath)
-      if (hasPreviewEntry(sorted)) {
+      const previewAvailable = hasPreviewEntry(sorted)
+      if (previewAvailable) {
         if (previewMode === 'queued') {
           if (filesChanged) queuePreviewRefresh(nextWorkspaceId)
         }
@@ -4956,8 +5157,10 @@ export function AiProjectEditorPage({
         else void refreshPreview(nextWorkspaceId, { reload: true })
       }
       else clearPreviewState('')
+      return previewAvailable
     } catch (error) {
       notifyError(`文件树读取失败：${friendlyError(error)}`)
+      return false
     }
   }, [loadSelectedFile, queuePreviewRefresh, refreshPreview])
 
@@ -4977,20 +5180,24 @@ export function AiProjectEditorPage({
     }, 250)
   }, [refreshFiles])
 
-  const queueRunCompleteRefresh = useCallback((nextWorkspaceId: string) => {
+  const queueRunCompleteRefresh = useCallback((nextWorkspaceId: string, trackMobileCompletion = false) => {
     if (!nextWorkspaceId) return
     clearRunCompleteRefreshTimer()
     runCompleteRefreshTimerRef.current = window.setTimeout(() => {
       runCompleteRefreshTimerRef.current = null
-      void refreshFiles(nextWorkspaceId, undefined, 'immediate')
+      const shouldSettleAfterPreview = trackMobileCompletion && prepareMobileActivityPreview()
+      void refreshFiles(nextWorkspaceId, undefined, 'immediate').then((previewAvailable) => {
+        if (shouldSettleAfterPreview && !previewAvailable) settleMobileActivity()
+      })
     }, 650)
-  }, [refreshFiles])
+  }, [prepareMobileActivityPreview, refreshFiles, settleMobileActivity])
 
   const applyWorkspaceDetail = useCallback((detail: { project: AiWorkspaceProject; events: AiWorkspaceEvent[]; files: AiWorkspaceFile[]; running: boolean }, options: { refreshPreview: boolean; replaceEvents?: boolean }) => {
     const sorted = sortFiles(detail.files)
     const nextRunning = detail.running || isRunningStatus(detail.project.status)
     setProject(detail.project)
     setRunning(nextRunning)
+    if (nextRunning && mobileActivityPhaseRef.current === 'idle') beginMobileActivity()
     const nextEvents = dedupeEvents(detail.events).slice(-400)
     clearFileActivityTracking()
     const trackingNow = Date.now()
@@ -5024,7 +5231,7 @@ export function AiProjectEditorPage({
       if (hasPreviewEntry(sorted)) void refreshPreview(detail.project.workspace_id)
       else clearPreviewState('')
     }
-  }, [clearFileActivityTracking, loadSelectedFile, refreshPreview])
+  }, [beginMobileActivity, clearFileActivityTracking, loadSelectedFile, refreshPreview])
 
   const loadWorkspace = useCallback(async (nextWorkspaceId: string) => {
     if (!nextWorkspaceId) return
@@ -5215,6 +5422,7 @@ export function AiProjectEditorPage({
       return dedupeEvents([...current, event]).slice(-400)
     })
     if (event.type === 'run_start' || event.type === 'run_progress' || event.type === 'tool_start') {
+      beginMobileActivity()
       setRunning(true)
       setNowMs(Date.now())
       setProject((current) => current ? { ...current, status: 'RUNNING' } : current)
@@ -5227,6 +5435,7 @@ export function AiProjectEditorPage({
     if (fileActivity) {
       showCurrentFileActivity(fileActivity)
       if (fileActivity.phase === 'started' || fileActivity.phase === 'updated') {
+        beginMobileActivity()
         setRunning(true)
         setProject((current) => current ? { ...current, status: 'RUNNING' } : current)
       }
@@ -5243,11 +5452,14 @@ export function AiProjectEditorPage({
         }, failedActivityStatusMaxAgeMs)
       }
       if (imageActivity.status === 'generating') {
+        beginMobileActivity()
         setRunning(true)
         setProject((current) => current ? { ...current, status: 'RUNNING' } : current)
       }
     }
     if (terminalEventTypes.has(event.type)) {
+      if (event.type === 'run_complete') waitForMobileActivityPreview()
+      else holdMobileActivity()
       clearFileActivityTracking()
       setRunning(false)
       setNowMs(eventTimeMs(event) || Date.now())
@@ -5256,16 +5468,17 @@ export function AiProjectEditorPage({
       const nextStatus = terminalStatus(event.type)
       if (nextStatus) setProject((current) => current ? { ...current, status: nextStatus } : current)
       void refreshLycheeBalance()
-      queueRunCompleteRefresh(event.workspace_id || workspaceId)
+      queueRunCompleteRefresh(event.workspace_id || workspaceId, event.type === 'run_complete')
     }
     if (event.type === 'file_snapshot') {
       queueFilesRefresh(event.workspace_id || workspaceId)
     }
-  }, [clearFileActivityTracking, clearImageActivityTimer, queueFilesRefresh, queueRunCompleteRefresh, refreshLycheeBalance, shouldSuppressFileActivity, showCurrentFileActivity, workspaceId])
+  }, [beginMobileActivity, clearFileActivityTracking, clearImageActivityTimer, holdMobileActivity, queueFilesRefresh, queueRunCompleteRefresh, refreshLycheeBalance, shouldSuppressFileActivity, showCurrentFileActivity, waitForMobileActivityPreview, workspaceId])
 
   const applyWorkspaceStreamEvent = useCallback((event: AiWorkspaceEvent) => {
     if (isWorkspaceDeltaEvent(event)) {
       if (!applyWorkspaceStreamingDelta(event)) return
+      beginMobileActivity()
       setRunning(true)
       setProject((current) => current ? { ...current, status: 'RUNNING' } : current)
       return
@@ -5274,7 +5487,7 @@ export function AiProjectEditorPage({
     if (replacesWorkspaceStream(event)) removeWorkspaceStreamingItem(workspaceStreamId(event))
     if (terminalEventTypes.has(event.type)) retainWorkspaceStreamingAssistant()
     applyWorkspaceEvent(event)
-  }, [applyWorkspaceEvent, applyWorkspaceStreamingDelta, removeWorkspaceStreamingItem, retainWorkspaceStreamingAssistant])
+  }, [applyWorkspaceEvent, applyWorkspaceStreamingDelta, beginMobileActivity, removeWorkspaceStreamingItem, retainWorkspaceStreamingAssistant])
 
   useEffect(() => {
     if (!workspaceId || !canUseWorkspace) return undefined
@@ -5474,6 +5687,7 @@ export function AiProjectEditorPage({
 
   function handlePreviewFrameLoad() {
     if (!workspaceId) return
+    if (mobileActivityAwaitingPreviewRef.current) settleMobileActivity()
     void installPreviewRuntime()
     let bodyText = ''
     try {
@@ -6367,6 +6581,7 @@ export function AiProjectEditorPage({
       previewUrl: image.previewUrl,
     }))
     beginConversationIntroExit()
+    beginMobileActivity()
     clearWorkspaceStreamingItems()
     clearFileActivityTracking()
     setCurrentFileActivity(null)
@@ -6445,6 +6660,9 @@ export function AiProjectEditorPage({
         setLycheeBalance(result.remaining_lychee_count)
       }
     } catch (error) {
+      clearMobileActivityTimers()
+      mobileActivityAwaitingPreviewRef.current = false
+      updateMobileActivityPhase('idle')
       clearWorkspaceStreamingItems()
       clearFileActivityTracking()
       setCurrentFileActivity(null)
@@ -6821,6 +7039,16 @@ export function AiProjectEditorPage({
         </div>
 
         <div className="ai-editor-compose-area">
+          {mobileChrome.mobileViewport
+            && !mobileChrome.conversationOpen
+            && !showConversationStarterContent
+            && mobileActivityEnabled
+            && mobileActivityPhase !== 'idle' ? (
+              <MobileWorkspaceActivityBubbles
+                items={mobileActivityBubbles}
+                fading={mobileActivityPhase === 'fading'}
+              />
+            ) : null}
           {showConversationStarterContent ? (
             <header className="ai-editor-conversation-intro-title">
               <strong>准备好了，随时开始</strong>
@@ -6974,6 +7202,19 @@ export function AiProjectEditorPage({
                   <div className="ai-editor-image-menu" role="menu" aria-label={mobileChrome.mobileViewport ? '更多操作' : '图片素材'}>
                     {mobileChrome.mobileViewport ? (
                       <>
+                        <button
+                          type="button"
+                          role="menuitemcheckbox"
+                          aria-checked={mobileActivityEnabled}
+                          onClick={() => {
+                            setImageMenuOpen(false)
+                            setMobileActivityEnabled((enabled) => !enabled)
+                          }}
+                        >
+                          {mobileActivityEnabled ? <Eye size={15} aria-hidden="true" /> : <EyeOff size={15} aria-hidden="true" />}
+                          <span>实时动态</span>
+                          {mobileActivityEnabled ? <Check className="ai-editor-mobile-activity-check" size={14} aria-hidden="true" /> : null}
+                        </button>
                         <button
                           type="button"
                           role="menuitem"

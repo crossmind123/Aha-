@@ -1680,6 +1680,10 @@ body:has(.ai-project-editor) {
   margin: 12px;
 }
 
+.ai-editor-mobile-activity-bubbles {
+  display: none;
+}
+
 .ai-editor-chat-head .ai-editor-mobile-context-return,
 .ai-editor-chat-head .ai-editor-mobile-context-actions {
   display: none;
@@ -4565,7 +4569,7 @@ body:has(.ai-project-editor) {
 
 }
 
-@media (max-width: 560px) {
+@media (max-width: 900px) {
   .ai-project-editor.is-mobile-workspace {
     --ai-mobile-workspace-header-height: calc(56px + env(safe-area-inset-top));
     --ai-mobile-compose-bottom: max(8px, env(safe-area-inset-bottom));
@@ -4744,13 +4748,104 @@ body:has(.ai-project-editor) {
     left: 50%;
     right: auto;
     bottom: var(--ai-mobile-compose-bottom);
-    width: min(520px, calc(100vw - 12px));
+    width: calc(100vw - 12px);
     max-width: calc(100vw - 12px);
     margin: 0;
     gap: 6px;
     pointer-events: auto;
     transform: translateX(-50%);
     transition: opacity .24s ease, transform .42s cubic-bezier(.22, 1, .36, 1), filter .24s ease;
+  }
+
+  .ai-project-editor.is-mobile-workspace .ai-editor-mobile-activity-bubbles {
+    width: 100%;
+    max-width: none;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    padding: 0 0 2px;
+    box-sizing: border-box;
+    pointer-events: none;
+    transition: opacity .28s ease, transform .28s ease, filter .28s ease;
+  }
+
+  .ai-project-editor.is-mobile-workspace .ai-editor-mobile-activity-bubbles.is-fading {
+    opacity: 0;
+    filter: blur(2px);
+    transform: translateY(7px);
+  }
+
+  .ai-project-editor.is-mobile-workspace .ai-editor-mobile-activity-bubble {
+    position: relative;
+    min-width: 0;
+    max-width: 100%;
+    min-height: 38px;
+    display: grid;
+    grid-template-columns: 24px minmax(0, 1fr);
+    align-items: center;
+    gap: 7px;
+    padding: 7px 13px 7px 8px;
+    overflow: hidden;
+    border: 1px solid rgba(255, 255, 255, .78);
+    border-radius: 15px;
+    background: rgba(255, 255, 255, .76);
+    color: rgba(24, 25, 29, .88);
+    box-shadow: 0 9px 26px rgba(24, 25, 29, .12);
+    backdrop-filter: blur(18px) saturate(1.08);
+    -webkit-backdrop-filter: blur(18px) saturate(1.08);
+    animation: ai-editor-mobile-activity-enter .28s cubic-bezier(.22, 1, .36, 1) both;
+  }
+
+  .ai-project-editor.is-mobile-workspace .ai-editor-mobile-activity-bubble.is-assistant {
+    width: 100%;
+  }
+
+  .ai-project-editor.is-mobile-workspace .ai-editor-mobile-activity-bubble > span:last-child {
+    min-width: 0;
+    overflow: hidden;
+    font-size: 13px;
+    font-weight: 720;
+    line-height: 1.35;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .ai-project-editor.is-mobile-workspace .ai-editor-mobile-activity-icon {
+    width: 24px;
+    height: 24px;
+    display: grid;
+    place-items: center;
+    border-radius: 8px;
+    background: rgba(111, 85, 223, .11);
+    color: #6952d8;
+  }
+
+  .ai-project-editor.is-mobile-workspace .ai-editor-mobile-activity-bubble.is-command .ai-editor-mobile-activity-icon {
+    background: rgba(62, 127, 218, .11);
+    color: #3977ca;
+  }
+
+  .ai-project-editor.is-mobile-workspace .ai-editor-mobile-activity-bubble.is-status .ai-editor-mobile-activity-icon {
+    background: rgba(207, 145, 24, .12);
+    color: #aa7210;
+  }
+
+  .ai-project-editor.is-mobile-workspace .ai-editor-mobile-activity-bubble.is-error .ai-editor-mobile-activity-icon {
+    background: rgba(214, 67, 67, .11);
+    color: #c33d3d;
+  }
+
+  @keyframes ai-editor-mobile-activity-enter {
+    from {
+      opacity: 0;
+      transform: translateY(8px) scale(.98);
+    }
+
+    to {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
   }
 
   .ai-project-editor.is-mobile-workspace .ai-editor-compose {
@@ -4920,6 +5015,15 @@ body:has(.ai-project-editor) {
     color: var(--ai-muted);
   }
 
+  .ai-project-editor.is-mobile-workspace .ai-editor-image-menu .ai-editor-mobile-activity-check {
+    margin-left: auto;
+    color: var(--ai-ink);
+  }
+
+  .ai-project-editor.is-mobile-workspace .ai-editor-image-menu button[role="menuitemcheckbox"] {
+    grid-template-columns: 16px minmax(0, 1fr) 16px;
+  }
+
   .ai-project-editor.is-mobile-workspace .ai-editor-image-menu button:hover,
   .ai-project-editor.is-mobile-workspace .ai-editor-image-menu button:focus-visible,
   .ai-project-editor.is-mobile-workspace .ai-editor-image-menu label:hover,
@@ -5010,7 +5114,7 @@ body:has(.ai-project-editor) {
     right: auto !important;
     bottom: auto !important;
     left: 50% !important;
-    width: min(520px, calc(100vw - 32px));
+    width: calc(100vw - 32px);
     max-width: calc(100vw - 32px);
     height: fit-content;
     margin: 0;
@@ -5071,7 +5175,7 @@ body:has(.ai-project-editor) {
     right: auto !important;
     bottom: var(--ai-mobile-compose-bottom) !important;
     left: 50% !important;
-    width: min(520px, calc(100vw - 12px));
+    width: calc(100vw - 12px);
     max-width: calc(100vw - 12px);
     height: auto;
     margin: 0;
@@ -5082,13 +5186,13 @@ body:has(.ai-project-editor) {
   @keyframes ai-editor-mobile-compose-intro-exit {
     from {
       bottom: 50%;
-      width: min(520px, calc(100vw - 32px));
+      width: calc(100vw - 32px);
       transform: translate(-50%, 50%);
     }
 
     to {
       bottom: var(--ai-mobile-compose-bottom);
-      width: min(520px, calc(100vw - 12px));
+      width: calc(100vw - 12px);
       transform: translate(-50%, 0);
     }
   }
@@ -5326,6 +5430,33 @@ body:has(.ai-project-editor) {
 
   :root[data-theme="night"] .ai-project-editor.is-mobile-workspace .ai-editor-mobile-voice-wave i {
     color: #fff;
+  }
+
+  :root[data-theme="night"] .ai-project-editor.is-mobile-workspace .ai-editor-mobile-activity-bubble {
+    border-color: rgba(255, 255, 255, .1);
+    background: rgba(24, 25, 29, .76);
+    color: rgba(245, 242, 236, .9);
+    box-shadow: 0 12px 30px rgba(0, 0, 0, .28);
+  }
+
+  :root[data-theme="night"] .ai-project-editor.is-mobile-workspace .ai-editor-mobile-activity-icon {
+    background: rgba(169, 151, 255, .16);
+    color: #c2b6ff;
+  }
+
+  :root[data-theme="night"] .ai-project-editor.is-mobile-workspace .ai-editor-mobile-activity-bubble.is-command .ai-editor-mobile-activity-icon {
+    background: rgba(126, 179, 255, .14);
+    color: #a8d0ff;
+  }
+
+  :root[data-theme="night"] .ai-project-editor.is-mobile-workspace .ai-editor-mobile-activity-bubble.is-status .ai-editor-mobile-activity-icon {
+    background: rgba(242, 202, 105, .14);
+    color: #f2ca69;
+  }
+
+  :root[data-theme="night"] .ai-project-editor.is-mobile-workspace .ai-editor-mobile-activity-bubble.is-error .ai-editor-mobile-activity-icon {
+    background: rgba(255, 122, 122, .14);
+    color: #ff9b9b;
   }
 
   :root[data-theme="night"] .ai-project-editor.is-mobile-workspace .ai-editor-mobile-workspace-header .ai-editor-mobile-publish {
