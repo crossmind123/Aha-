@@ -11,7 +11,6 @@ const TOKEN_KEY = 'aha_access_token'
 const REFRESH_TOKEN_KEY = 'aha_refresh_token'
 const DEVICE_KEY = 'aha_device_id'
 const RAW_API_BASE_URL = import.meta.env.VITE_API_BASE_URL?.trim().replace(/\/$/, '') ?? ''
-const HTML_DRAFT_REQUEST_TIMEOUT_MS = 600 * 1000
 
 type ApiRequestInit = RequestInit & {
   timeoutMs?: number
@@ -721,74 +720,10 @@ export function isApprovedApiComment(comment: Pick<ApiComment, 'status'> | null 
   return normalizeReviewStatus(comment?.status) === 'APPROVED'
 }
 
-export type HtmlDraftMode = 'GENERATE' | 'IMPROVE'
-export type HtmlDraftContextMode = 'AUTO' | 'FULL' | 'SMART'
-
 export type HtmlDraftFile = {
   path: string
   language: string
   content: string
-}
-
-export type HtmlDraftInput = {
-  requestId?: string
-  sessionId?: string | null
-  title?: string | null
-  mode: HtmlDraftMode
-  contextMode?: HtmlDraftContextMode
-  prompt: string
-  existingHtml?: string | null
-  files?: HtmlDraftFile[]
-  imageUrls?: string[]
-  campusId?: CampusId
-  placeId?: string | null
-}
-
-export type HtmlDraftResponse = {
-  sessionId: string
-  targetPostId: number | null
-  revisionNo: number | null
-  title: string
-  files: HtmlDraftFile[]
-  html: string
-  previewDocumentUrl: string | null
-  externalScripts: string[]
-  externalStylesheets: string[]
-  externalAssets: string[]
-  plainBody: string
-  warnings: string[]
-  remainingLycheeCount: number | null
-  responseType: string
-  message: string
-  changeSummary: string
-  changedPaths: string[]
-  toolQuestion: HtmlDraftToolQuestion | null
-}
-
-export type HtmlDraftToolQuestionOption = {
-  id: string
-  label: string
-  description?: string
-}
-
-export type HtmlDraftToolQuestion = {
-  id: string
-  title: string
-  current: number
-  total: number
-  options: HtmlDraftToolQuestionOption[]
-  allowOther: boolean
-  allowSkip: boolean
-}
-
-export type HtmlDraftSessionMessage = {
-  id: string | number
-  role: string
-  action: string | null
-  content: string | null
-  htmlSnapshot: string | null
-  plainBodySnapshot: string | null
-  createdAt: string
 }
 
 export type HtmlDraftSessionSummary = {
@@ -804,86 +739,6 @@ export type HtmlDraftSessionSummary = {
   updatedAt: string
 }
 
-export type HtmlDraftSessionDetail = HtmlDraftSessionSummary & {
-  files: HtmlDraftFile[]
-  currentHtml: string
-  previewDocumentUrl: string | null
-  externalScripts: string[]
-  externalStylesheets: string[]
-  externalAssets: string[]
-  messages: HtmlDraftSessionMessage[]
-  revisions: HtmlDraftRevisionSummary[]
-}
-
-export type HtmlDraftRevisionSummary = {
-  revisionNo: number
-  changeSummary: string
-  changedPaths: string[]
-  restoredFromRevisionNo: number | null
-  plainBody: string
-  previewDocumentUrl: string | null
-  externalScripts: string[]
-  externalStylesheets: string[]
-  externalAssets: string[]
-  current: boolean
-  createdAt: string
-  files?: HtmlDraftFile[]
-}
-
-export type HtmlDraftRevisionDetail = HtmlDraftRevisionSummary & {
-  sessionId: string
-  files: HtmlDraftFile[]
-}
-
-export type HtmlDraftJobStatus =
-  | 'PENDING'
-  | 'CLARIFYING'
-  | 'WAITING_USER_INPUT'
-  | 'DESIGNING'
-  | 'GENERATING_HTML'
-  | 'GENERATING_CSS'
-  | 'GENERATING_JS'
-  | 'VALIDATING'
-  | 'REPAIRING'
-  | 'COMPLETED'
-  | 'FAILED'
-  | 'CANCELED'
-  | string
-
-export type HtmlDraftClarifyingQuestionOption = {
-  id: string
-  label: string
-  description: string
-}
-
-export type HtmlDraftClarifyingQuestion = {
-  id: string
-  question: string
-  whyItMatters: string
-  options: HtmlDraftClarifyingQuestionOption[]
-  allowCustom: boolean
-}
-
-export type HtmlDraftJobResponse = HtmlDraftResponse & {
-  jobId: string
-  status: HtmlDraftJobStatus
-  stage: string
-  progress: number | null
-  clarifyRound: number | null
-  maxClarifyRounds: number | null
-  clarifyingQuestions: HtmlDraftClarifyingQuestion[]
-  recommendedDefaults: Record<string, string>
-  finalBrief: string | null
-  errorCode: string | null
-  errorMessage: string | null
-}
-
-export type HtmlDraftJobAnswer = {
-  questionId?: string
-  selectedOptionId?: string | null
-  customText?: string
-}
-
 export type HtmlDraftPublishInput = {
   revisionNo?: number | null
   title?: string | null
@@ -894,10 +749,6 @@ export type HtmlDraftPublishInput = {
   coverImageUrl?: string | null
   activitySubmission?: boolean
   activitySourceType?: ActivitySubmissionSource
-}
-
-export type HtmlDraftSessionUpdateInput = {
-  title?: string | null
 }
 
 export type HtmlDraftPublishResponse = {
@@ -911,42 +762,6 @@ export type HtmlDraftPublishResponse = {
   message: string
   post: ApiPost | null
   activitySubmission: ActivitySubmission | null
-}
-
-export type HtmlTemplateResponse = {
-  id: string | number
-  campusId: string
-  placeId: string | null
-  placeName: string | null
-  title: string
-  description: string
-  coverImageUrl: string | null
-  html: string
-  plainBody: string
-  featured: boolean
-  sortOrder: number
-  author: {
-    id: string
-    nickname: string | null
-    avatarUrl: string | null
-  } | null
-  templatedAt: string | null
-  createdAt: string
-  updatedAt: string
-}
-
-export type OptimizeHtmlDraftPromptInput = {
-  requestId?: string
-  prompt: string
-  files?: HtmlDraftFile[]
-  campusId?: CampusId
-  placeId?: string | null
-}
-
-export type OptimizeHtmlDraftPromptResponse = {
-  optimizedPrompt: string
-  remainingLycheeCount: number | null
-  message: string
 }
 
 export type ImportHtmlDraftProjectInput = {
@@ -1058,44 +873,10 @@ export type WebProjectLibrary = {
   enabled: boolean
 }
 
-type ApiHtmlDraftResponse = {
-  session_id: string
-  target_post_id?: number | null
-  revision_no?: number | null
-  title?: string | null
-  files?: ApiHtmlDraftFile[]
-  html?: string | null
-  preview_document_url?: string | null
-  external_scripts?: string[] | null
-  external_stylesheets?: string[] | null
-  external_assets?: string[] | null
-  plain_body?: string
-  warnings?: string[]
-  remaining_lychee_count?: number | null
-  response_type?: string | null
-  message?: string | null
-  change_summary?: string | null
-  changed_paths?: string[] | null
-  question?: unknown
-  tool_question?: unknown
-  tool_call?: unknown
-  tool_calls?: unknown
-}
-
 type ApiHtmlDraftFile = {
   path?: string | null
   language?: string | null
   content?: string | null
-}
-
-type ApiHtmlDraftSessionMessage = {
-  id: string | number
-  role: string
-  action?: string | null
-  content?: string | null
-  html_snapshot?: string | null
-  plain_body_snapshot?: string | null
-  created_at: string
 }
 
 type ApiHtmlDraftSessionSummary = {
@@ -1111,60 +892,6 @@ type ApiHtmlDraftSessionSummary = {
   updated_at?: string | null
 }
 
-type ApiHtmlDraftSessionDetail = ApiHtmlDraftSessionSummary & {
-  files?: ApiHtmlDraftFile[]
-  current_html?: string | null
-  preview_document_url?: string | null
-  external_scripts?: string[] | null
-  external_stylesheets?: string[] | null
-  external_assets?: string[] | null
-  messages?: ApiHtmlDraftSessionMessage[]
-  revisions?: ApiHtmlDraftRevisionSummary[]
-}
-
-type ApiHtmlDraftRevisionSummary = {
-  revision_no?: number | null
-  change_summary?: string | null
-  changed_paths?: string[] | null
-  restored_from_revision_no?: number | null
-  plain_body?: string | null
-  preview_document_url?: string | null
-  external_scripts?: string[] | null
-  external_stylesheets?: string[] | null
-  external_assets?: string[] | null
-  current?: boolean | null
-  created_at?: string | null
-  files?: ApiHtmlDraftFile[]
-}
-
-type ApiHtmlTemplateResponse = {
-  id: number | string
-  campus_id?: string | null
-  place_id?: string | null
-  place_name?: string | null
-  title?: string | null
-  description?: string | null
-  cover_image_url?: string | null
-  html?: string | null
-  plain_body?: string | null
-  featured?: boolean | null
-  sort_order?: number | null
-  author?: {
-    id?: number | string | null
-    nickname?: string | null
-    avatar_url?: string | null
-  } | null
-  templated_at?: string | null
-  created_at?: string | null
-  updated_at?: string | null
-}
-
-type ApiOptimizeHtmlDraftPromptResponse = {
-  optimized_prompt?: string | null
-  remaining_lychee_count?: number | null
-  message?: string | null
-}
-
 type ApiImportHtmlDraftProjectResponse = {
   session_id?: string | null
   revision_no?: number | null
@@ -1175,34 +902,6 @@ type ApiImportHtmlDraftProjectResponse = {
   external_stylesheets?: string[] | null
   external_assets?: string[] | null
   warnings?: string[]
-}
-
-type ApiHtmlDraftClarifyingQuestionOption = {
-  id?: string | null
-  label?: string | null
-  description?: string | null
-}
-
-type ApiHtmlDraftClarifyingQuestion = {
-  id?: string | null
-  question?: string | null
-  why_it_matters?: string | null
-  options?: ApiHtmlDraftClarifyingQuestionOption[] | null
-  allow_custom?: boolean | null
-}
-
-type ApiHtmlDraftJobResponse = ApiHtmlDraftResponse & {
-  job_id?: string | null
-  status?: string | null
-  stage?: string | null
-  progress?: number | null
-  clarify_round?: number | null
-  max_clarify_rounds?: number | null
-  clarifying_questions?: ApiHtmlDraftClarifyingQuestion[] | null
-  recommended_defaults?: Record<string, string> | null
-  final_brief?: string | null
-  error_code?: string | null
-  error_message?: string | null
 }
 
 type ApiHtmlDraftPublishResponse = {
@@ -2582,7 +2281,7 @@ function invalidatePostCaches(postId?: string) {
 }
 
 function invalidateUserCaches() {
-  removeCacheByMatch([`${USER_ME_CACHE_NAME}:`, 'my-posts:', 'my-liked-posts:', 'liked-post-ids:', 'html-draft-sessions:', 'html-draft-session:', 'html-draft-revisions:'])
+  removeCacheByMatch([`${USER_ME_CACHE_NAME}:`, 'my-posts:', 'my-liked-posts:', 'liked-post-ids:', 'html-draft-sessions:'])
 }
 
 function likedPostIdsCacheKey() {
@@ -2722,87 +2421,8 @@ function normalizeHtmlDraftFiles(rawFiles: ApiHtmlDraftFile[] | undefined, fallb
   })
 }
 
-function firstHtmlDraftHtml(files: HtmlDraftFile[]) {
-  return files.find((file) => file.path.toLowerCase() === 'index.html')?.content ??
-    files.find((file) => file.language === 'html' || /\.html?$/i.test(file.path))?.content ??
-    ''
-}
-
 function normalizeStringList(values: string[] | null | undefined) {
   return (values ?? []).filter((value): value is string => typeof value === 'string' && Boolean(value.trim()))
-}
-
-function mapHtmlDraftResponse(payload: ApiHtmlDraftResponse): HtmlDraftResponse {
-  const files = normalizeHtmlDraftFiles(payload.files, payload.html ?? '')
-  return {
-    sessionId: payload.session_id,
-    targetPostId: payload.target_post_id ?? null,
-    revisionNo: payload.revision_no ?? null,
-    title: payload.title?.trim() || '',
-    files,
-    html: payload.html ?? firstHtmlDraftHtml(files),
-    previewDocumentUrl: normalizeBackendDocumentUrl(payload.preview_document_url),
-    externalScripts: normalizeStringList(payload.external_scripts),
-    externalStylesheets: normalizeStringList(payload.external_stylesheets),
-    externalAssets: normalizeStringList(payload.external_assets),
-    plainBody: payload.plain_body ?? '',
-    warnings: payload.warnings ?? [],
-    remainingLycheeCount: payload.remaining_lychee_count ?? null,
-    responseType: payload.response_type ?? '',
-    message: payload.message ?? '',
-    changeSummary: payload.change_summary ?? '',
-    changedPaths: payload.changed_paths ?? [],
-    toolQuestion: normalizeHtmlToolQuestion(payload),
-  }
-}
-
-function mapHtmlDraftClarifyingQuestionOption(
-  raw: ApiHtmlDraftClarifyingQuestionOption,
-  index: number,
-): HtmlDraftClarifyingQuestionOption | null {
-  const label = raw.label?.trim()
-  if (!label) return null
-  return {
-    id: raw.id?.trim() || String(index + 1),
-    label,
-    description: raw.description?.trim() || '',
-  }
-}
-
-function mapHtmlDraftClarifyingQuestion(
-  raw: ApiHtmlDraftClarifyingQuestion,
-  index: number,
-): HtmlDraftClarifyingQuestion | null {
-  const question = raw.question?.trim()
-  if (!question) return null
-  return {
-    id: raw.id?.trim() || `question-${index + 1}`,
-    question,
-    whyItMatters: raw.why_it_matters?.trim() || '',
-    options: (raw.options ?? [])
-      .map(mapHtmlDraftClarifyingQuestionOption)
-      .filter((option): option is HtmlDraftClarifyingQuestionOption => Boolean(option)),
-    allowCustom: raw.allow_custom !== false,
-  }
-}
-
-function mapHtmlDraftJobResponse(payload: ApiHtmlDraftJobResponse): HtmlDraftJobResponse {
-  return {
-    ...mapHtmlDraftResponse(payload),
-    jobId: payload.job_id ?? '',
-    status: payload.status ?? '',
-    stage: payload.stage ?? '',
-    progress: typeof payload.progress === 'number' ? payload.progress : null,
-    clarifyRound: payload.clarify_round ?? null,
-    maxClarifyRounds: payload.max_clarify_rounds ?? null,
-    clarifyingQuestions: (payload.clarifying_questions ?? [])
-      .map(mapHtmlDraftClarifyingQuestion)
-      .filter((question): question is HtmlDraftClarifyingQuestion => Boolean(question)),
-    recommendedDefaults: payload.recommended_defaults ?? {},
-    finalBrief: payload.final_brief ?? null,
-    errorCode: payload.error_code ?? null,
-    errorMessage: payload.error_message ?? null,
-  }
 }
 
 function mapHtmlDraftPublishResponse(payload: ApiHtmlDraftPublishResponse): HtmlDraftPublishResponse {
@@ -2820,43 +2440,6 @@ function mapHtmlDraftPublishResponse(payload: ApiHtmlDraftPublishResponse): Html
   }
 }
 
-function mapHtmlDraftRevisionSummary(raw: ApiHtmlDraftRevisionSummary): HtmlDraftRevisionSummary {
-  return {
-    revisionNo: raw.revision_no ?? 0,
-    changeSummary: raw.change_summary?.trim() || '',
-    changedPaths: raw.changed_paths ?? [],
-    restoredFromRevisionNo: raw.restored_from_revision_no ?? null,
-    plainBody: raw.plain_body?.trim() || '',
-    previewDocumentUrl: normalizeBackendDocumentUrl(raw.preview_document_url),
-    externalScripts: normalizeStringList(raw.external_scripts),
-    externalStylesheets: normalizeStringList(raw.external_stylesheets),
-    externalAssets: normalizeStringList(raw.external_assets),
-    current: Boolean(raw.current),
-    createdAt: raw.created_at ?? '',
-    files: raw.files ? normalizeHtmlDraftFiles(raw.files) : undefined,
-  }
-}
-
-function mapHtmlDraftRevisionDetail(raw: ApiHtmlDraftRevisionSummary & { session_id?: string | null }): HtmlDraftRevisionDetail {
-  return {
-    ...mapHtmlDraftRevisionSummary(raw),
-    sessionId: raw.session_id ?? '',
-    files: normalizeHtmlDraftFiles(raw.files),
-  }
-}
-
-function mapHtmlDraftSessionMessage(raw: ApiHtmlDraftSessionMessage): HtmlDraftSessionMessage {
-  return {
-    id: raw.id,
-    role: raw.role,
-    action: raw.action ?? null,
-    content: raw.content ?? null,
-    htmlSnapshot: raw.html_snapshot ?? null,
-    plainBodySnapshot: raw.plain_body_snapshot ?? null,
-    createdAt: raw.created_at,
-  }
-}
-
 function mapHtmlDraftSessionSummary(raw: ApiHtmlDraftSessionSummary): HtmlDraftSessionSummary {
   const updatedAt = raw.updated_at ?? raw.created_at ?? ''
   return {
@@ -2870,45 +2453,6 @@ function mapHtmlDraftSessionSummary(raw: ApiHtmlDraftSessionSummary): HtmlDraftS
     plainBody: raw.plain_body?.trim() || '',
     createdAt: raw.created_at ?? updatedAt,
     updatedAt,
-  }
-}
-
-function mapHtmlDraftSessionDetail(raw: ApiHtmlDraftSessionDetail): HtmlDraftSessionDetail {
-  const files = normalizeHtmlDraftFiles(raw.files, raw.current_html ?? '')
-  return {
-    ...mapHtmlDraftSessionSummary(raw),
-    files,
-    currentHtml: raw.current_html ?? firstHtmlDraftHtml(files),
-    previewDocumentUrl: normalizeBackendDocumentUrl(raw.preview_document_url),
-    externalScripts: normalizeStringList(raw.external_scripts),
-    externalStylesheets: normalizeStringList(raw.external_stylesheets),
-    externalAssets: normalizeStringList(raw.external_assets),
-    messages: (raw.messages ?? []).map(mapHtmlDraftSessionMessage),
-    revisions: (raw.revisions ?? []).map(mapHtmlDraftRevisionSummary),
-  }
-}
-
-function mapHtmlTemplateResponse(raw: ApiHtmlTemplateResponse): HtmlTemplateResponse {
-  return {
-    id: String(raw.id),
-    campusId: raw.campus_id ?? '',
-    placeId: raw.place_id ?? null,
-    placeName: raw.place_name ?? null,
-    title: raw.title?.trim() || `模板 ${raw.id}`,
-    description: raw.description?.trim() || '',
-    coverImageUrl: raw.cover_image_url ? normalizeBackendDocumentUrl(raw.cover_image_url) : null,
-    html: raw.html ?? '',
-    plainBody: raw.plain_body?.trim() || '',
-    featured: Boolean(raw.featured),
-    sortOrder: raw.sort_order ?? 0,
-    author: raw.author ? {
-      id: String(raw.author.id ?? ''),
-      nickname: raw.author.nickname ?? null,
-      avatarUrl: raw.author.avatar_url ?? null,
-    } : null,
-    templatedAt: raw.templated_at ?? null,
-    createdAt: raw.created_at ?? '',
-    updatedAt: raw.updated_at ?? raw.created_at ?? '',
   }
 }
 
@@ -3839,264 +3383,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value && typeof value === 'object' && !Array.isArray(value))
 }
 
-function stringFromUnknown(value: unknown) {
-  return typeof value === 'string' ? value.trim() : ''
-}
-
-function numberFromUnknown(value: unknown, fallback: number) {
-  return typeof value === 'number' && Number.isFinite(value) ? value : fallback
-}
-
-function getFirstString(record: Record<string, unknown>, keys: string[]) {
-  for (const key of keys) {
-    const value = stringFromUnknown(record[key])
-    if (value) return value
-  }
-  return ''
-}
-
-function normalizeHtmlToolQuestionOption(value: unknown, index: number): HtmlDraftToolQuestionOption | null {
-  if (typeof value === 'string') {
-    const label = value.trim()
-    return label ? { id: String(index + 1), label } : null
-  }
-  if (!isRecord(value)) return null
-  const label = getFirstString(value, ['label', 'text', 'title', 'name', 'value', 'content'])
-  if (!label) return null
-  const id = getFirstString(value, ['id', 'key', 'value']) || String(index + 1)
-  const description = getFirstString(value, ['description', 'desc', 'detail'])
-  return { id, label, description }
-}
-
-function normalizeHtmlToolQuestionCandidate(value: unknown): HtmlDraftToolQuestion | null {
-  if (typeof value === 'string') {
-    const text = value.trim()
-    if (text.startsWith('{') && text.endsWith('}')) {
-      try {
-        return normalizeHtmlToolQuestionCandidate(JSON.parse(text))
-      } catch {
-        // Fall through and use the text as a plain question.
-      }
-    }
-    const title = text
-    return title ? {
-      id: `question-${Date.now()}`,
-      title,
-      current: 1,
-      total: 1,
-      options: [],
-      allowOther: true,
-      allowSkip: true,
-    } : null
-  }
-  if (!isRecord(value)) return null
-  const functionCall = isRecord(value.function) ? value.function.arguments ?? value.function : null
-  const nested = value.payload ?? value.input ?? value.arguments ?? value.args ?? functionCall
-  if (nested && nested !== value) {
-    const question = normalizeHtmlToolQuestionCandidate(nested)
-    if (question) return question
-  }
-  const title = getFirstString(value, ['title', 'question', 'prompt', 'content', 'message'])
-  if (!title) return null
-  const rawOptions = Array.isArray(value.options)
-    ? value.options
-    : Array.isArray(value.choices)
-      ? value.choices
-      : Array.isArray(value.answers)
-        ? value.answers
-        : []
-  const options = rawOptions
-    .map((option, index) => normalizeHtmlToolQuestionOption(option, index))
-    .filter((option): option is HtmlDraftToolQuestionOption => Boolean(option))
-  return {
-    id: getFirstString(value, ['id', 'tool_call_id', 'call_id']) || `question-${Date.now()}`,
-    title,
-    current: Math.max(1, numberFromUnknown(value.current ?? value.step ?? value.index, 1)),
-    total: Math.max(1, numberFromUnknown(value.total ?? value.count, 1)),
-    options,
-    allowOther: value.allow_other === false ? false : true,
-    allowSkip: value.allow_skip === false ? false : true,
-  }
-}
-
-function normalizeHtmlToolQuestion(payload: ApiHtmlDraftResponse): HtmlDraftToolQuestion | null {
-  const direct = normalizeHtmlToolQuestionCandidate(payload.tool_question ?? payload.question ?? payload.tool_call)
-  if (direct) return direct
-  if (!Array.isArray(payload.tool_calls)) return null
-  for (const toolCall of payload.tool_calls) {
-    const question = normalizeHtmlToolQuestionCandidate(toolCall)
-    if (question) return question
-  }
-  return null
-}
-
-function htmlDraftRequestPayload(input: HtmlDraftInput) {
-  const cleanFiles = (input.files ?? []).filter((file) => file.content.trim())
-  const fallbackFiles = cleanFiles.length
-    ? cleanFiles
-    : input.existingHtml?.trim()
-      ? [{ path: 'index.html', language: 'html', content: input.existingHtml }]
-      : []
-  const title = normalizePostTitle(input.title)
-  return {
-    request_id: input.requestId ?? makeClientId(),
-    session_id: input.sessionId ?? null,
-    title: title || undefined,
-    mode: input.mode,
-    context_mode: input.contextMode ?? 'AUTO',
-    prompt: input.prompt,
-    files: fallbackFiles,
-    image_urls: input.imageUrls ?? [],
-    campus_id: backendCampusId(input.campusId ?? CAMPUS_ID),
-    place_id: input.placeId ?? null,
-  }
-}
-
-export async function createHtmlDraftJob(input: HtmlDraftInput): Promise<HtmlDraftJobResponse> {
-  const payload = (await apiFetch('/api/agent/html-draft/jobs', {
-    method: 'POST',
-    timeoutMs: HTML_DRAFT_REQUEST_TIMEOUT_MS,
-    body: JSON.stringify(htmlDraftRequestPayload(input)),
-  })) as ApiHtmlDraftJobResponse
-  removeCacheByMatch(['html-draft-sessions:', 'html-draft-session:', 'html-draft-revisions:'])
-  return mapHtmlDraftJobResponse(payload)
-}
-
-export async function fetchHtmlDraftJob(jobId: string): Promise<HtmlDraftJobResponse> {
-  const payload = (await apiFetch(`/api/agent/html-draft/jobs/${encodeURIComponent(jobId)}`, {
-    timeoutMs: HTML_DRAFT_REQUEST_TIMEOUT_MS,
-  })) as ApiHtmlDraftJobResponse
-  return mapHtmlDraftJobResponse(payload)
-}
-
-function parseHtmlDraftSsePayload(data: string): HtmlDraftJobResponse | null {
-  const text = data.trim()
-  if (!text || text === '[DONE]') return null
-  try {
-    return mapHtmlDraftJobResponse(JSON.parse(text) as ApiHtmlDraftJobResponse)
-  } catch {
-    return null
-  }
-}
-
-function readSseEventData(block: string) {
-  return block
-    .split(/\r?\n/)
-    .filter((line) => line.startsWith('data:'))
-    .map((line) => line.slice(5).trimStart())
-    .join('\n')
-}
-
-export async function streamHtmlDraftJob(
-  jobId: string,
-  onUpdate: (snapshot: HtmlDraftJobResponse) => void,
-  signal?: AbortSignal,
-): Promise<void> {
-  const res = await apiRawFetch(`/api/agent/html-draft/jobs/${encodeURIComponent(jobId)}/stream`, {
-    headers: { Accept: 'text/event-stream' },
-    signal,
-  })
-  if (!res.body) throw new Error('浏览器不支持读取生成进度流')
-  const reader = res.body.getReader()
-  const decoder = new TextDecoder()
-  let buffer = ''
-  try {
-    while (true) {
-      const { done, value } = await reader.read()
-      if (done) break
-      buffer += decoder.decode(value, { stream: true })
-      const blocks = buffer.split(/\r?\n\r?\n/)
-      buffer = blocks.pop() ?? ''
-      blocks.forEach((block) => {
-        const snapshot = parseHtmlDraftSsePayload(readSseEventData(block))
-        if (snapshot) onUpdate(snapshot)
-      })
-    }
-    buffer += decoder.decode()
-    if (buffer.trim()) {
-      const snapshot = parseHtmlDraftSsePayload(readSseEventData(buffer))
-      if (snapshot) onUpdate(snapshot)
-    }
-  } finally {
-    reader.releaseLock()
-  }
-}
-
-export async function answerHtmlDraftJob(
-  jobId: string,
-  answers: HtmlDraftJobAnswer[],
-  skipRemaining = false,
-): Promise<HtmlDraftJobResponse> {
-  const payload = (await apiFetch(`/api/agent/html-draft/jobs/${encodeURIComponent(jobId)}/answer`, {
-    method: 'POST',
-    body: JSON.stringify({
-      answers: answers.map((answer) => ({
-        question_id: answer.questionId ?? null,
-        selected_option_id: answer.selectedOptionId ?? null,
-        custom_text: answer.customText ?? '',
-      })),
-      skip_remaining: skipRemaining,
-    }),
-  })) as ApiHtmlDraftJobResponse
-  return mapHtmlDraftJobResponse(payload)
-}
-
-export async function cancelHtmlDraftJob(jobId: string): Promise<HtmlDraftJobResponse> {
-  const payload = (await apiFetch(`/api/agent/html-draft/jobs/${encodeURIComponent(jobId)}/cancel`, {
-    method: 'POST',
-  })) as ApiHtmlDraftJobResponse
-  return mapHtmlDraftJobResponse(payload)
-}
-
-export async function optimizeHtmlDraftPrompt(input: OptimizeHtmlDraftPromptInput): Promise<OptimizeHtmlDraftPromptResponse> {
-  const payload = (await apiFetch('/api/agent/html-draft/prompt/optimize', {
-    method: 'POST',
-    body: JSON.stringify({
-      request_id: input.requestId ?? makeClientId(),
-      prompt: input.prompt,
-      files: input.files ?? [],
-      campus_id: backendCampusId(input.campusId ?? CAMPUS_ID),
-      place_id: input.placeId ?? null,
-    }),
-  })) as ApiOptimizeHtmlDraftPromptResponse
-  return {
-    optimizedPrompt: payload.optimized_prompt?.trim() || '',
-    remainingLycheeCount: payload.remaining_lychee_count ?? null,
-    message: payload.message?.trim() || '',
-  }
-}
-
-export async function fetchHtmlTemplates(params: { campusId?: CampusId | string; keyword?: string; page?: number; size?: number } = {}): Promise<PageResponse<HtmlTemplateResponse>> {
-  const page = params.page ?? 0
-  const size = pageSize(params.size)
-  const query = buildQuery({
-    campus_id: params.campusId ? backendCampusId(params.campusId) : undefined,
-    keyword: params.keyword,
-    page,
-    size,
-  })
-  const payload = await apiFetch(`/api/html-templates?${query}`, { auth: false })
-  const normalized = normalizePageResponse<ApiHtmlTemplateResponse>(payload, page, size)
-  return {
-    ...normalized,
-    items: normalized.items.map(mapHtmlTemplateResponse),
-  }
-}
-
-export async function fetchHtmlTemplateDetail(postId: string): Promise<HtmlTemplateResponse> {
-  const payload = (await apiFetch(`/api/html-templates/${encodeURIComponent(postId)}`, { auth: false })) as ApiHtmlTemplateResponse
-  return mapHtmlTemplateResponse(payload)
-}
-
-export async function useHtmlTemplate(postId: string): Promise<HtmlDraftResponse> {
-  const payload = (await apiFetch(`/api/html-templates/${encodeURIComponent(postId)}/use`, {
-    method: 'POST',
-  })) as ApiHtmlDraftResponse
-  removeCacheByMatch(['html-draft-sessions:', 'html-draft-session:', 'html-draft-revisions:'])
-  const mapped = mapHtmlDraftResponse(payload)
-  return { ...mapped, responseType: mapped.responseType || 'PROJECT' }
-}
-
 export async function importHtmlDraftProject(input: ImportHtmlDraftProjectInput): Promise<ImportHtmlDraftProjectResponse> {
   const data = new FormData()
   if (input.zip) data.append('zip', input.zip)
@@ -4114,7 +3400,7 @@ export async function importHtmlDraftProject(input: ImportHtmlDraftProjectInput)
     method: 'POST',
     body: data,
   })) as ApiImportHtmlDraftProjectResponse
-  removeCacheByMatch(['html-draft-sessions:', 'html-draft-session:', 'html-draft-revisions:'])
+  removeCacheByMatch(['html-draft-sessions:'])
   return {
     sessionId: payload.session_id ?? '',
     revisionNo: payload.revision_no ?? null,
@@ -4147,71 +3433,6 @@ export async function fetchHtmlDraftSessions(params: { page?: number; size?: num
   return value
 }
 
-export async function fetchHtmlDraftSession(sessionId: string, options: { fresh?: boolean } = {}): Promise<HtmlDraftSessionDetail> {
-  const key = cacheKey('html-draft-session', { sessionId })
-  const loader = async () => {
-    const payload = (await apiFetch(`/api/agent/html-draft/sessions/${encodeURIComponent(sessionId)}`)) as ApiHtmlDraftSessionDetail
-    return mapHtmlDraftSessionDetail(payload)
-  }
-  if (!options.fresh) return localFirstRequest(key, loader)
-  const value = await loader()
-  writeCache(key, value)
-  return value
-}
-
-export async function updateHtmlDraftSession(
-  sessionId: string,
-  input: HtmlDraftSessionUpdateInput,
-): Promise<HtmlDraftSessionSummary | null> {
-  const title = normalizePostTitle(input.title)
-  const path = `/api/agent/html-draft/sessions/${encodeURIComponent(sessionId)}`
-  const body = JSON.stringify({ title: title || undefined })
-  let payload: unknown
-  try {
-    payload = await apiFetch(path, { method: 'PATCH', body })
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error)
-    if (!message.includes('返回 404') && !message.includes('返回 405')) throw error
-    payload = await apiFetch(path, { method: 'PUT', body })
-  }
-  removeCacheByMatch(['html-draft-sessions:', 'html-draft-session:'])
-  if (!isRecord(payload) || typeof payload.session_id !== 'string') return null
-  return mapHtmlDraftSessionSummary(payload as ApiHtmlDraftSessionSummary)
-}
-
-export async function fetchHtmlDraftRevisions(sessionId: string, options: { fresh?: boolean } = {}): Promise<HtmlDraftRevisionSummary[]> {
-  const key = cacheKey('html-draft-revisions', { sessionId })
-  const loader = async () => {
-    const payload = (await apiFetch(`/api/agent/html-draft/sessions/${encodeURIComponent(sessionId)}/revisions`)) as ApiHtmlDraftRevisionSummary[]
-    return (Array.isArray(payload) ? payload : []).map(mapHtmlDraftRevisionSummary)
-  }
-  if (!options.fresh) return localFirstRequest(key, loader)
-  const value = await loader()
-  writeCache(key, value)
-  return value
-}
-
-export async function fetchHtmlDraftRevision(sessionId: string, revisionNo: number): Promise<HtmlDraftRevisionDetail> {
-  const payload = (await apiFetch(`/api/agent/html-draft/sessions/${encodeURIComponent(sessionId)}/revisions/${encodeURIComponent(String(revisionNo))}`)) as ApiHtmlDraftRevisionSummary & { session_id?: string | null }
-  return mapHtmlDraftRevisionDetail(payload)
-}
-
-export async function createHtmlDraftFromPost(postId: string): Promise<HtmlDraftResponse> {
-  const payload = (await apiFetch(`/api/posts/${encodeURIComponent(postId)}/html-draft`, {
-    method: 'POST',
-  })) as ApiHtmlDraftResponse
-  removeCacheByMatch(['html-draft-sessions:', 'html-draft-session:', 'html-draft-revisions:'])
-  return mapHtmlDraftResponse(payload)
-}
-
-export async function restoreHtmlDraftRevision(sessionId: string, revisionNo: number): Promise<HtmlDraftResponse> {
-  const payload = (await apiFetch(`/api/agent/html-draft/sessions/${encodeURIComponent(sessionId)}/revisions/${encodeURIComponent(String(revisionNo))}/restore`, {
-    method: 'POST',
-  })) as ApiHtmlDraftResponse
-  removeCacheByMatch(['html-draft-sessions:', 'html-draft-session:', 'html-draft-revisions:'])
-  return mapHtmlDraftResponse(payload)
-}
-
 export async function publishHtmlDraftSession(
   sessionId: string,
   input: HtmlDraftPublishInput = {},
@@ -4231,17 +3452,9 @@ export async function publishHtmlDraftSession(
       activity_source_type: input.activitySourceType ? backendActivityEnum(input.activitySourceType) : undefined,
     }),
   })) as ApiHtmlDraftPublishResponse
-  removeCacheByMatch(['html-draft-sessions:', 'html-draft-session:', 'html-draft-revisions:'])
+  removeCacheByMatch(['html-draft-sessions:'])
   if (payload.post_id != null) invalidatePostCaches(String(payload.post_id))
   return mapHtmlDraftPublishResponse(payload)
-}
-
-export async function deleteHtmlDraftSession(sessionId: string) {
-  try {
-    return await apiFetch(`/api/agent/html-draft/sessions/${encodeURIComponent(sessionId)}`, { method: 'DELETE' })
-  } finally {
-    removeCacheByMatch(['html-draft-sessions:', 'html-draft-session:', 'html-draft-revisions:'])
-  }
 }
 
 export async function approveAdminComment(commentId: string): Promise<AdminCommentResponse> {

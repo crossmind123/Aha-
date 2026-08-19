@@ -28,7 +28,6 @@ export default defineConfig(({ mode }) => {
     plugins: [react()],
     optimizeDeps: {
       include: ['qrcode'],
-      exclude: ['html2canvas'],
     },
     server: {
       host: '127.0.0.1',
