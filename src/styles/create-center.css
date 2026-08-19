@@ -855,6 +855,15 @@ body:has(.ai-project-editor) {
   transition: opacity .32s ease .12s, transform .46s cubic-bezier(.22, 1, .36, 1), visibility 0s linear 0s;
 }
 
+@media (min-width: 901px) {
+  .ai-editor-chat-head {
+    height: 46px;
+    min-height: 46px;
+    box-sizing: border-box;
+    padding-block: 0;
+  }
+}
+
 .ai-editor-chat-head a {
   width: 34px;
   height: 34px;
@@ -3040,6 +3049,32 @@ body:has(.ai-project-editor) {
   height: 100%;
   border: 0;
   background: #fff;
+}
+
+.ai-editor-preview-sync {
+  position: absolute;
+  z-index: 4;
+  top: 14px;
+  left: 50%;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: calc(100% - 32px);
+  padding: 7px 12px;
+  border: 1px solid rgba(17, 17, 17, .08);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .88);
+  color: var(--ai-ink);
+  box-shadow: 0 8px 24px rgba(17, 17, 17, .08);
+  font-size: 12px;
+  line-height: 1;
+  pointer-events: none;
+  transform: translateX(-50%);
+  backdrop-filter: blur(12px);
+}
+
+.ai-editor-preview-sync.is-error {
+  color: #d83b36;
 }
 
 .ai-editor-code-view {
@@ -5709,6 +5744,12 @@ body:has(.ai-project-editor) {
 
 :root[data-theme="night"] .ai-editor-canvas {
   background: #101114;
+}
+
+:root[data-theme="night"] .ai-editor-preview-sync {
+  border-color: rgba(255, 255, 255, .12);
+  background: rgba(24, 25, 29, .86);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .24);
 }
 
 :root[data-theme="night"] .ai-editor-code-view {

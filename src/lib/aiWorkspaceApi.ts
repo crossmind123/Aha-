@@ -49,13 +49,13 @@ export type AiWorkspaceProject = {
 }
 
 export type AiWorkspaceEvent = {
-  id: string
+  id: string | null
   workspace_id: string
   at: string
   startedAt?: string | null
   started_at?: string | null
   type: string
-  label: string
+  label: string | null
   text: string | null
   raw_type: string | null
   payload: unknown
@@ -694,12 +694,12 @@ function normalizeWorkspaceEvent(value: unknown, typeHint = 'message'): AiWorksp
   if (!isRecord(value)) return null
   const type = typeof value.type === 'string' && value.type ? value.type : typeHint
   return {
-    id: typeof value.id === 'string' && value.id ? value.id : `${type}-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+    id: typeof value.id === 'string' && value.id ? value.id : null,
     workspace_id: typeof value.workspace_id === 'string' ? value.workspace_id : '',
     at: typeof value.at === 'string' ? value.at : new Date().toISOString(),
     startedAt: readNullableStringField(value, 'startedAt', 'started_at'),
     type,
-    label: typeof value.label === 'string' ? value.label : type,
+    label: typeof value.label === 'string' ? value.label : null,
     text: typeof value.text === 'string' ? value.text : null,
     raw_type: typeof value.raw_type === 'string' ? value.raw_type : null,
     payload: value.payload ?? null,
@@ -730,13 +730,15 @@ function parseSsePayload(parsed: { eventName: string; data: string; eventId: str
   if (parsed.eventName === 'heartbeat' || parsed.eventName === 'stream_reset') return null
   if (!parsed.data || parsed.data === '[DONE]') return null
   try {
-    return normalizeWorkspaceEvent(JSON.parse(parsed.data), parsed.eventName)
+    const event = normalizeWorkspaceEvent(JSON.parse(parsed.data), parsed.eventName)
+    return event && !event.id && parsed.eventId ? { ...event, id: parsed.eventId } : event
   } catch {
-    return normalizeWorkspaceEvent({
+    const event = normalizeWorkspaceEvent({
       type: parsed.eventName,
       label: parsed.eventName,
       text: parsed.data,
     }, parsed.eventName)
+    return event && parsed.eventId ? { ...event, id: parsed.eventId } : event
   }
 }
 
