@@ -1129,6 +1129,17 @@ body:has(.ai-project-editor) {
   text-decoration: underline;
 }
 
+.ai-markdown-image {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  max-height: min(560px, 70vh);
+  margin: 4px 0;
+  border-radius: 12px;
+  object-fit: contain;
+  background: var(--ai-hover-bg);
+}
+
 .ai-markdown-table-scroll {
   width: 100%;
   max-width: 100%;
@@ -2204,6 +2215,39 @@ body:has(.ai-project-editor) {
   gap: 8px;
 }
 
+.ai-editor-prompt-optimize,
+.ai-editor-prompt-undo {
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ai-muted);
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 760;
+  white-space: nowrap;
+}
+
+.ai-editor-prompt-optimize:hover,
+.ai-editor-prompt-optimize:focus-visible,
+.ai-editor-prompt-undo:hover,
+.ai-editor-prompt-undo:focus-visible {
+  outline: 0;
+  background: var(--ai-hover-bg);
+  color: var(--ai-ink);
+}
+
+.ai-editor-prompt-optimize:disabled {
+  cursor: not-allowed;
+  opacity: .42;
+}
+
 .ai-editor-model-error {
   min-width: 0;
   color: var(--ai-muted);
@@ -2637,8 +2681,8 @@ body:has(.ai-project-editor) {
   position: absolute;
   left: 0;
   bottom: calc(100% + 8px);
-  z-index: 10;
-  width: 142px;
+  z-index: 60;
+  width: 168px;
   display: grid;
   gap: 4px;
   padding: 8px;
@@ -2680,7 +2724,9 @@ body:has(.ai-project-editor) {
 }
 
 .ai-editor-reasoning-menu button:hover,
+.ai-editor-reasoning-menu button:focus-visible,
 .ai-editor-reasoning-menu button.is-active {
+  outline: 0;
   background: var(--ai-hover-bg);
 }
 
@@ -2772,6 +2818,15 @@ body:has(.ai-project-editor) {
   grid-template-rows: 46px minmax(0, 1fr);
   overflow: hidden;
   transition: opacity .34s ease .12s, transform .46s cubic-bezier(.22, 1, .36, 1), visibility 0s linear 0s;
+}
+
+.ai-editor-workspace.is-fullscreen {
+  grid-template-rows: minmax(0, 1fr);
+  background: var(--ai-canvas-bg);
+}
+
+.ai-editor-workspace.is-fullscreen > .ai-editor-toolbar {
+  display: none;
 }
 
 .ai-editor-toolbar {
@@ -4235,6 +4290,78 @@ body:has(.ai-project-editor) {
   color: var(--workspace-create-button-active-ink);
 }
 
+.ai-publish-remix-setting {
+  position: relative;
+  min-width: 0;
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr) 44px;
+  align-items: center;
+  gap: 14px;
+  padding: 13px 14px;
+  border: 1px solid var(--workspace-create-button-border);
+  border-radius: 14px;
+  background: var(--workspace-create-button-bg);
+  cursor: pointer;
+}
+
+.ai-publish-remix-setting > span {
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.ai-publish-remix-setting strong {
+  color: var(--workspace-create-button-ink);
+  font-size: 13px;
+}
+
+.ai-publish-remix-setting small {
+  color: #7d818b;
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.ai-publish-remix-setting input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.ai-publish-remix-setting i {
+  position: relative;
+  width: 42px;
+  height: 24px;
+  border-radius: 999px;
+  background: rgba(110, 113, 122, .24);
+  transition: background-color .18s ease;
+}
+
+.ai-publish-remix-setting i::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 2px 7px rgba(17, 18, 22, .2);
+  transition: transform .18s ease;
+}
+
+.ai-publish-remix-setting input:checked + i {
+  background: var(--workspace-create-button-active-bg);
+}
+
+.ai-publish-remix-setting input:checked + i::after {
+  transform: translateX(18px);
+}
+
+.ai-publish-remix-setting input:focus-visible + i {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}
+
 .ai-publish-paths {
   grid-template-columns: 1fr 1fr;
 }
@@ -5068,6 +5195,11 @@ body:has(.ai-project-editor) {
   }
 
   .ai-project-editor.is-mobile-workspace .ai-editor-model-tier {
+    display: none;
+  }
+
+  .ai-project-editor.is-mobile-workspace .ai-editor-prompt-optimize,
+  .ai-project-editor.is-mobile-workspace .ai-editor-prompt-undo {
     display: none;
   }
 

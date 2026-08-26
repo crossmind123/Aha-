@@ -25,6 +25,7 @@ import {
   logoutRequest,
   normalizeBackendDocumentUrl,
   postRouteId,
+  recordAnalyticsEvent,
   registerRequest,
   resetPasswordRequest,
   sendSmsCode,
@@ -834,7 +835,9 @@ function AuthPage({ initialView }: { initialView: AuthView }) {
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [smsCode, setSmsCode] = useState('')
-  const [inviteCode, setInviteCode] = useState('')
+  const [inviteCode, setInviteCode] = useState(() => (
+    new URLSearchParams(window.location.search).get('inviteCode')?.trim().slice(0, 32) ?? ''
+  ))
   const [visible, setVisible] = useState(false)
   const [message, setMessage] = useState(takeAuthPrompt)
   const [submitting, setSubmitting] = useState(false)
@@ -848,6 +851,7 @@ function AuthPage({ initialView }: { initialView: AuthView }) {
   const [policyAccepted, setPolicyAccepted] = useState(false)
   const captchaVerifierRef = useRef<CaptchaVerifier | null>(null)
   const captchaReadyWaitersRef = useRef<CaptchaReadyWaiter[]>([])
+  const referralOpenReportedRef = useRef(false)
 
   const isRegister = view === 'register'
   const isReset = view === 'reset'
@@ -878,6 +882,18 @@ function AuthPage({ initialView }: { initialView: AuthView }) {
       alive = false
     }
   }, [])
+
+  useEffect(() => {
+    if (initialView !== 'register' || referralOpenReportedRef.current) return
+    const landingInviteCode = new URLSearchParams(window.location.search).get('inviteCode')?.trim()
+    if (!landingInviteCode) return
+    referralOpenReportedRef.current = true
+    void recordAnalyticsEvent({
+      eventName: 'REFERRAL_LINK_OPEN',
+      pageKey: 'register',
+      source: 'invite_link',
+    }).catch(() => undefined)
+  }, [initialView])
 
   const handleCaptchaReady = useCallback((verify: CaptchaVerifier | null) => {
     captchaVerifierRef.current = verify
@@ -987,11 +1003,13 @@ function AuthPage({ initialView }: { initialView: AuthView }) {
     setSmsCode('')
     setPassword('')
     setConfirmPassword('')
-    setInviteCode('')
     setSmsCooldown(0)
     if (next !== 'register') setPolicyAccepted(false)
     resetCaptcha({ silent: true })
-    window.history.replaceState({}, '', next === 'register' ? '/register' : '/login')
+    const inviteQuery = inviteCode.trim()
+      ? `?${new URLSearchParams({ inviteCode: inviteCode.trim() }).toString()}`
+      : ''
+    window.history.replaceState({}, '', `${next === 'register' ? '/register' : '/login'}${inviteQuery}`)
   }
 
   async function requestSms() {
@@ -1035,8 +1053,8 @@ function AuthPage({ initialView }: { initialView: AuthView }) {
     setSubmitting(true)
     try {
       if (isRegister) {
-        const registeredUser = await withCaptchaRetry((token) => registerRequest(phone.trim(), password, token, undefined, smsCode.trim(), inviteCode))
-        requestGuideAfterRegister(registeredUser.id)
+        const registered = await withCaptchaRetry((token) => registerRequest(phone.trim(), password, token, undefined, smsCode.trim(), inviteCode))
+        requestGuideAfterRegister(registered.user.id)
       } else if (isReset) {
         await withCaptchaRetry((token) => resetPasswordRequest(phone.trim(), smsCode.trim(), password, token))
         switchView('login')

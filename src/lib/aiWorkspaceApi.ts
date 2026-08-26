@@ -1,4 +1,4 @@
-import { apiFetch, apiRawFetch, type PageResponse } from './api'
+import { apiFetch, apiRawFetch, invalidateCreatorWorksCache, type PageResponse, type RemixedFrom } from './api'
 import type { WorkScoreSummary } from './workScoreTypes'
 
 export type AiWorkspaceStatus =
@@ -229,6 +229,8 @@ export type PublishAiWorkspaceInput = {
   entry_path?: string
   source_dir?: string
   cover_path?: string
+  allowRemix?: boolean
+  allow_remix?: boolean
 }
 
 export type PublishAiWorkspaceResponse = {
@@ -243,6 +245,8 @@ export type PublishAiWorkspaceResponse = {
   file_count: number
   total_bytes: number
   status: string
+  allowRemix?: boolean
+  remixAvailable?: boolean
 }
 
 export type PublishAiSkillInput = {
@@ -251,6 +255,8 @@ export type PublishAiSkillInput = {
   category?: AiSkillCategory
   visibility?: AiToolVisibility
   cover_path?: string
+  allowRemix?: boolean
+  allow_remix?: boolean
 }
 
 export type PublishAiSkillResponse = {
@@ -265,6 +271,31 @@ export type PublishAiSkillResponse = {
   file_count: number
   total_bytes: number
   status: string
+  allowRemix?: boolean
+  remixAvailable?: boolean
+}
+
+export type PromptOptimizeResponse = {
+  optimizedPrompt: string
+  modelTier: 'HIGH' | (string & {})
+  modelLabel: string
+  costLychee: number
+  remainingLycheeCount: number
+  message: string
+}
+
+export type RemixWorkspaceResponse = {
+  workspaceId: string
+  workspaceKind: AiWorkspaceKind
+  title: string
+  remixedFrom: RemixedFrom
+}
+
+export type RemixSettingResponse = {
+  workType: 'AI_TOOL' | 'AI_SKILL' | (string & {})
+  workId: string
+  allowRemix: boolean
+  remixAvailable: boolean
 }
 
 export type UseAiSkillInput = {
@@ -347,6 +378,11 @@ export type AiToolSummary = {
   updated_at: string
   score_summary?: WorkScoreSummary | null
   scoreSummary?: WorkScoreSummary | null
+  totalConsumedTokens?: number | null
+  allowRemix?: boolean
+  remixAvailable?: boolean
+  remixCount?: number
+  remixedFrom?: RemixedFrom | null
 }
 
 export type AiToolDetail = AiToolSummary & {
@@ -400,6 +436,11 @@ export type AiSkillDetail = {
   updatedAt?: string | null
   score_summary?: WorkScoreSummary | null
   scoreSummary?: WorkScoreSummary | null
+  totalConsumedTokens?: number | null
+  allowRemix?: boolean
+  remixAvailable?: boolean
+  remixCount?: number
+  remixedFrom?: RemixedFrom | null
 }
 
 export type AiWorkspaceDownload = {
@@ -994,7 +1035,7 @@ export async function publishAiWorkspace(
   workspaceId: string,
   input: PublishAiWorkspaceInput,
 ): Promise<PublishAiWorkspaceResponse> {
-  return (await apiFetch(workspacePath(workspaceId, '/publish'), {
+  const response = (await apiFetch(workspacePath(workspaceId, '/publish'), {
     method: 'POST',
     body: JSON.stringify({
       title: input.title?.trim() || undefined,
@@ -1005,15 +1046,18 @@ export async function publishAiWorkspace(
       entry_path: input.entry_path?.trim() || undefined,
       source_dir: input.source_dir === undefined ? undefined : input.source_dir.trim(),
       cover_path: input.cover_path?.trim() || undefined,
+      allowRemix: input.allowRemix ?? input.allow_remix ?? false,
     }),
   })) as PublishAiWorkspaceResponse
+  invalidateCreatorWorksCache()
+  return response
 }
 
 export async function publishAiSkill(
   workspaceId: string,
   input: PublishAiSkillInput,
 ): Promise<PublishAiSkillResponse> {
-  return (await apiFetch(workspacePath(workspaceId, '/publish-skill'), {
+  const response = (await apiFetch(workspacePath(workspaceId, '/publish-skill'), {
     method: 'POST',
     body: JSON.stringify({
       title: input.title?.trim() || undefined,
@@ -1021,8 +1065,11 @@ export async function publishAiSkill(
       category: input.category || undefined,
       visibility: input.visibility || undefined,
       cover_path: input.cover_path?.trim() || undefined,
+      allowRemix: input.allowRemix ?? input.allow_remix ?? false,
     }),
   })) as PublishAiSkillResponse
+  invalidateCreatorWorksCache()
+  return response
 }
 
 export async function fetchAiSkillDetail(skillId: string): Promise<AiSkillDetail> {
@@ -1048,6 +1095,104 @@ export async function fetchAiSkillDetail(skillId: string): Promise<AiSkillDetail
   }
   if (!normalized.skill_id) throw new Error('AI_SKILL_DETAIL_INVALID')
   return normalized
+}
+
+export async function optimizeAiWorkspacePrompt(
+  workspaceId: string,
+  input: { requestId: string; prompt: string },
+): Promise<PromptOptimizeResponse> {
+  const requestId = input.requestId.trim()
+  const prompt = input.prompt.trim()
+  if (!requestId) throw new Error('AI_PROMPT_OPTIMIZE_REQUEST_ID_REQUIRED')
+  if (!prompt) throw new Error('AI_PROMPT_OPTIMIZE_PROMPT_REQUIRED')
+  const payload = await apiFetch(workspacePath(workspaceId, '/prompt/optimize'), {
+    method: 'POST',
+    body: JSON.stringify({ requestId, prompt }),
+  })
+  if (!isRecord(payload)) throw new Error('AI_PROMPT_OPTIMIZE_RESPONSE_INVALID')
+  const optimizedPrompt = readStringField(payload, 'optimizedPrompt', 'optimized_prompt')
+  if (!optimizedPrompt) throw new Error('AI_PROMPT_OPTIMIZE_RESPONSE_INVALID')
+  return {
+    optimizedPrompt,
+    modelTier: (readStringField(payload, 'modelTier', 'model_tier') || 'HIGH') as PromptOptimizeResponse['modelTier'],
+    modelLabel: readStringField(payload, 'modelLabel', 'model_label'),
+    costLychee: Number(payload.costLychee ?? payload.cost_lychee ?? 0),
+    remainingLycheeCount: Number(payload.remainingLycheeCount ?? payload.remaining_lychee_count ?? 0),
+    message: readStringField(payload, 'message'),
+  }
+}
+
+export async function remixAiTool(toolId: string, requestId: string): Promise<RemixWorkspaceResponse> {
+  const normalizedRequestId = requestId.trim()
+  if (!normalizedRequestId) throw new Error('REMIX_REQUEST_ID_REQUIRED')
+  const payload = await apiFetch(`/api/ai-tools/${encodeURIComponent(toolId.trim())}/remix`, {
+    method: 'POST',
+    body: JSON.stringify({ requestId: normalizedRequestId, request_id: normalizedRequestId }),
+  })
+  return normalizeRemixWorkspaceResponse(payload)
+}
+
+export async function remixAiSkill(skillId: string, requestId: string): Promise<RemixWorkspaceResponse> {
+  const normalizedRequestId = requestId.trim()
+  if (!normalizedRequestId) throw new Error('REMIX_REQUEST_ID_REQUIRED')
+  const payload = await apiFetch(`/api/ai-skills/${encodeURIComponent(skillId.trim())}/remix`, {
+    method: 'POST',
+    body: JSON.stringify({ requestId: normalizedRequestId, request_id: normalizedRequestId }),
+  })
+  return normalizeRemixWorkspaceResponse(payload)
+}
+
+function normalizeRemixWorkspaceResponse(payload: unknown): RemixWorkspaceResponse {
+  if (!isRecord(payload)) throw new Error('REMIX_WORKSPACE_RESPONSE_INVALID')
+  const workspaceId = readStringField(payload, 'workspaceId', 'workspace_id')
+  if (!workspaceId) throw new Error('REMIX_WORKSPACE_RESPONSE_INVALID')
+  const rawSource = payload.remixedFrom ?? payload.remixed_from
+  const source = isRecord(rawSource) ? rawSource : {}
+  return {
+    workspaceId,
+    workspaceKind: (readStringField(payload, 'workspaceKind', 'workspace_kind') || 'CREATION') as AiWorkspaceKind,
+    title: readStringField(payload, 'title'),
+    remixedFrom: {
+      workType: readStringField(source, 'workType', 'work_type') || 'AI_TOOL',
+      workId: readStringField(source, 'workId', 'work_id'),
+      versionId: readStringField(source, 'versionId', 'version_id'),
+      title: readStringField(source, 'title'),
+      authorUserId: Number(source.authorUserId ?? source.author_user_id ?? 0),
+    },
+  }
+}
+
+function normalizeRemixSettingResponse(payload: unknown): RemixSettingResponse {
+  if (!isRecord(payload)) throw new Error('REMIX_SETTING_RESPONSE_INVALID')
+  const allowRemix = readOptionalBooleanField(payload, 'allowRemix', 'allow_remix')
+  const remixAvailable = readOptionalBooleanField(payload, 'remixAvailable', 'remix_available')
+  if (allowRemix === undefined || remixAvailable === undefined) {
+    throw new Error('REMIX_SETTING_RESPONSE_INVALID')
+  }
+  return {
+    workType: readStringField(payload, 'workType', 'work_type') || 'AI_TOOL',
+    workId: readStringField(payload, 'workId', 'work_id'),
+    allowRemix,
+    remixAvailable,
+  }
+}
+
+export async function updateAiToolRemixSetting(toolId: string, allowRemix: boolean): Promise<RemixSettingResponse> {
+  const payload = await apiFetch(`/api/ai-tools/${encodeURIComponent(toolId.trim())}/remix-setting`, {
+    method: 'PATCH',
+    body: JSON.stringify({ allowRemix, allow_remix: allowRemix }),
+  })
+  invalidateCreatorWorksCache()
+  return normalizeRemixSettingResponse(payload)
+}
+
+export async function updateAiSkillRemixSetting(skillId: string, allowRemix: boolean): Promise<RemixSettingResponse> {
+  const payload = await apiFetch(`/api/ai-skills/${encodeURIComponent(skillId.trim())}/remix-setting`, {
+    method: 'PATCH',
+    body: JSON.stringify({ allowRemix, allow_remix: allowRemix }),
+  })
+  invalidateCreatorWorksCache()
+  return normalizeRemixSettingResponse(payload)
 }
 
 export async function useAiSkill(useUrl: string | undefined, input: UseAiSkillInput = {}): Promise<AiWorkspaceProject> {

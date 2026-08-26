@@ -22,7 +22,6 @@ import {
   Lock,
   Maximize2,
   MessageCircle,
-  Minimize2,
   Plus,
   RefreshCw,
   Sparkles,
@@ -32,6 +31,7 @@ import {
 } from 'lucide-react'
 import { useMobileWorkspaceChrome } from './useMobileWorkspaceChrome'
 import {
+  ACCOUNT_BALANCE_CHANGED_EVENT,
   fetchMe,
   normalizeBackendDocumentUrl,
   type UserMe,
@@ -50,6 +50,7 @@ import {
   fetchAiSkillDetail,
   generateAiWorkspaceImage,
   moveAiWorkspaceFile,
+  optimizeAiWorkspacePrompt,
   publishAiWorkspace,
   publishAiSkill,
   runAiWorkspaceRuntimeChat,
@@ -63,7 +64,6 @@ import {
   type AiSkillCategory,
   type AiToolGalleryTag,
   type AiToolVisibility,
-  type AiWorkspaceModelOption,
   type AiWorkspaceModelOptionsResponse,
   type AiWorkspaceModelTier,
   type AiWorkspaceReasoningEffort,
@@ -89,6 +89,7 @@ import {
   type LycheeRuntimeRequestMessage,
 } from '../../lib/aiRuntimeBridge'
 import { bindLycheeDbBridge, type DataRuntimeMode } from '../../lib/lycheeDbBridge'
+import { DraggableFullscreenExit } from '../../components/DraggableFullscreenExit'
 import { AiImageGenerationStatus, type AiImageGenerationStatusState } from './AiImageGenerationStatus'
 import { MobileWorkspaceActivityBubbles, type MobileWorkspaceActivityBubble } from './MobileWorkspaceActivityBubbles'
 import {
@@ -103,6 +104,7 @@ import {
 } from './aiWorkspaceAgentState'
 import { rememberAiWorkspaceLastEventId, useAiWorkspaceAgentStream } from './useAiWorkspaceAgentStream'
 import { useAiWorkspacePreviewSync } from './useAiWorkspacePreviewSync'
+import { isMissingAiWorkspacePreviewEntry, probeAiWorkspacePreviewEntry } from './aiWorkspacePreviewAvailability'
 import aiAppTutorialHtml from './tutorials/ai-app-workbench.html?raw'
 import skillTutorialHtml from './tutorials/skills-workbench.html?raw'
 
@@ -283,6 +285,7 @@ type PublishForm = {
   galleryTag: AiToolGalleryTag | ''
   skillCategory: AiSkillCategory | ''
   visibility: AiToolVisibility | ''
+  allowRemix: boolean
   sourceDir?: string
   entryPath?: string
 }
@@ -381,8 +384,8 @@ const defaultImageUploadTargetPath = 'assets/uploads'
 const defaultImageGenerateTargetPath = 'assets/generated'
 const defaultCoverUploadTargetPath = 'assets/covers'
 const composeImageMaxCount = 9
-const modelTierLocalStoragePrefix = 'aha:ai-workspace-model-tier-v2:'
 const reasoningEffortLocalStoragePrefix = 'aha:ai-workspace-reasoning-effort-v2:'
+const fixedWorkspaceModelTier: AiWorkspaceModelTier = 'ULTRA'
 const imagePreviewLocalStoragePrefix = 'aha:ai-workspace-image-preview:'
 const publishFormLocalStoragePrefix = 'aha:ai-workspace-publish-form:'
 const publishFormCacheMaxAgeMs = 24 * 60 * 60 * 1000
@@ -496,6 +499,7 @@ function publishFormSignature(workspaceId: string, form: PublishForm, cover: Pub
     galleryTag: form.galleryTag,
     skillCategory: form.skillCategory,
     visibility: form.visibility,
+    allowRemix: form.allowRemix,
     sourceDir: form.sourceDir?.trim() ?? '',
     entryPath: form.entryPath?.trim() ?? '',
     cover: publishCoverSignature(cover),
@@ -532,6 +536,7 @@ function readCachedPublishForm(workspaceId: string): Omit<PublishForm, 'sourceDi
       galleryTag,
       skillCategory,
       visibility,
+      allowRemix: value.allowRemix === true,
     }
   } catch {
     return null
@@ -547,6 +552,7 @@ function cachePublishForm(workspaceId: string, form: PublishForm) {
       galleryTag: form.galleryTag,
       skillCategory: form.skillCategory,
       visibility: form.visibility,
+      allowRemix: form.allowRemix,
       savedAt: Date.now(),
     }))
   } catch {
@@ -785,8 +791,20 @@ function workspaceDownloadCacheKey(workspaceId: string, path: string, file?: AiW
 }
 
 function createWorkspaceRequestId() {
-  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return crypto.randomUUID()
-  return `web-${Date.now()}-${Math.random().toString(36).slice(2)}`
+  const cryptoApi = typeof globalThis !== 'undefined'
+    ? globalThis.crypto as (Crypto & { randomUUID?: () => string }) | undefined
+    : undefined
+  if (typeof cryptoApi?.randomUUID === 'function') return cryptoApi.randomUUID()
+  const bytes = new Uint8Array(16)
+  if (cryptoApi) {
+    cryptoApi.getRandomValues(bytes)
+  } else {
+    for (let index = 0; index < bytes.length; index += 1) bytes[index] = Math.floor(Math.random() * 256)
+  }
+  bytes[6] = (bytes[6] & 0x0f) | 0x40
+  bytes[8] = (bytes[8] & 0x3f) | 0x80
+  const hex = Array.from(bytes, (value) => value.toString(16).padStart(2, '0'))
+  return `${hex.slice(0, 4).join('')}-${hex.slice(4, 6).join('')}-${hex.slice(6, 8).join('')}-${hex.slice(8, 10).join('')}-${hex.slice(10).join('')}`
 }
 
 function dateTimeLabel(value: string | null | undefined) {
@@ -1359,10 +1377,6 @@ function canUseLocalStorage() {
   }
 }
 
-function modelTierLocalStorageKey(workspaceId: string) {
-  return `${modelTierLocalStoragePrefix}${encodeURIComponent(workspaceId)}`
-}
-
 function reasoningEffortLocalStorageKey(workspaceId: string) {
   return `${reasoningEffortLocalStoragePrefix}${encodeURIComponent(workspaceId)}`
 }
@@ -1384,21 +1398,6 @@ function writeMobileActivityEnabled(enabled: boolean) {
   }
 }
 
-function readWorkspaceModelTier(workspaceId: string, options: AiWorkspaceModelOption[]) {
-  if (!workspaceId || !canUseLocalStorage()) return ''
-  try {
-    const tier = window.localStorage.getItem(modelTierLocalStorageKey(workspaceId))
-    if (!tier) return ''
-    if (!options.some((option) => option.tier === tier)) {
-      window.localStorage.removeItem(modelTierLocalStorageKey(workspaceId))
-      return ''
-    }
-    return tier as AiWorkspaceModelTier
-  } catch {
-    return ''
-  }
-}
-
 function readWorkspaceReasoningEffort(workspaceId: string, options: AiWorkspaceReasoningOption[]) {
   if (!workspaceId || !canUseLocalStorage()) return ''
   try {
@@ -1414,15 +1413,6 @@ function readWorkspaceReasoningEffort(workspaceId: string, options: AiWorkspaceR
   }
 }
 
-function writeWorkspaceModelTier(workspaceId: string, tier: AiWorkspaceModelTier | '') {
-  if (!workspaceId || !tier || !canUseLocalStorage()) return
-  try {
-    window.localStorage.setItem(modelTierLocalStorageKey(workspaceId), tier)
-  } catch {
-    // Model selection persistence is best-effort.
-  }
-}
-
 function writeWorkspaceReasoningEffort(workspaceId: string, effort: AiWorkspaceReasoningEffort | '') {
   if (!workspaceId || !canUseLocalStorage()) return
   try {
@@ -1433,36 +1423,16 @@ function writeWorkspaceReasoningEffort(workspaceId: string, effort: AiWorkspaceR
   }
 }
 
-function visibleModelOptions(options: AiWorkspaceModelOption[]) {
-  const names: Record<string, string> = {
-    MEDIUM: 'GPT 5.6 Luna',
-    HIGH: 'GPT 5.6 Terra',
-    ULTRA: 'GPT 5.6 Sol',
+function visibleReasoningOptions(options: AiWorkspaceReasoningOption[]) {
+  const labels: Record<string, string> = {
+    LOW: '轻度',
+    MEDIUM: '平衡',
+    HIGH: '深入',
   }
   return options.map((option) => ({
     ...option,
-    label: names[option.tier] ?? option.label,
+    label: labels[option.effort] ?? option.label,
   }))
-}
-
-function modelTierFromWorkspaceEvents(events: AiWorkspaceEvent[], options: AiWorkspaceModelOption[]) {
-  for (let index = events.length - 1; index >= 0; index -= 1) {
-    const payload = events[index].payload
-    if (!isRecord(payload)) continue
-    const tier = [payload.model_tier, payload.modelTier, payload.tier].find((value): value is string => (
-      typeof value === 'string' && options.some((option) => option.tier === value)
-    ))
-    if (tier) return tier as AiWorkspaceModelTier
-  }
-  return ''
-}
-
-function modelTierFromWorkspaceMessages(events: AiWorkspaceEvent[], options: AiWorkspaceModelOption[]) {
-  for (let index = events.length - 1; index >= 0; index -= 1) {
-    if (events[index].type !== 'user') continue
-    return modelTierFromWorkspaceEvents(events.slice(index), options)
-  }
-  return ''
 }
 
 function reasoningEffortFromWorkspaceEvents(events: AiWorkspaceEvent[], options: AiWorkspaceReasoningOption[]) {
@@ -1483,16 +1453,6 @@ function reasoningEffortFromWorkspaceMessages(events: AiWorkspaceEvent[], option
     return reasoningEffortFromWorkspaceEvents(events.slice(index), options)
   }
   return ''
-}
-
-function preferredDefaultModelTier(
-  options: AiWorkspaceModelOption[],
-  defaultTier: AiWorkspaceModelTier | '',
-) {
-  const sol = options.find((option) => option.tier === 'ULTRA')?.tier
-  if (sol) return sol
-  if (defaultTier && options.some((option) => option.tier === defaultTier)) return defaultTier
-  return options.find((option) => option.default)?.tier || options[0]?.tier || ''
 }
 
 function preferredDefaultReasoningEffort(
@@ -2485,6 +2445,14 @@ function safeMarkdownHref(value: string) {
   return ''
 }
 
+function safeMarkdownImageSrc(value: string) {
+  const src = value.trim()
+  if (!src) return ''
+  if (/^https?:\/\//i.test(src)) return src
+  if (/^\/api\/ai-workspaces\/style-catalog\/[a-z0-9-]+\/preview(?:\?.*)?$/i.test(src)) return src
+  return ''
+}
+
 function markdownWorkspaceFilePath(value: string) {
   const href = value.trim()
   if (!href || /^(https?:|mailto:|#)/i.test(href)) return ''
@@ -2501,7 +2469,7 @@ function markdownWorkspaceFilePath(value: string) {
 
 function renderInlineMarkdown(text: string, keyPrefix: string, onOpenFile?: (path: string) => void): ReactNode[] {
   const nodes: ReactNode[] = []
-  const tokenPattern = /(`[^`]+`|\*\*[^*]+\*\*|__[^_]+__|\[[^\]]+\]\([^)]+\)|\*[^*\s][^*]*\*)/g
+  const tokenPattern = /(!\[[^\]]*\]\([^)]+\)|`[^`]+`|\*\*[^*]+\*\*|__[^_]+__|\[[^\]]+\]\([^)]+\)|\*[^*\s][^*]*\*)/g
   let cursor = 0
   let index = 0
   for (const match of text.matchAll(tokenPattern)) {
@@ -2509,7 +2477,13 @@ function renderInlineMarkdown(text: string, keyPrefix: string, onOpenFile?: (pat
     const start = match.index ?? 0
     if (start > cursor) nodes.push(text.slice(cursor, start))
     const key = `${keyPrefix}-inline-${index}`
-    if (token.startsWith('`')) {
+    if (token.startsWith('![')) {
+      const imageMatch = token.match(/^!\[([^\]]*)\]\(([^)]+)\)$/)
+      const src = safeMarkdownImageSrc(imageMatch?.[2] ?? '')
+      nodes.push(src
+        ? <img className="ai-markdown-image" key={key} src={src} alt={imageMatch?.[1]?.trim() || '预览图片'} loading="lazy" />
+        : token)
+    } else if (token.startsWith('`')) {
       nodes.push(<code key={key}>{token.slice(1, -1)}</code>)
     } else if (token.startsWith('**') || token.startsWith('__')) {
       nodes.push(<strong key={key}>{renderInlineMarkdown(token.slice(2, -2), key, onOpenFile)}</strong>)
@@ -3395,6 +3369,15 @@ function friendlyError(error: unknown) {
   return raw.replace(/^.* 返回 \d+:\s*/, '')
 }
 
+function promptOptimizeValidationMessage(error: unknown) {
+  const detail = friendlyError(error)
+    .replace(/^VALIDATION_ERROR:\s*/i, '')
+    .replace(/^BAD_REQUEST:\s*/i, '')
+    .trim()
+  if (detail && !/^(bad request|validation error)$/i.test(detail)) return detail
+  return '请再具体描述一些内容，例如要优化的页面、目标和期望效果。'
+}
+
 async function fetchWorkspaceRuntimeConfigText(workspaceId: string) {
   try {
     return await fetchAiWorkspaceFile(workspaceId, 'aha-ai.json')
@@ -3485,6 +3468,10 @@ export function AiProjectEditorPage({
   const [fileTreeWidth, setFileTreeWidth] = useState(() => clampFileTreeWidth(220))
   const [workspaceFullscreen, setWorkspaceFullscreen] = useState(false)
   const [input, setInput] = useState('')
+  const [promptOptimizing, setPromptOptimizing] = useState(false)
+  const [promptOptimizeUndo, setPromptOptimizeUndo] = useState<{ before: string; optimized: string } | null>(null)
+  const promptOptimizeInFlightRef = useRef(false)
+  const promptOptimizeRetryRef = useRef<{ prompt: string; requestId: string } | null>(null)
   const [mobileVoiceListening, setMobileVoiceListening] = useState(false)
   const [conversationIntroExiting, setConversationIntroExiting] = useState(false)
   const [selectedStarterId, setSelectedStarterId] = useState<WorkspaceStarterOption['id'] | ''>('')
@@ -3521,12 +3508,10 @@ export function AiProjectEditorPage({
   const [mobilePreviewRefreshing, setMobilePreviewRefreshing] = useState(false)
   const [mobileActivityEnabled, setMobileActivityEnabled] = useState(readMobileActivityEnabled)
   const [mobileActivityPhase, setMobileActivityPhase] = useState<MobileWorkspaceActivityPhase>('idle')
-  const [modelOptions, setModelOptions] = useState<AiWorkspaceModelOption[]>([])
-  const [selectedModelTier, setSelectedModelTier] = useState<AiWorkspaceModelTier | ''>('')
   const [reasoningOptions, setReasoningOptions] = useState<AiWorkspaceReasoningOption[]>([])
   const [selectedReasoningEffort, setSelectedReasoningEffort] = useState<AiWorkspaceReasoningEffort | ''>('')
-  const [modelMenuOpen, setModelMenuOpen] = useState(false)
-  const [modelOptionsError, setModelOptionsError] = useState('')
+  const [reasoningMenuOpen, setReasoningMenuOpen] = useState(false)
+  const [reasoningOptionsError, setReasoningOptionsError] = useState('')
   const [showDebugLogs, setShowDebugLogs] = useState(false)
   const [imageMenuOpen, setImageMenuOpen] = useState(false)
   const [fileUploading, setFileUploading] = useState(false)
@@ -3553,6 +3538,7 @@ export function AiProjectEditorPage({
     galleryTag: '',
     skillCategory: '',
     visibility: '',
+    allowRemix: false,
   })
   const [publishCover, setPublishCover] = useState<PublishCoverDraft | null>(null)
   const [coverDragActive, setCoverDragActive] = useState(false)
@@ -3602,9 +3588,9 @@ export function AiProjectEditorPage({
   const mobileActivityPhaseRef = useRef<MobileWorkspaceActivityPhase>('idle')
   const previewEntryUrlRef = useRef('')
   const refreshPreviewRef = useRef<(nextWorkspaceId: string, options?: { reload?: boolean; silent?: boolean; throwOnError?: boolean }) => void>(() => undefined)
-  const modelTierRef = useRef<HTMLDivElement | null>(null)
-  const modelTierWorkspaceRef = useRef(workspaceId)
-  const modelTierManuallySelectedRef = useRef(false)
+  const reasoningMenuRef = useRef<HTMLDivElement | null>(null)
+  const reasoningWorkspaceRef = useRef(workspaceId)
+  const reasoningManuallySelectedRef = useRef(false)
   const filesSignatureRef = useRef('')
   const filesByPathRef = useRef(new Map<string, AiWorkspaceFile>())
   const selectedPathRef = useRef('')
@@ -3836,15 +3822,8 @@ export function AiProjectEditorPage({
     [agentState.streams],
   )
   const lycheeBalanceText = formatLycheeCount(lycheeBalance)
-  const selectedModelOption = useMemo(() => (
-    modelOptions.find((option) => option.tier === selectedModelTier) ?? modelOptions[0] ?? null
-  ), [modelOptions, selectedModelTier])
   const selectedReasoningOption = useMemo(() => (
     reasoningOptions.find((option) => option.effort === selectedReasoningEffort) ?? reasoningOptions[0] ?? null
-  ), [reasoningOptions, selectedReasoningEffort])
-  const selectedReasoningIndex = useMemo(() => Math.max(
-    0,
-    reasoningOptions.findIndex((option) => option.effort === selectedReasoningEffort),
   ), [reasoningOptions, selectedReasoningEffort])
   const selectableContextFiles = useMemo(
     () => sortedFiles.filter(isContextSelectableWorkspaceFile),
@@ -4037,22 +4016,10 @@ export function AiProjectEditorPage({
     payload: AiWorkspaceModelOptionsResponse,
     options: { forceDefaults?: boolean } = {},
   ) => {
-    const nextModelOptions = visibleModelOptions(payload.options)
-    const nextReasoningOptions = payload.reasoning_options ?? []
-    const workspaceChanged = modelTierWorkspaceRef.current !== nextWorkspaceId
-    modelTierWorkspaceRef.current = nextWorkspaceId
-    setModelOptions(nextModelOptions)
+    const nextReasoningOptions = visibleReasoningOptions(payload.reasoning_options ?? [])
+    const workspaceChanged = reasoningWorkspaceRef.current !== nextWorkspaceId
+    reasoningWorkspaceRef.current = nextWorkspaceId
     setReasoningOptions(nextReasoningOptions)
-
-    setSelectedModelTier((current) => {
-      const nextTier = options.forceDefaults
-        ? preferredDefaultModelTier(nextModelOptions, payload.default_tier)
-        : readWorkspaceModelTier(nextWorkspaceId, nextModelOptions)
-          || (!workspaceChanged && current && nextModelOptions.some((option) => option.tier === current) ? current : '')
-          || preferredDefaultModelTier(nextModelOptions, payload.default_tier)
-      writeWorkspaceModelTier(nextWorkspaceId, nextTier)
-      return nextTier
-    })
 
     setSelectedReasoningEffort((current) => {
       if (!nextReasoningOptions.length) {
@@ -4092,7 +4059,7 @@ export function AiProjectEditorPage({
     if (!authReady || !canUseWorkspace) return undefined
     let alive = true
     const nextWorkspaceId = workspaceId
-    setModelOptionsError('')
+    setReasoningOptionsError('')
     fetchAiWorkspaceModelOptions()
       .then((payload) => {
         if (!alive) return
@@ -4100,11 +4067,9 @@ export function AiProjectEditorPage({
       })
       .catch((error) => {
         if (!alive) return
-        setModelOptions([])
-        setSelectedModelTier('')
         setReasoningOptions([])
         setSelectedReasoningEffort('')
-        setModelOptionsError(friendlyError(error))
+        setReasoningOptionsError(friendlyError(error))
       })
     return () => {
       alive = false
@@ -4112,12 +4077,12 @@ export function AiProjectEditorPage({
   }, [applyWorkspaceModelOptions, authReady, canUseWorkspace, workspaceId])
 
   useEffect(() => {
-    if (!modelMenuOpen) return undefined
+    if (!reasoningMenuOpen) return undefined
     function handlePointerDown(event: globalThis.PointerEvent) {
-      if (!modelTierRef.current?.contains(event.target as Node)) setModelMenuOpen(false)
+      if (!reasoningMenuRef.current?.contains(event.target as Node)) setReasoningMenuOpen(false)
     }
     function handleKeyDown(event: globalThis.KeyboardEvent) {
-      if (event.key === 'Escape') setModelMenuOpen(false)
+      if (event.key === 'Escape') setReasoningMenuOpen(false)
     }
     document.addEventListener('pointerdown', handlePointerDown)
     window.addEventListener('keydown', handleKeyDown)
@@ -4125,7 +4090,7 @@ export function AiProjectEditorPage({
       document.removeEventListener('pointerdown', handlePointerDown)
       window.removeEventListener('keydown', handleKeyDown)
     }
-  }, [modelMenuOpen])
+  }, [reasoningMenuOpen])
 
   useEffect(() => {
     if (!imageMenuOpen) return undefined
@@ -4162,8 +4127,8 @@ export function AiProjectEditorPage({
   }, [fileContextMenu])
 
   useEffect(() => {
-    if (!modelOptions.length) setModelMenuOpen(false)
-  }, [modelOptions.length])
+    if (!reasoningOptions.length) setReasoningMenuOpen(false)
+  }, [reasoningOptions.length])
 
   useEffect(() => {
     if (!publishOpen || !workspaceId) return
@@ -4184,19 +4149,14 @@ export function AiProjectEditorPage({
   }, [mobileActivityPhase, running])
 
   useEffect(() => {
-    if (!workspaceId || !modelOptions.length || !events.length) return
-    if (modelTierManuallySelectedRef.current) return
-    const eventModelTier = modelTierFromWorkspaceMessages(events, modelOptions)
-    if (eventModelTier) {
-      writeWorkspaceModelTier(workspaceId, eventModelTier)
-      setSelectedModelTier((current) => current === eventModelTier ? current : eventModelTier)
-    }
+    if (!workspaceId || !reasoningOptions.length || !events.length) return
+    if (reasoningManuallySelectedRef.current) return
     const eventReasoningEffort = reasoningEffortFromWorkspaceMessages(events, reasoningOptions)
     if (eventReasoningEffort) {
       writeWorkspaceReasoningEffort(workspaceId, eventReasoningEffort)
       setSelectedReasoningEffort((current) => current === eventReasoningEffort ? current : eventReasoningEffort)
     }
-  }, [events, modelOptions, reasoningOptions, workspaceId])
+  }, [events, reasoningOptions, workspaceId])
 
   useEffect(() => {
     publishCoverRef.current = publishCover
@@ -4270,6 +4230,71 @@ export function AiProjectEditorPage({
     showNotice?.(cleanText, 'error')
     appendLocalLog(cleanText)
   }
+
+  async function optimizePrompt() {
+    const prompt = input.trim()
+    if (!workspaceId || !prompt || running || promptOptimizing || promptOptimizeInFlightRef.current) return
+    const originalInput = input
+    const retryRequest = promptOptimizeRetryRef.current
+    const requestId = retryRequest?.prompt === prompt ? retryRequest.requestId : createWorkspaceRequestId()
+    promptOptimizeRetryRef.current = { prompt, requestId }
+    promptOptimizeInFlightRef.current = true
+    setPromptOptimizing(true)
+    try {
+      const result = await optimizeAiWorkspacePrompt(workspaceId, {
+        requestId,
+        prompt,
+      })
+      setInput(result.optimizedPrompt)
+      setPromptOptimizeUndo({ before: originalInput, optimized: result.optimizedPrompt })
+      promptOptimizeRetryRef.current = null
+      setLycheeBalance(result.remainingLycheeCount)
+      window.dispatchEvent(new Event(ACCOUNT_BALANCE_CHANGED_EVENT))
+      showNotice?.(result.message || '提示词已优化')
+      window.requestAnimationFrame(() => {
+        const textarea = composeTextareaRef.current
+        if (!textarea) return
+        textarea.focus()
+        textarea.setSelectionRange(textarea.value.length, textarea.value.length)
+      })
+    } catch (error) {
+      const raw = error instanceof Error ? error.message : String(error)
+      const isNetworkFailure = /failed to fetch|networkerror|network request failed|err_network|load failed/i.test(raw)
+      if (!isNetworkFailure) promptOptimizeRetryRef.current = null
+      if (raw.includes('INSUFFICIENT') || raw.includes('BALANCE') || raw.includes('402')) {
+        showNotice?.('灵感余额不足，暂时无法优化提示词', 'error')
+        openSubscriptionWindow()
+      } else if (raw.includes('UNAUTHORIZED') || raw.includes('401')) {
+        showNotice?.('登录状态已失效，请重新登录后再试', 'error')
+      } else if (raw.includes('AI_WORKSPACE_NOT_FOUND') || raw.includes('404')) {
+        showNotice?.('工作区不存在，或当前账号无权访问', 'error')
+      } else if (raw.includes('429')) {
+        showNotice?.('操作太频繁，请稍后再试', 'error')
+      } else if (raw.includes('AI_REQUEST_ID_USED') || raw.includes('409')) {
+        showNotice?.('这次完善请求已处理，请重新点击', 'error')
+      } else if (raw.includes('502')) {
+        showNotice?.('AI 服务暂时不可用，本次预扣会由后端自动退回', 'error')
+      } else if (raw.includes('400') || raw.includes('VALIDATION_ERROR')) {
+        showNotice?.(promptOptimizeValidationMessage(error), 'error')
+      } else {
+        showNotice?.(`优化失败：${friendlyError(error)}`, 'error')
+      }
+    } finally {
+      promptOptimizeInFlightRef.current = false
+      setPromptOptimizing(false)
+    }
+  }
+
+  function undoPromptOptimize() {
+    if (promptOptimizeUndo === null) return
+    setInput(promptOptimizeUndo.before)
+    setPromptOptimizeUndo(null)
+    window.requestAnimationFrame(() => composeTextareaRef.current?.focus())
+  }
+
+  useEffect(() => {
+    if (promptOptimizeUndo && input !== promptOptimizeUndo.optimized) setPromptOptimizeUndo(null)
+  }, [input, promptOptimizeUndo])
 
   function openSubscriptionWindow() {
     window.open('/subscription', '_blank', 'noopener,noreferrer')
@@ -4476,10 +4501,17 @@ export function AiProjectEditorPage({
         force: Boolean(options.reload || shouldRenewPreviewToken(nextWorkspaceId)),
       })
       rememberPreviewToken(nextWorkspaceId, preview)
-      setPreviewDataRuntime(previewDataRuntimeFromToken(preview))
-      setPreviewVersion(`${nextWorkspaceId}:${preview.preview_token}`)
       const nextEntryUrl = previewEntryUrlFromToken(preview, nextWorkspaceId)
       const currentEntryUrl = previewEntryUrlRef.current
+      if (!currentEntryUrl) {
+        const availability = await probeAiWorkspacePreviewEntry(nextWorkspaceId, preview.preview_token)
+        if (availability === 'missing') {
+          if (!previewEntryUrlRef.current) clearPreviewState('')
+          return
+        }
+      }
+      setPreviewDataRuntime(previewDataRuntimeFromToken(preview))
+      setPreviewVersion(`${nextWorkspaceId}:${preview.preview_token}`)
       const entryChanged = Boolean(currentEntryUrl && currentEntryUrl !== nextEntryUrl)
       if (!currentEntryUrl || options.reload || entryChanged) {
         previewEntryUrlRef.current = nextEntryUrl
@@ -4489,6 +4521,10 @@ export function AiProjectEditorPage({
       setPreviewError('')
       schedulePreviewRefresh(nextWorkspaceId, preview.expires_in_seconds)
     } catch (error) {
+      if (isMissingAiWorkspacePreviewEntry(error) && !previewEntryUrlRef.current) {
+        clearPreviewState('')
+        return
+      }
       const message = friendlyError(error)
       if (!options.silent && !previewEntryUrlRef.current) {
         setPreviewEntryUrl('')
@@ -4659,7 +4695,7 @@ export function AiProjectEditorPage({
     }
     setActiveView('preview')
     setWorkspaceTutorialSource(null)
-    modelTierManuallySelectedRef.current = false
+    reasoningManuallySelectedRef.current = false
     clearPreviewRefreshTimer()
     clearPreviewReloadTimer()
     clearPreviewTokenState()
@@ -5814,7 +5850,7 @@ export function AiProjectEditorPage({
     if (conversationIntroTimerRef.current !== null) window.clearTimeout(conversationIntroTimerRef.current)
     setContextMenuOpen(false)
     setImageMenuOpen(false)
-    setModelMenuOpen(false)
+    setReasoningMenuOpen(false)
     setConversationIntroExiting(true)
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
     conversationIntroTimerRef.current = window.setTimeout(() => {
@@ -5896,21 +5932,17 @@ export function AiProjectEditorPage({
           ))
         })
       }
-      const messageModelTier = selectedModelTier || undefined
       const messageReasoningEffort = reasoningOptions.length ? selectedReasoningEffort || undefined : undefined
       if (!streamConnected && !await waitUntilConnected(5_000)) throw new Error('工作区连接失败，请稍后重试')
       const result = await sendAiWorkspaceMessage(workspaceId, {
         prompt: finalPrompt,
-        model_tier: messageModelTier,
+        model_tier: fixedWorkspaceModelTier,
         reasoning_effort: messageReasoningEffort,
         mode: isSkillUsageWorkspace ? 'skill' : staticToolMode,
         constraints: isSkillUsageWorkspace ? '请优先把最终结果放在 outputs/ 目录。' : staticToolConstraints,
         context_paths: promptContextPaths.length ? promptContextPaths : undefined,
       })
-      const acceptedModelTier = result.model_tier || messageModelTier || ''
       const acceptedReasoningEffort = result.reasoning_effort || messageReasoningEffort || ''
-      writeWorkspaceModelTier(workspaceId, acceptedModelTier)
-      if (acceptedModelTier) setSelectedModelTier(acceptedModelTier)
       writeWorkspaceReasoningEffort(workspaceId, acceptedReasoningEffort)
       if (acceptedReasoningEffort) setSelectedReasoningEffort(acceptedReasoningEffort)
       if (typeof result.remaining_lychee_count === 'number' && Number.isFinite(result.remaining_lychee_count)) {
@@ -5935,7 +5967,7 @@ export function AiProjectEditorPage({
           const payload = await fetchAiWorkspaceModelOptions()
           applyWorkspaceModelOptions(workspaceId, payload, { forceDefaults: true })
         } catch (refreshError) {
-          setModelOptionsError(friendlyError(refreshError))
+          setReasoningOptionsError(friendlyError(refreshError))
         }
       }
       notifyError(`发送失败：${friendlyError(error)}`)
@@ -5986,6 +6018,7 @@ export function AiProjectEditorPage({
       galleryTag: isSkillAuthoringWorkspace ? '' : cachedForm?.galleryTag ?? '',
       skillCategory: isSkillAuthoringWorkspace ? cachedForm?.skillCategory || 'OTHER' : '',
       visibility: cachedForm?.visibility ?? '',
+      allowRemix: cachedForm?.allowRemix ?? false,
       ...pickPublishEntry(latestFiles),
     })
     const hasExistingCover = applyExistingPublishCover(latestProject?.cover_url)
@@ -6083,6 +6116,7 @@ export function AiProjectEditorPage({
           category: publishForm.skillCategory || undefined,
           visibility: publishForm.visibility || undefined,
           cover_path: coverPath,
+          allowRemix: publishForm.allowRemix,
         })
         : await publishAiWorkspace(workspaceId, {
           title: publishForm.title,
@@ -6092,6 +6126,7 @@ export function AiProjectEditorPage({
           source_dir: publishEntry.sourceDir,
           entry_path: publishEntry.entryPath,
           cover_path: coverPath,
+          allowRemix: publishForm.allowRemix,
         })
       setPublishResult(result)
       lastPublishedSignatureRef.current = publishSignature
@@ -6372,6 +6407,7 @@ export function AiProjectEditorPage({
                   const value = event.currentTarget.value
                   const caret = event.currentTarget.selectionStart
                   setInput(value)
+                  setPromptOptimizeUndo(null)
                   setContextCaret(caret)
                   setContextMenuOpen(canOpenContextMenu && hasActiveContextTrigger(value, caret))
                 }}
@@ -6487,6 +6523,31 @@ export function AiProjectEditorPage({
                           <RefreshCw className={mobilePreviewRefreshing ? 'ai-editor-spinner' : ''} size={15} aria-hidden="true" />
                           <span>刷新预览</span>
                         </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          disabled={!workspaceId || !input.trim() || running || promptOptimizing}
+                          onClick={() => {
+                            setImageMenuOpen(false)
+                            void optimizePrompt()
+                          }}
+                        >
+                          {promptOptimizing ? <Loader2 className="ai-editor-spinner" size={15} aria-hidden="true" /> : <Sparkles size={15} aria-hidden="true" />}
+                          <span>{promptOptimizing ? '优化中' : '优化提示词'}</span>
+                        </button>
+                        {promptOptimizeUndo !== null ? (
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setImageMenuOpen(false)
+                              undoPromptOptimize()
+                            }}
+                          >
+                            <ArrowLeft size={15} aria-hidden="true" />
+                            <span>撤销优化</span>
+                          </button>
+                        ) : null}
                       </>
                     ) : null}
                     <label role="menuitem">
@@ -6532,89 +6593,61 @@ export function AiProjectEditorPage({
                   </div>
                 ) : null}
               </div>
-              {modelOptions.length ? (
-                <div className="ai-editor-model-tier" ref={modelTierRef}>
+              {reasoningOptions.length ? (
+                <div className="ai-editor-model-tier" ref={reasoningMenuRef}>
                   <button
                     type="button"
                     className="ai-editor-model-tier-button"
-                    aria-haspopup="dialog"
-                    aria-expanded={modelMenuOpen}
-                    aria-label="选择模型"
-                    onClick={() => setModelMenuOpen((open) => !open)}
+                    aria-haspopup="listbox"
+                    aria-expanded={reasoningMenuOpen}
+                    aria-label="选择思考强度"
+                    onClick={() => setReasoningMenuOpen((open) => !open)}
                   >
-                    <span>{selectedModelOption?.label ?? '模型'}</span>
+                    <span>{selectedReasoningOption?.label ?? '平衡'}</span>
                     <ChevronDown size={14} aria-hidden="true" />
                   </button>
-                  {modelMenuOpen ? (
-                    <div className="ai-editor-model-tier-menu" role="dialog" aria-label="模型和推理强度">
-                      {reasoningOptions.length ? (
-                        <section className="ai-editor-reasoning-slider" aria-labelledby="ai-editor-reasoning-slider-title">
-                          <header>
-                            <strong id="ai-editor-reasoning-slider-title">推理强度</strong>
-                          </header>
-                          <input
-                            type="range"
-                            min={0}
-                            max={Math.max(0, reasoningOptions.length - 1)}
-                            step={1}
-                            value={selectedReasoningIndex}
-                            aria-label="推理强度"
-                            aria-valuetext={selectedReasoningOption?.label}
-                            style={{
-                              '--ai-reasoning-progress': `${reasoningOptions.length > 1 ? selectedReasoningIndex / (reasoningOptions.length - 1) * 100 : 100}%`,
-                            } as CSSProperties}
-                            onChange={(event) => {
-                              const option = reasoningOptions[Number(event.currentTarget.value)]
-                              if (!option) return
-                              modelTierManuallySelectedRef.current = true
+                  {reasoningMenuOpen ? (
+                    <div className="ai-editor-reasoning-menu" role="listbox" aria-label="思考强度">
+                      <strong>思考强度</strong>
+                      {reasoningOptions.map((option) => {
+                        const active = option.effort === selectedReasoningEffort
+                        return (
+                          <button
+                            type="button"
+                            className={active ? 'is-active' : ''}
+                            role="option"
+                            aria-selected={active}
+                            data-hint={option.description || undefined}
+                            key={option.effort}
+                            onClick={() => {
+                              reasoningManuallySelectedRef.current = true
                               writeWorkspaceReasoningEffort(workspaceId, option.effort)
                               setSelectedReasoningEffort(option.effort)
+                              setReasoningMenuOpen(false)
                             }}
-                          />
-                          <div
-                            className="ai-editor-reasoning-slider-labels"
-                            style={{ gridTemplateColumns: `repeat(${reasoningOptions.length}, minmax(0, 1fr))` }}
-                            aria-hidden="true"
                           >
-                            {reasoningOptions.map((option) => <span key={option.effort}>{option.label}</span>)}
-                          </div>
-                        </section>
-                      ) : null}
-                      <section className="ai-editor-model-option-group" aria-labelledby="ai-editor-model-group-title">
-                        <strong id="ai-editor-model-group-title">模型</strong>
-                        <div role="listbox" aria-label="模型">
-                          {modelOptions.map((option) => {
-                            const active = option.tier === selectedModelTier
-                            return (
-                              <button
-                                type="button"
-                                className={active ? 'is-active' : ''}
-                                role="option"
-                                aria-selected={active}
-                                key={option.tier}
-                                onClick={() => {
-                                  if (hasStartedConversation && option.tier !== selectedModelTier) {
-                                    showNotice?.('在对话中途切换模型可能影响上下文表现')
-                                  }
-                                  modelTierManuallySelectedRef.current = true
-                                  writeWorkspaceModelTier(workspaceId, option.tier)
-                                  setSelectedModelTier(option.tier)
-                                }}
-                              >
-                                <span className="ai-editor-model-option-copy">
-                                  <b>{option.label}</b>
-                                </span>
-                                {active ? <Check size={15} aria-hidden="true" /> : null}
-                              </button>
-                            )
-                          })}
-                        </div>
-                      </section>
+                            <span>{option.label}</span>
+                            {active ? <Check size={15} aria-hidden="true" /> : null}
+                          </button>
+                        )
+                      })}
                     </div>
                   ) : null}
                 </div>
-              ) : modelOptionsError ? (
-                <span className="ai-editor-model-error" title={modelOptionsError}>模型档位读取失败</span>
+              ) : reasoningOptionsError ? (
+                <span className="ai-editor-model-error" title={reasoningOptionsError}>思考强度读取失败</span>
+              ) : null}
+              <button
+                type="button"
+                className="ai-editor-prompt-optimize"
+                disabled={!workspaceId || !input.trim() || running || promptOptimizing}
+                onClick={() => void optimizePrompt()}
+              >
+                {promptOptimizing ? <Loader2 className="ai-editor-spinner" size={15} aria-hidden="true" /> : <Sparkles size={15} aria-hidden="true" />}
+                <span>{promptOptimizing ? '优化中' : '优化提示词'}</span>
+              </button>
+              {promptOptimizeUndo !== null ? (
+                <button type="button" className="ai-editor-prompt-undo" onClick={undoPromptOptimize}>撤销</button>
               ) : null}
             </span>
             <span className="ai-editor-compose-actions">
@@ -6661,7 +6694,7 @@ export function AiProjectEditorPage({
         onPointerDown={beginResize}
       />
 
-      <main ref={workspaceRef} className="ai-editor-workspace">
+      <main ref={workspaceRef} className={`ai-editor-workspace${workspaceFullscreen ? ' is-fullscreen' : ''}`}>
         <header className="ai-editor-toolbar">
           <div className="ai-editor-toolbar-left">
             {showConversationStarterContent ? (
@@ -6730,11 +6763,11 @@ export function AiProjectEditorPage({
           <div className="ai-editor-toolbar-right">
             <button
               type="button"
-              aria-label={workspaceFullscreen ? '退出全屏' : '全屏'}
+              aria-label="全屏"
               onClick={openFullscreen}
             >
-              {workspaceFullscreen ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
-              <span className="ai-editor-toolbar-tooltip">{workspaceFullscreen ? '退出全屏' : '全屏'}</span>
+              <Maximize2 size={18} />
+              <span className="ai-editor-toolbar-tooltip">全屏</span>
             </button>
             {!isSkillUsageWorkspace ? (
               <button
@@ -6755,6 +6788,8 @@ export function AiProjectEditorPage({
             ) : null}
           </div>
         </header>
+
+        {workspaceFullscreen ? <DraggableFullscreenExit onExit={openFullscreen} /> : null}
 
         <section className="ai-editor-canvas" aria-label="项目工作区">
           {!authReady ? (
@@ -7250,6 +7285,22 @@ export function AiProjectEditorPage({
                 })}
               </div>
             </fieldset>
+            <label className="ai-publish-remix-setting">
+              <span>
+                <strong>允许他人二创</strong>
+                <small>开启后，其他用户可以基于本次发布的源码创建自己的版本。</small>
+              </span>
+              <input
+                type="checkbox"
+                checked={publishForm.allowRemix}
+                disabled={publishing}
+                onChange={(event) => {
+                  const allowRemix = event.currentTarget.checked
+                  setPublishForm((current) => ({ ...current, allowRemix }))
+                }}
+              />
+              <i aria-hidden="true" />
+            </label>
             <div className="ai-publish-cover-wrap">
               <label
                 className={`ai-publish-cover-upload${coverDragActive ? ' is-drag-active' : ''}`}

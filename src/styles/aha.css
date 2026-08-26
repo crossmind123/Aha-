@@ -577,6 +577,14 @@ body:has(.aha-app-shell),
   text-decoration: none;
 }
 
+.aha-token-metric {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--aha-muted);
+  white-space: nowrap;
+}
+
 .aha-community-card {
   cursor: default;
 }
@@ -1303,6 +1311,22 @@ body:has(.aha-app-shell),
   color: var(--aha-red);
 }
 
+.aha-work-actions > .aha-token-metric {
+  min-height: 38px;
+  gap: 7px;
+  padding: 0 13px;
+  border-radius: 999px;
+  background: #f5f5f7;
+  color: #44464d;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.aha-work-actions .aha-remix-button:disabled {
+  cursor: wait;
+  opacity: 0.62;
+}
+
 .aha-work-published {
   display: inline-flex;
   align-items: center;
@@ -1329,6 +1353,26 @@ body:has(.aha-app-shell),
   border-bottom: 1px solid var(--aha-line);
   color: #44464d;
   line-height: 1.8;
+}
+
+.aha-remix-source {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 14px 24px;
+  border-bottom: 1px solid var(--aha-line);
+  color: var(--aha-muted);
+  font-size: 14px;
+}
+
+.aha-remix-source a {
+  color: var(--aha-ink);
+  font-weight: 750;
+  text-decoration: none;
+}
+
+.aha-remix-source a:hover {
+  text-decoration: underline;
 }
 
 .aha-comments {
@@ -4754,16 +4798,24 @@ body:has(.aha-app-shell),
   color: var(--aha-legacy-red);
 }
 
+.subscription-account-panel {
+  overflow: hidden;
+  border: 1px solid rgba(25, 26, 31, 0.1);
+  border-radius: var(--subscription-radius);
+  background: rgba(255, 255, 255, 0.94);
+  box-shadow: 0 22px 56px rgba(28, 25, 22, 0.07);
+}
+
 .subscription-overview-card {
   display: grid;
   grid-template-columns: minmax(160px, .92fr) minmax(280px, 1.35fr) minmax(240px, 1.12fr) minmax(150px, .78fr);
   gap: 0;
   min-height: clamp(148px, 15vh, 188px);
   padding: clamp(26px, 2.2vw, 34px) clamp(24px, 2.2vw, 34px) clamp(34px, 2.9vw, 48px);
-  border: 1px solid rgba(25, 26, 31, 0.1);
-  border-radius: var(--subscription-radius);
+  border: 0;
+  border-radius: 0;
   background: rgba(255, 255, 255, 0.92);
-  box-shadow: 0 22px 56px rgba(28, 25, 22, 0.07);
+  box-shadow: none;
 }
 
 .subscription-overview-card > div {
@@ -4867,6 +4919,135 @@ body:has(.aha-app-shell),
   border-radius: 999px;
   background: rgba(255, 59, 48, 0.08);
   font-size: clamp(17px, 1.12vw, 22px);
+}
+
+.subscription-referral-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: clamp(18px, 2vw, 34px);
+  padding: clamp(22px, 2vw, 30px) clamp(24px, 2.2vw, 36px);
+  border: 0;
+  border-top: 1px solid rgba(25, 26, 31, 0.08);
+  border-radius: 0;
+  background:
+    radial-gradient(circle at 8% 12%, rgba(255, 187, 58, 0.16), transparent 34%),
+    rgba(255, 255, 255, 0.94);
+  box-shadow: none;
+}
+
+.subscription-referral-main {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.subscription-referral-icon {
+  width: 48px;
+  height: 48px;
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  border-radius: 15px;
+  color: #a96608;
+  background: rgba(255, 184, 49, 0.18);
+}
+
+.subscription-referral-main > div {
+  min-width: 0;
+  display: grid;
+  gap: 5px;
+}
+
+.subscription-referral-main span,
+.subscription-referral-main p,
+.subscription-referral-stats em {
+  color: #777982;
+  font-size: 13px;
+  font-style: normal;
+}
+
+.subscription-referral-main h2 {
+  margin: 0;
+  color: #17181d;
+  font-size: clamp(18px, 1.25vw, 22px);
+  line-height: 1.3;
+}
+
+.subscription-referral-main p {
+  margin: 0;
+  line-height: 1.45;
+}
+
+.subscription-referral-stats {
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+}
+
+.subscription-referral-stats > span {
+  min-width: 116px;
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  align-items: center;
+  gap: 3px 7px;
+  padding: 11px 13px;
+  border-radius: 14px;
+  background: rgba(245, 245, 246, 0.88);
+}
+
+.subscription-referral-stats svg,
+.subscription-referral-stats img {
+  width: 18px;
+  height: 18px;
+  grid-row: 1 / 3;
+}
+
+.subscription-referral-stats strong {
+  color: #202126;
+  font-size: 18px;
+  font-family: Georgia, 'Times New Roman', serif;
+}
+
+.subscription-referral-actions {
+  display: flex;
+  gap: 9px;
+}
+
+.subscription-referral-actions button {
+  min-height: 42px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0 16px;
+  border: 1px solid rgba(25, 26, 31, 0.12);
+  border-radius: 13px;
+  color: #202126;
+  background: #fff;
+  font-weight: 760;
+  cursor: pointer;
+  transition: border-color 160ms ease, background-color 160ms ease, color 160ms ease, transform 160ms ease;
+}
+
+.subscription-referral-actions button:not(:disabled):hover {
+  transform: translateY(-1px);
+}
+
+.subscription-referral-actions button:not(:disabled):active {
+  transform: translateY(0) scale(0.98);
+}
+
+.subscription-referral-actions button:first-child {
+  border-color: #17181d;
+  color: #fff;
+  background: #17181d;
+}
+
+.subscription-referral-actions button:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
 }
 
 .subscription-overview-plan button {
@@ -5317,6 +5498,14 @@ body:has(.aha-app-shell),
   .subscription-overview-card > div:first-child {
     padding-top: 0;
     border-top: 0;
+  }
+
+  .subscription-referral-card {
+    grid-template-columns: 1fr;
+  }
+
+  .subscription-referral-actions button {
+    flex: 1;
   }
 }
 
@@ -6057,6 +6246,7 @@ body:has(.aha-app-shell),
 
 :root[data-theme="night"] .aha-work-actions button,
 :root[data-theme="night"] .aha-work-actions a,
+:root[data-theme="night"] .aha-work-actions > .aha-token-metric,
 :root[data-theme="night"] .aha-error-state button,
 :root[data-theme="night"] .aha-author-card a,
 :root[data-theme="night"] .aha-immersive button {
@@ -6071,8 +6261,13 @@ body:has(.aha-app-shell),
 }
 
 :root[data-theme="night"] .aha-work-description,
+:root[data-theme="night"] .aha-remix-source,
 :root[data-theme="night"] .aha-idea-body {
   color: #d8d2cb;
+}
+
+:root[data-theme="night"] .aha-remix-source a {
+  color: #f5f2ec;
 }
 
 :root[data-theme="night"] .aha-skill-readme {
@@ -6225,6 +6420,8 @@ body:has(.aha-app-shell),
 :root[data-theme="night"] .aha-main-surface .subscription-plan-title h3,
 :root[data-theme="night"] .aha-main-surface .subscription-price strong,
 :root[data-theme="night"] .subscription-overview-card strong,
+:root[data-theme="night"] .subscription-referral-main h2,
+:root[data-theme="night"] .subscription-referral-stats strong,
 :root[data-theme="night"] .subscription-trust-row strong {
   color: #f5f2ec;
 }
@@ -6237,6 +6434,9 @@ body:has(.aha-app-shell),
 :root[data-theme="night"] .aha-main-surface .subscription-plan-tagline,
 :root[data-theme="night"] .subscription-overview-card span,
 :root[data-theme="night"] .subscription-overview-card em,
+:root[data-theme="night"] .subscription-referral-main span,
+:root[data-theme="night"] .subscription-referral-main p,
+:root[data-theme="night"] .subscription-referral-stats em,
 :root[data-theme="night"] .subscription-tabs button,
 :root[data-theme="night"] .subscription-head-actions button,
 :root[data-theme="night"] .subscription-trust-row,
@@ -6248,6 +6448,7 @@ body:has(.aha-app-shell),
 :root[data-theme="night"] .feedback-upload,
 :root[data-theme="night"] .feedback-contact input,
 :root[data-theme="night"] .subscription-overview-card,
+:root[data-theme="night"] .subscription-referral-card,
 :root[data-theme="night"] .aha-main-surface .subscription-plan-card,
 :root[data-theme="night"] .aha-main-surface .subscription-custom-buy,
 :root[data-theme="night"] .legal-document,
@@ -6258,6 +6459,31 @@ body:has(.aha-app-shell),
   border-color: rgba(245, 242, 236, 0.12);
   background: rgba(24, 26, 31, 0.9);
   box-shadow: 0 22px 58px rgba(0, 0, 0, 0.28);
+}
+
+:root[data-theme="night"] .subscription-account-panel {
+  border-color: rgba(245, 242, 236, 0.12);
+  background: rgba(24, 26, 31, 0.9);
+  box-shadow: 0 22px 58px rgba(0, 0, 0, 0.28);
+}
+
+:root[data-theme="night"] .subscription-account-panel .subscription-referral-card {
+  border-top-color: rgba(245, 242, 236, 0.1);
+}
+
+:root[data-theme="night"] .subscription-referral-stats > span {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+:root[data-theme="night"] .subscription-referral-actions button {
+  border-color: rgba(245, 242, 236, 0.16);
+  color: #f5f2ec;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+:root[data-theme="night"] .subscription-referral-actions button:first-child {
+  color: #17181d;
+  background: #f5f2ec;
 }
 
 :root[data-theme="night"] .aha-app-shell:has(.subscription-page),
@@ -8217,6 +8443,40 @@ body:has(.aha-app-shell),
 
   .aha-main-surface .subscription-overview-card {
     display: none;
+  }
+
+  .aha-main-surface .subscription-account-panel {
+    overflow: visible;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  .aha-main-surface .subscription-referral-card {
+    gap: 18px;
+    margin-top: 12px;
+    padding: 20px;
+    border: 1px solid rgba(25, 26, 31, 0.1);
+    border-radius: 22px;
+    box-shadow: 0 18px 48px rgba(28, 25, 22, 0.06);
+  }
+
+  .aha-main-surface .subscription-referral-main {
+    align-items: flex-start;
+  }
+
+  .aha-main-surface .subscription-referral-main p {
+    font-size: 12px;
+  }
+
+  .aha-main-surface .subscription-referral-stats {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .aha-main-surface .subscription-referral-stats > span {
+    min-width: 0;
   }
 
   .aha-main-surface .subscription-plans-section {

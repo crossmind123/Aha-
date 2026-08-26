@@ -194,6 +194,12 @@ type ApiUserProfile = {
   membership?: PaymentMembership | null
 }
 
+export type InviteReward = {
+  type: 'USER_REFERRAL' | 'CAMPAIGN' | (string & {})
+  accepted: boolean
+  rewardLychee: number
+}
+
 type AuthSessionResponse = {
   accessToken?: string
   access_token?: string
@@ -202,6 +208,26 @@ type AuthSessionResponse = {
   accessTokenExpireAt?: string
   access_token_expire_at?: string
   user?: ApiUserProfile
+  inviteReward?: InviteReward | null
+}
+
+export type RegisterResult = {
+  user: UserMe
+  inviteReward: InviteReward | null
+}
+
+export type ReferralInfo = {
+  code: string
+  inviteUrl: string
+  rewardLycheePerUser: number
+  successfulInviteCount: number
+  totalEarnedLychee: number
+}
+
+export type AnalyticsEventInput = {
+  eventName: string
+  pageKey: string
+  source?: string
 }
 
 function isAuthSessionResponse(response: AuthSessionResponse | ApiUserProfile): response is AuthSessionResponse {
@@ -308,6 +334,16 @@ export type CreatorWorkResponse = {
   visibility: 'PUBLIC' | 'PRIVATE' | string
   consumedLychee: number
   consumed_lychee?: number
+  totalConsumedTokens?: number | null
+  total_consumed_tokens?: number | null
+  allowRemix?: boolean
+  allow_remix?: boolean
+  remixAvailable?: boolean
+  remix_available?: boolean
+  remixCount?: number
+  remix_count?: number
+  remixedFrom?: RemixedFrom | null
+  remixed_from?: RemixedFrom | null
   grossRevenueCents: number
   gross_revenue_cents?: number
   platformCostCents: number
@@ -486,6 +522,16 @@ export type ApiPostAiTool = {
   coverUrl?: string | null
   score_summary?: WorkScoreSummary | null
   scoreSummary?: WorkScoreSummary | null
+  totalConsumedTokens?: number | null
+  total_consumed_tokens?: number | null
+  allowRemix?: boolean
+  allow_remix?: boolean
+  remixAvailable?: boolean
+  remix_available?: boolean
+  remixCount?: number
+  remix_count?: number
+  remixedFrom?: RemixedFrom | null
+  remixed_from?: RemixedFrom | null
 }
 
 export type ApiPostAiSkill = {
@@ -516,6 +562,24 @@ export type ApiPostAiSkill = {
   updatedAt?: string | null
   score_summary?: WorkScoreSummary | null
   scoreSummary?: WorkScoreSummary | null
+  totalConsumedTokens?: number | null
+  total_consumed_tokens?: number | null
+  allowRemix?: boolean
+  allow_remix?: boolean
+  remixAvailable?: boolean
+  remix_available?: boolean
+  remixCount?: number
+  remix_count?: number
+  remixedFrom?: RemixedFrom | null
+  remixed_from?: RemixedFrom | null
+}
+
+export type RemixedFrom = {
+  workType: 'AI_TOOL' | 'AI_SKILL' | (string & {})
+  workId: string
+  versionId: string
+  title: string
+  authorUserId: number
 }
 
 export type ApiPost = {
@@ -565,6 +629,16 @@ export type ApiPost = {
   updated_at?: string
   like_count?: number
   likeCount?: number
+  totalConsumedTokens?: number | null
+  total_consumed_tokens?: number | null
+  allowRemix?: boolean
+  allow_remix?: boolean
+  remixAvailable?: boolean
+  remix_available?: boolean
+  remixCount?: number
+  remix_count?: number
+  remixedFrom?: RemixedFrom | null
+  remixed_from?: RemixedFrom | null
   favorite_count?: number
   comment_count?: number
   commentCount?: number
@@ -1278,6 +1352,17 @@ function cleanText(value: unknown) {
 
 function cleanNumber(value: unknown, fallback: number) {
   return typeof value === 'number' && Number.isFinite(value) ? value : fallback
+}
+
+function cleanBoolean(value: unknown, fallback = false) {
+  if (typeof value === 'boolean') return value
+  if (typeof value === 'number') return value !== 0
+  if (typeof value === 'string') {
+    const normalized = value.trim().toLowerCase()
+    if (normalized === 'true' || normalized === '1') return true
+    if (normalized === 'false' || normalized === '0' || normalized === '') return false
+  }
+  return fallback
 }
 
 function enumKey(value: unknown) {
@@ -2284,6 +2369,10 @@ function invalidateUserCaches() {
   removeCacheByMatch([`${USER_ME_CACHE_NAME}:`, 'my-posts:', 'my-liked-posts:', 'liked-post-ids:', 'html-draft-sessions:'])
 }
 
+export function invalidateCreatorWorksCache() {
+  removeCacheByMatch(['creator-works-v3'])
+}
+
 function likedPostIdsCacheKey() {
   return cacheKey('liked-post-ids')
 }
@@ -2672,7 +2761,7 @@ export async function resetPasswordRequest(phone: string, smsCode: string, newPa
   })
 }
 
-export async function registerRequest(phone: string, password: string, captchaToken: string, displayName?: string, smsCode?: string, inviteCode?: string): Promise<UserMe> {
+export async function registerRequest(phone: string, password: string, captchaToken: string, displayName?: string, smsCode?: string, inviteCode?: string): Promise<RegisterResult> {
   const data = new FormData()
   data.append('phone', phone)
   data.append('password', password)
@@ -2694,7 +2783,43 @@ export async function registerRequest(phone: string, password: string, captchaTo
     auth: false,
     body: data,
   })) as AuthSessionResponse
-  return finishAuthResponse(session)
+  const user = await finishAuthResponse(session)
+  return {
+    user,
+    inviteReward: session.inviteReward ?? null,
+  }
+}
+
+export async function fetchMyReferral(): Promise<ReferralInfo> {
+  const payload = await apiFetch('/api/users/me/referral')
+  if (!isRecord(payload)) throw new Error('REFERRAL_RESPONSE_INVALID')
+  const inviteUrlValue = payload.inviteUrl ?? payload.invite_url
+  const codeValue = payload.code
+  const inviteUrl = typeof inviteUrlValue === 'string' ? inviteUrlValue.trim() : ''
+  const code = typeof codeValue === 'string' ? codeValue.trim() : ''
+  if (!inviteUrl || !code) throw new Error('REFERRAL_RESPONSE_INVALID')
+  const readNumber = (...keys: string[]) => {
+    for (const key of keys) {
+      const value = payload[key]
+      if (typeof value === 'number' && Number.isFinite(value)) return value
+    }
+    return 0
+  }
+  return {
+    code,
+    inviteUrl,
+    rewardLycheePerUser: readNumber('rewardLycheePerUser', 'reward_lychee_per_user'),
+    successfulInviteCount: readNumber('successfulInviteCount', 'successful_invite_count'),
+    totalEarnedLychee: readNumber('totalEarnedLychee', 'total_earned_lychee'),
+  }
+}
+
+export async function recordAnalyticsEvent(input: AnalyticsEventInput): Promise<void> {
+  await apiFetch('/api/analytics/events', {
+    method: 'POST',
+    auth: 'optional',
+    body: JSON.stringify(input),
+  })
 }
 
 export async function updatePost(postId: string, body: UpdatePostInput): Promise<ApiPost> {
@@ -3105,6 +3230,11 @@ function normalizeCreatorWork(raw: CreatorWorkResponse): CreatorWorkResponse {
     workType: cleanText(raw.workType ?? raw.work_type) || 'AI_TOOL',
     visibility: raw.visibility || 'PRIVATE',
     consumedLychee: cleanNumber(raw.consumedLychee ?? raw.consumed_lychee, 0),
+    totalConsumedTokens: raw.totalConsumedTokens ?? raw.total_consumed_tokens ?? null,
+    allowRemix: cleanBoolean(raw.allowRemix ?? raw.allow_remix),
+    remixAvailable: cleanBoolean(raw.remixAvailable ?? raw.remix_available),
+    remixCount: cleanNumber(raw.remixCount ?? raw.remix_count, 0),
+    remixedFrom: raw.remixedFrom ?? raw.remixed_from ?? null,
     grossRevenueCents: cleanNumber(raw.grossRevenueCents ?? raw.gross_revenue_cents, 0),
     platformCostCents: cleanNumber(raw.platformCostCents ?? raw.platform_cost_cents, 0),
     profitCents: cleanNumber(raw.profitCents ?? raw.profit_cents, 0),
@@ -3191,7 +3321,7 @@ export async function fetchCreatorWorks(params: CreatorWorksParams = {}): Promis
     page,
     size,
   })
-  const key = cacheKey('creator-works-v2', { query })
+  const key = cacheKey('creator-works-v3', { query })
   const loader = async () => {
     const value = normalizePageResponse<CreatorWorkResponse>(await apiFetch(`/api/creator/me/works?${query}`), page, size)
     return { ...value, items: value.items.map(normalizeCreatorWork).filter((item) => item.toolId) }

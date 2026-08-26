@@ -1,14 +1,16 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Check, ChevronLeft, ChevronRight, X } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Check, ChevronLeft, ChevronRight, Copy, Gift, Share2, Users, X } from 'lucide-react'
 import {
   ACCOUNT_BALANCE_CHANGED_EVENT,
   createLycheePaymentOrder,
   createMembershipPaymentOrder,
   fetchLycheeProducts,
   fetchMe,
+  fetchMyReferral,
   fetchPaymentOrder,
   fetchPaymentPlans,
   getToken,
+  recordAnalyticsEvent,
   type LycheeProduct,
   type LycheeProductsResponse,
   type PayChannel,
@@ -16,12 +18,14 @@ import {
   type PaymentOrderStatus,
   type PaymentPlan,
   type PaymentPlansResponse,
+  type ReferralInfo,
   type UserMe,
 } from './lib/api'
 import { SendSpinner } from './SendSpinner'
 import { AhaToast, type AhaToastKind } from './AhaToast'
 
 type PaymentStep = 'confirm' | 'qr' | 'redirecting' | 'success' | 'failed'
+type ReferralAction = 'share' | 'copy' | null
 
 type PaymentSelection =
   | { kind: 'membership'; plan: PaymentPlan }
@@ -363,6 +367,10 @@ export function SubscriptionPage() {
   const [user, setUser] = useState<UserMe | null>(null)
   const [plansData, setPlansData] = useState<PaymentPlansResponse | null>(null)
   const [lycheeProducts, setLycheeProducts] = useState<LycheeProductsResponse | null>(null)
+  const [referral, setReferral] = useState<ReferralInfo | null>(null)
+  const [referralLoading, setReferralLoading] = useState(true)
+  const [referralAction, setReferralAction] = useState<ReferralAction>(null)
+  const [referralCopied, setReferralCopied] = useState(false)
   const [loadingData, setLoadingData] = useState(true)
   const [loadError, setLoadError] = useState('')
   const [customLychee, setCustomLychee] = useState(0)
@@ -374,6 +382,11 @@ export function SubscriptionPage() {
   const [paymentError, setPaymentError] = useState('')
   const [toast, setToast] = useState<{ text: string; kind: AhaToastKind } | null>(null)
   const [qrDataUrl, setQrDataUrl] = useState('')
+  const referralCopiedTimerRef = useRef<number | null>(null)
+
+  useEffect(() => () => {
+    if (referralCopiedTimerRef.current !== null) window.clearTimeout(referralCopiedTimerRef.current)
+  }, [])
 
   function showToast(text: string, kind: AhaToastKind = 'status') {
     setToast({ text, kind })
@@ -389,24 +402,29 @@ export function SubscriptionPage() {
 
   const loadAccountAndPaymentData = useCallback(async (options: { silent?: boolean; forceUser?: boolean } = {}) => {
     if (!options.silent) setLoadingData(true)
+    if (!options.silent) setReferralLoading(true)
     setLoadError('')
     if (!getToken()) {
       setUser(null)
       setPlansData(null)
       setLycheeProducts(null)
+      setReferral(null)
       setLoadError('请先登录后再购买订阅或灵感')
       if (!options.silent) setLoadingData(false)
+      if (!options.silent) setReferralLoading(false)
       return
     }
     try {
-      const [nextUser, nextPlans, nextProducts] = await Promise.all([
+      const [nextUser, nextPlans, nextProducts, nextReferral] = await Promise.all([
         fetchMe({ force: options.forceUser }),
         fetchPaymentPlans(),
         fetchLycheeProducts(),
+        fetchMyReferral().catch(() => null),
       ])
       setUser(nextUser)
       setPlansData(nextPlans)
       setLycheeProducts(nextProducts)
+      setReferral(nextReferral)
       setCustomLychee((current) => reconcileLycheeSelection(current, nextProducts))
     } catch (error) {
       const rawMessage = error instanceof Error ? error.message : String(error)
@@ -414,10 +432,12 @@ export function SubscriptionPage() {
         setUser(null)
         setPlansData(null)
         setLycheeProducts(null)
+        setReferral(null)
       }
       setLoadError(paymentErrorMessage(error))
     } finally {
       if (!options.silent) setLoadingData(false)
+      if (!options.silent) setReferralLoading(false)
     }
   }, [])
 
@@ -455,6 +475,118 @@ export function SubscriptionPage() {
       return
     }
     window.location.href = '/'
+  }
+
+  async function ensureReferralInfo() {
+    if (referral?.inviteUrl) return referral
+    if (referralLoading) {
+      showToast('邀请链接正在准备，请稍候')
+      return null
+    }
+    setReferralLoading(true)
+    try {
+      const nextReferral = await fetchMyReferral()
+      setReferral(nextReferral)
+      return nextReferral
+    } catch (error) {
+      showToast(paymentErrorMessage(error) || '邀请信息读取失败，请稍后再试', 'error')
+      return null
+    } finally {
+      setReferralLoading(false)
+    }
+  }
+
+  async function writeClipboardText(value: string) {
+    if (navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(value)
+        return true
+      } catch {
+        // 在不支持 Clipboard API 的浏览器中继续使用兼容复制。
+      }
+    }
+    const textarea = document.createElement('textarea')
+    textarea.value = value
+    textarea.setAttribute('readonly', '')
+    textarea.style.position = 'fixed'
+    textarea.style.opacity = '0'
+    textarea.style.pointerEvents = 'none'
+    document.body.appendChild(textarea)
+    textarea.select()
+    textarea.setSelectionRange(0, value.length)
+    let copied = false
+    try {
+      copied = document.execCommand('copy')
+    } finally {
+      textarea.remove()
+    }
+    return copied
+  }
+
+  function showReferralCopied() {
+    setReferralCopied(true)
+    if (referralCopiedTimerRef.current !== null) window.clearTimeout(referralCopiedTimerRef.current)
+    referralCopiedTimerRef.current = window.setTimeout(() => {
+      setReferralCopied(false)
+      referralCopiedTimerRef.current = null
+    }, 2200)
+  }
+
+  async function copyReferralLink(preloadedReferral?: ReferralInfo, manageAction = true) {
+    if (manageAction && referralAction) return false
+    if (manageAction) setReferralAction('copy')
+    const nextReferral = preloadedReferral ?? await ensureReferralInfo()
+    if (!nextReferral?.inviteUrl) {
+      if (manageAction) setReferralAction(null)
+      return false
+    }
+    try {
+      const copied = await writeClipboardText(nextReferral.inviteUrl)
+      if (!copied) throw new Error('CLIPBOARD_WRITE_FAILED')
+      showReferralCopied()
+      showToast('邀请链接已复制')
+      void recordAnalyticsEvent({
+        eventName: 'REFERRAL_LINK_SHARED',
+        pageKey: 'my_referral',
+        source: 'copy_link',
+      }).catch(() => undefined)
+      return true
+    } catch {
+      showToast('复制失败，请稍后再试', 'error')
+      return false
+    } finally {
+      if (manageAction) setReferralAction(null)
+    }
+  }
+
+  async function shareReferral() {
+    if (referralAction) return
+    setReferralAction('share')
+    try {
+      const nextReferral = await ensureReferralInfo()
+      if (!nextReferral?.inviteUrl) return
+      if (typeof navigator.share !== 'function') {
+        await copyReferralLink(nextReferral, false)
+        return
+      }
+      await navigator.share({
+        title: 'Aha！灵光一现',
+        text: `邀请好友，双方各得 ${formatNumber(nextReferral.rewardLycheePerUser)} 灵感`,
+        url: nextReferral.inviteUrl,
+      })
+      showToast('邀请已分享')
+      void recordAnalyticsEvent({
+        eventName: 'REFERRAL_LINK_SHARED',
+        pageKey: 'my_referral',
+        source: 'system_share',
+      }).catch(() => undefined)
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'AbortError') return
+      const nextReferral = referral?.inviteUrl ? referral : await ensureReferralInfo()
+      if (nextReferral) await copyReferralLink(nextReferral, false)
+    } finally {
+      setReferralAction(null)
+    }
   }
 
   function openPlanOrder(plan: PaymentPlan) {
@@ -668,6 +800,7 @@ export function SubscriptionPage() {
         {plansData && !payConfigured ? <AhaToast kind="error" variant="inline">支付暂不可用</AhaToast> : null}
         {loadingData ? <SendSpinner className="subscription-loading" label="正在读取账户" showLabel /> : null}
 
+        <div className="subscription-account-panel">
         <section className="subscription-overview-card" aria-label="当前订阅">
           <div className="subscription-overview-plan">
             <span className="subscription-overview-icon is-plan"><OverviewGlyph kind="plan" /></span>
@@ -704,6 +837,32 @@ export function SubscriptionPage() {
             </div>
           </div>
         </section>
+
+        <section className="subscription-referral-card" aria-label="好友邀请">
+          <div className="subscription-referral-main">
+            <span className="subscription-referral-icon"><Gift size={24} /></span>
+            <div>
+              <span>好友邀请</span>
+              <h2>邀请好友，双方各得 {formatNumber(referral?.rewardLycheePerUser ?? 500)} 灵感</h2>
+              <p>把专属链接分享给朋友，对方完成注册后奖励会自动到账。</p>
+            </div>
+          </div>
+          <div className="subscription-referral-stats" aria-label="邀请统计">
+            <span><Users size={17} /><em>成功邀请</em><strong>{formatNumber(referral?.successfulInviteCount ?? 0)}</strong></span>
+            <span><img src="/inspiration.svg" alt="" aria-hidden="true" /><em>累计奖励</em><strong>{formatNumber(referral?.totalEarnedLychee ?? 0)}</strong></span>
+          </div>
+          <div className="subscription-referral-actions">
+            <button type="button" onClick={() => void shareReferral()} disabled={referralLoading || referralAction !== null}>
+              <Share2 size={17} />
+              <span>{referralLoading ? '正在准备' : referralAction === 'share' ? '正在打开' : '分享邀请'}</span>
+            </button>
+            <button type="button" onClick={() => void copyReferralLink()} disabled={referralLoading || referralAction !== null}>
+              {referralCopied ? <Check size={17} /> : <Copy size={17} />}
+              <span>{referralAction === 'copy' ? '复制中' : referralCopied ? '已复制' : '复制链接'}</span>
+            </button>
+          </div>
+        </section>
+        </div>
 
         <section className="subscription-plans-section" aria-label="选择订阅方案">
           <div className="subscription-section-head">

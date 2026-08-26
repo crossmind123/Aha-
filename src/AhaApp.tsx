@@ -7,6 +7,8 @@ import {
   Code2,
   Compass,
   CreditCard,
+  Cpu,
+  GitFork,
   Heart,
   Home,
   ImagePlus,
@@ -54,10 +56,13 @@ import {
   type ApiNotification,
   type ApiPost,
   type PageResponse,
+  type RemixedFrom,
   type UserMe,
 } from './lib/api'
 import {
   fetchAiTools,
+  remixAiSkill,
+  remixAiTool,
   runAiToolRuntimeChat,
   runAiToolRuntimeImage,
   useAiSkill,
@@ -457,6 +462,96 @@ function postAiSkill(post: ApiPost) {
   return post.ai_skill ?? post.aiSkill ?? null
 }
 
+function sourceNumberField(source: unknown, snakeCaseKey: string, camelCaseKey: string) {
+  if (!source || typeof source !== 'object') return null
+  const record = source as Record<string, unknown>
+  const raw = record[camelCaseKey] ?? record[snakeCaseKey]
+  if (raw === null || raw === undefined || raw === '') return null
+  const value = Number(raw)
+  return Number.isFinite(value) && value >= 0 ? value : null
+}
+
+function sourceBooleanField(source: unknown, snakeCaseKey: string, camelCaseKey: string) {
+  if (!source || typeof source !== 'object') return null
+  const record = source as Record<string, unknown>
+  const raw = record[camelCaseKey] ?? record[snakeCaseKey]
+  if (typeof raw === 'boolean') return raw
+  if (raw === 'true') return true
+  if (raw === 'false') return false
+  return null
+}
+
+function sourceRemixedFrom(source: unknown): RemixedFrom | null {
+  if (!source || typeof source !== 'object') return null
+  const record = source as Record<string, unknown>
+  const raw = record.remixedFrom ?? record.remixed_from
+  if (!raw || typeof raw !== 'object') return null
+  const value = raw as Record<string, unknown>
+  const workId = optionalString(value.workId) || optionalString(value.work_id)
+  const workType = optionalString(value.workType) || optionalString(value.work_type)
+  const versionId = optionalString(value.versionId) || optionalString(value.version_id)
+  const title = optionalString(value.title)
+  const authorUserId = Number(value.authorUserId ?? value.author_user_id ?? 0)
+  if (!workId || !workType || !title) return null
+  return { workId, workType, versionId, title, authorUserId: Number.isFinite(authorUserId) ? authorUserId : 0 }
+}
+
+function postTotalConsumedTokens(post: ApiPost) {
+  for (const source of [post, postAiTool(post), postAiSkill(post)]) {
+    const value = sourceNumberField(source, 'total_consumed_tokens', 'totalConsumedTokens')
+    if (value !== null) return Math.floor(value)
+  }
+  return null
+}
+
+function postAllowRemix(post: ApiPost) {
+  for (const source of [post, postAiTool(post), postAiSkill(post)]) {
+    const value = sourceBooleanField(source, 'allow_remix', 'allowRemix')
+    if (value !== null) return value
+  }
+  return false
+}
+
+function postRemixAvailable(post: ApiPost) {
+  for (const source of [post, postAiTool(post), postAiSkill(post)]) {
+    const value = sourceBooleanField(source, 'remix_available', 'remixAvailable')
+    if (value !== null) return value
+  }
+  return false
+}
+
+function postRemixCount(post: ApiPost) {
+  for (const source of [post, postAiTool(post), postAiSkill(post)]) {
+    const value = sourceNumberField(source, 'remix_count', 'remixCount')
+    if (value !== null) return Math.floor(value)
+  }
+  return 0
+}
+
+function postRemixedFrom(post: ApiPost) {
+  for (const source of [post, postAiTool(post), postAiSkill(post)]) {
+    const value = sourceRemixedFrom(source)
+    if (value) return value
+  }
+  return null
+}
+
+function formatTokenCount(value: number) {
+  if (value < 10000) return `${value.toLocaleString('zh-CN')} Token`
+  const compactValue = (value / 10000).toFixed(value >= 100000 ? 0 : 1).replace(/\.0$/, '')
+  return `${compactValue} 万 Token`
+}
+
+function TokenMetric({ value, compact = false }: { value: number; compact?: boolean }) {
+  const fullLabel = `${value.toLocaleString('zh-CN')} Token`
+  return (
+    <span className="aha-token-metric" title={fullLabel} aria-label={`累计消耗 ${fullLabel}`}>
+      <Cpu size={15} aria-hidden="true" />
+      <span>{compact ? formatTokenCount(value) : fullLabel}</span>
+    </span>
+  )
+}
+
 function postWorkScoreSummary(post: ApiPost): WorkScoreSummary | null {
   return workScoreSummaryFrom(post)
     ?? workScoreSummaryFrom(postAiTool(post))
@@ -500,6 +595,10 @@ function workScoreIdentity(post: ApiPost, renderUrl: string): { workType: WorkTy
   }
   const toolId = workAiToolId(post, renderUrl)
   return toolId ? { workType: 'AI_TOOL', workId: toolId } : null
+}
+
+function workRemixIdentity(post: ApiPost, renderUrl: string): { workType: WorkType; workId: string } | null {
+  return workScoreIdentity(post, renderUrl)
 }
 
 function workRenderUrl(post: ApiPost) {
@@ -897,6 +996,14 @@ function safeMarkdownHref(value: string) {
   return ''
 }
 
+function safeMarkdownImageSrc(value: string) {
+  const src = value.trim()
+  if (!src) return ''
+  if (/^https?:\/\//i.test(src)) return src
+  if (/^\/api\/ai-workspaces\/style-catalog\/[a-z0-9-]+\/preview(?:\?.*)?$/i.test(src)) return src
+  return ''
+}
+
 function renderInlineMarkdown(text: string, keyPrefix: string): ReactNode[] {
   const nodes: ReactNode[] = []
   const tokenPattern = /(!\[[^\]]*\]\([^)]+\)|`[^`]+`|\*\*[^*]+\*\*|__[^_]+__|\[[^\]]+\]\([^)]+\)|\*[^*\s][^*]*\*)/g
@@ -910,8 +1017,8 @@ function renderInlineMarkdown(text: string, keyPrefix: string): ReactNode[] {
     if (token.startsWith('![')) {
       const imageMatch = token.match(/^!\[([^\]]*)\]\(([^)]+)\)$/)
       const alt = imageMatch?.[1] ?? ''
-      const src = safeMarkdownHref(imageMatch?.[2] ?? '')
-      nodes.push(src ? <img key={key} src={src} alt={alt} loading="lazy" /> : token)
+      const src = safeMarkdownImageSrc(imageMatch?.[2] ?? '')
+      nodes.push(src ? <img className="aha-markdown-image" key={key} src={src} alt={alt} loading="lazy" /> : token)
     } else if (token.startsWith('`')) {
       nodes.push(<code key={key}>{token.slice(1, -1)}</code>)
     } else if (token.startsWith('**') || token.startsWith('__')) {
@@ -1859,6 +1966,7 @@ function WorkCard({
   const [landscapeCover, setLandscapeCover] = useState(false)
   const description = postDescription(post)
   const isDemand = isBrainstormPost(post)
+  const totalConsumedTokens = postTotalConsumedTokens(post)
   const href = isDemand
     ? `/brainstorm/${encodeURIComponent(postId(post))}`
     : `/works/${encodeURIComponent(postDetailRouteId(post))}`
@@ -1905,7 +2013,8 @@ function WorkCard({
           </span>
           <PostKindBadge post={post} />
           <WorkScoreBadge score={postWorkScoreSummary(post)} />
-          <span><Heart size={15} /> {numberLabel(post.like_count)}</span>
+          {isDemand ? <span><Heart size={15} /> {numberLabel(post.like_count)}</span> : null}
+          {!isDemand && totalConsumedTokens !== null ? <TokenMetric value={totalConsumedTokens} compact /> : null}
           <span><MessageCircle size={15} /> {numberLabel(post.comment_count)}</span>
         </footer>
       </div>
@@ -1950,6 +2059,8 @@ function WorkDetailPage({
   const [activeHighlightCommentId, setActiveHighlightCommentId] = useState(highlightedCommentId ?? '')
   const [workFullscreen, setWorkFullscreen] = useState(false)
   const [skillUsing, setSkillUsing] = useState(false)
+  const [remixCreating, setRemixCreating] = useState(false)
+  const remixRequestIdRef = useRef('')
   const [scoreRefreshKey, setScoreRefreshKey] = useState(0)
   const experiencedToolIdsRef = useRef<Set<string>>(new Set())
   const mobileWorkspace = useMobileWorkspaceViewport()
@@ -2052,6 +2163,12 @@ function WorkDetailPage({
   const skillReadmeMd = sourceStringField(aiSkill, 'readme_md', 'readmeMd')
   const runtimeToolId = workAiToolId(activePost, renderUrl)
   const scoreIdentity = workScoreIdentity(activePost, renderUrl)
+  const remixIdentity = workRemixIdentity(activePost, renderUrl)
+  const totalConsumedTokens = postTotalConsumedTokens(activePost)
+  const allowRemix = postAllowRemix(activePost)
+  const remixAvailable = postRemixAvailable(activePost)
+  const remixCount = postRemixCount(activePost)
+  const remixedFrom = postRemixedFrom(activePost)
   const author = postAuthor(activePost)
   const authorAvatar = postAuthorAvatar(activePost)
   const description = postDescription(activePost)
@@ -2237,6 +2354,44 @@ function WorkDetailPage({
     }
   }
 
+  async function createRemixWorkspace() {
+    if (!requireAuth('登录后才能二创作品')) return
+    if (!remixIdentity || remixCreating || remixRequestIdRef.current) return
+    const requestId = typeof crypto?.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(16).slice(2)}`
+    remixRequestIdRef.current = requestId
+    setRemixCreating(true)
+    try {
+      const result = remixIdentity.workType === 'AI_SKILL'
+        ? await remixAiSkill(remixIdentity.workId, requestId)
+        : await remixAiTool(remixIdentity.workId, requestId)
+      window.location.href = `/create/projects/${encodeURIComponent(result.workspaceId)}/editor`
+    } catch (err) {
+      const raw = err instanceof Error ? err.message : String(err)
+      if (raw.includes('401') || raw.includes('UNAUTHORIZED')) {
+        openWorkLogin()
+      } else if (raw.includes('REMIX_SOURCE_NOT_AVAILABLE')) {
+        showNotice('这个作品暂无可用源码，请作者重新发布后再试', 'error')
+      } else if (raw.includes('REMIX_NOT_ALLOWED')) {
+        showNotice('作者暂未开放这个作品的二创权限', 'error')
+      } else if (raw.includes('REMIX_REQUEST_ID_CONFLICT')) {
+        showNotice('本次二创请求已使用，请重新点击二创', 'error')
+      } else if (raw.includes('AI_TOOL_REMIX_SOURCE_UNSAFE')) {
+        showNotice('作品源码没有通过安全检查，暂时无法二创', 'error')
+      } else if (raw.includes('AI_TOOL_NOT_FOUND') || raw.includes('AI_SKILL_NOT_FOUND') || raw.includes('404')) {
+        showNotice('作品不存在或已被删除', 'error')
+      } else if (raw.includes('403')) {
+        showNotice('请先解锁作品，或确认当前账号具有使用权限', 'error')
+      } else {
+        showNotice(raw.replace(/^.* 返回 \d+:\s*/, '') || '创建二创工作区失败', 'error')
+      }
+    } finally {
+      if (remixRequestIdRef.current === requestId) remixRequestIdRef.current = ''
+      setRemixCreating(false)
+    }
+  }
+
   return (
     <section className="aha-page aha-work-detail-page">
       <div className="aha-work-detail-layout">
@@ -2309,6 +2464,13 @@ function WorkDetailPage({
               <Share2 size={20} />
               <span>分享</span>
             </button>
+            {totalConsumedTokens !== null ? <TokenMetric value={totalConsumedTokens} compact /> : null}
+            {allowRemix && remixAvailable && remixIdentity ? (
+              <button className="aha-remix-button" type="button" disabled={remixCreating} onClick={() => void createRemixWorkspace()}>
+                {remixCreating ? <Loader2 size={19} /> : <GitFork size={19} />}
+                <span>{remixCreating ? '创建中' : remixCount > 0 ? `二创 ${numberLabel(remixCount)}` : '二创'}</span>
+              </button>
+            ) : null}
             <time className="aha-work-published" dateTime={post.created_at}>{dateLabel(post.created_at)}</time>
             <button
               className="aha-experience-button"
@@ -2324,6 +2486,14 @@ function WorkDetailPage({
             <div className="aha-work-description">
               <span>{description}</span>
               <time className="aha-work-mobile-date" dateTime={post.created_at}>{dateLabel(post.created_at)}</time>
+            </div>
+          ) : null}
+          {remixedFrom ? (
+            <div className="aha-remix-source">
+              <GitFork size={17} aria-hidden="true" />
+              <span>基于</span>
+              <AhaLink href={`/works/${encodeURIComponent(remixedFrom.workId)}`}>《{remixedFrom.title}》</AhaLink>
+              <span>二创</span>
             </div>
           ) : null}
           {scoreIdentity ? (
