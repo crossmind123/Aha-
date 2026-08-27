@@ -585,6 +585,20 @@ body:has(.aha-app-shell),
   white-space: nowrap;
 }
 
+.aha-lychee-metric {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--aha-muted);
+  white-space: nowrap;
+}
+
+.aha-lychee-metric img {
+  width: 15px;
+  height: 15px;
+  object-fit: contain;
+}
+
 .aha-community-card {
   cursor: default;
 }
@@ -612,6 +626,25 @@ body:has(.aha-app-shell),
 .aha-work-author {
   min-width: 0;
   flex: 1;
+}
+
+.aha-work-byline {
+  min-width: 0;
+  flex: 1 1 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.aha-work-byline .aha-work-author {
+  flex: 0 1 auto;
+}
+
+.aha-work-byline .create-work-kind {
+  max-width: 92px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .aha-work-author em {
@@ -8232,6 +8265,23 @@ body:has(.aha-app-shell),
     min-width: 0;
     flex: 1 1 auto;
     overflow: hidden;
+  }
+
+  .aha-gallery-page .aha-work-byline {
+    min-width: 0;
+    flex: 1 1 auto;
+    gap: 4px;
+    overflow: hidden;
+  }
+
+  .aha-gallery-page .aha-work-byline .aha-work-author {
+    flex: 0 1 auto;
+  }
+
+  .aha-gallery-page .aha-work-byline .create-work-kind {
+    min-height: 18px;
+    padding: 2px 5px;
+    font-size: 9px;
   }
 
   .aha-gallery-page .aha-work-author .aha-mini-avatar {

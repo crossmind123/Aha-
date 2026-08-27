@@ -291,13 +291,6 @@ export type RemixWorkspaceResponse = {
   remixedFrom: RemixedFrom
 }
 
-export type RemixSettingResponse = {
-  workType: 'AI_TOOL' | 'AI_SKILL' | (string & {})
-  workId: string
-  allowRemix: boolean
-  remixAvailable: boolean
-}
-
 export type UseAiSkillInput = {
   title?: string
   version_id?: string
@@ -1107,7 +1100,10 @@ export async function optimizeAiWorkspacePrompt(
   if (!prompt) throw new Error('AI_PROMPT_OPTIMIZE_PROMPT_REQUIRED')
   const payload = await apiFetch(workspacePath(workspaceId, '/prompt/optimize'), {
     method: 'POST',
-    body: JSON.stringify({ requestId, prompt }),
+    // The published contract uses requestId. Some deployed API versions still
+    // bind the same field through its snake_case alias, so send both names with
+    // one value. This keeps idempotency intact and avoids a second paid request.
+    body: JSON.stringify({ requestId, request_id: requestId, prompt }),
   })
   if (!isRecord(payload)) throw new Error('AI_PROMPT_OPTIMIZE_RESPONSE_INVALID')
   const optimizedPrompt = readStringField(payload, 'optimizedPrompt', 'optimized_prompt')
@@ -1160,39 +1156,6 @@ function normalizeRemixWorkspaceResponse(payload: unknown): RemixWorkspaceRespon
       authorUserId: Number(source.authorUserId ?? source.author_user_id ?? 0),
     },
   }
-}
-
-function normalizeRemixSettingResponse(payload: unknown): RemixSettingResponse {
-  if (!isRecord(payload)) throw new Error('REMIX_SETTING_RESPONSE_INVALID')
-  const allowRemix = readOptionalBooleanField(payload, 'allowRemix', 'allow_remix')
-  const remixAvailable = readOptionalBooleanField(payload, 'remixAvailable', 'remix_available')
-  if (allowRemix === undefined || remixAvailable === undefined) {
-    throw new Error('REMIX_SETTING_RESPONSE_INVALID')
-  }
-  return {
-    workType: readStringField(payload, 'workType', 'work_type') || 'AI_TOOL',
-    workId: readStringField(payload, 'workId', 'work_id'),
-    allowRemix,
-    remixAvailable,
-  }
-}
-
-export async function updateAiToolRemixSetting(toolId: string, allowRemix: boolean): Promise<RemixSettingResponse> {
-  const payload = await apiFetch(`/api/ai-tools/${encodeURIComponent(toolId.trim())}/remix-setting`, {
-    method: 'PATCH',
-    body: JSON.stringify({ allowRemix, allow_remix: allowRemix }),
-  })
-  invalidateCreatorWorksCache()
-  return normalizeRemixSettingResponse(payload)
-}
-
-export async function updateAiSkillRemixSetting(skillId: string, allowRemix: boolean): Promise<RemixSettingResponse> {
-  const payload = await apiFetch(`/api/ai-skills/${encodeURIComponent(skillId.trim())}/remix-setting`, {
-    method: 'PATCH',
-    body: JSON.stringify({ allowRemix, allow_remix: allowRemix }),
-  })
-  invalidateCreatorWorksCache()
-  return normalizeRemixSettingResponse(payload)
 }
 
 export async function useAiSkill(useUrl: string | undefined, input: UseAiSkillInput = {}): Promise<AiWorkspaceProject> {

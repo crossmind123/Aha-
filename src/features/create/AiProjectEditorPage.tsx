@@ -103,7 +103,10 @@ import {
   workspaceFileActivityFromEvent,
 } from './aiWorkspaceAgentState'
 import { rememberAiWorkspaceLastEventId, useAiWorkspaceAgentStream } from './useAiWorkspaceAgentStream'
-import { useAiWorkspacePreviewSync } from './useAiWorkspacePreviewSync'
+import {
+  shouldAttemptAiWorkspacePreviewRefresh,
+  useAiWorkspacePreviewSync,
+} from './useAiWorkspacePreviewSync'
 import { isMissingAiWorkspacePreviewEntry, probeAiWorkspacePreviewEntry } from './aiWorkspacePreviewAvailability'
 import aiAppTutorialHtml from './tutorials/ai-app-workbench.html?raw'
 import skillTutorialHtml from './tutorials/skills-workbench.html?raw'
@@ -263,6 +266,7 @@ type LogMessageItem = {
   id: string
   title: string
   body: string
+  tone: 'assistant' | 'user' | 'progress' | 'success' | 'error' | 'system'
 }
 
 type LogCommandItem = {
@@ -1849,6 +1853,14 @@ function eventBody(event: AiWorkspaceEvent) {
   return displayCreditText(compact(event.text || event.label || event.type, 1200))
 }
 
+function isWorkspaceRuntimeConfigEvent(event: AiWorkspaceEvent) {
+  const label = event.label?.trim() ?? ''
+  if (event.type !== 'system' && label !== '运行配置') return false
+  if (label === '运行配置') return true
+  const content = `${event.label ?? ''}\n${event.text ?? ''}`
+  return /模型[:：].*(?:思考深度|推理强度)[:：].*上下文[:：]/s.test(content)
+}
+
 function cleanErrorReason(value: string | null | undefined) {
   const text = (value ?? '').trim()
   if (!text) return ''
@@ -1902,6 +1914,7 @@ function eventRole(event: AiWorkspaceEvent): MessageRole {
 
 function messageItemFromEvent(event: AiWorkspaceEvent, events: AiWorkspaceEvent[], index: number): MessageThreadItem | null {
   if (!visibleMessageTypes.has(event.type)) return null
+  if (isWorkspaceRuntimeConfigEvent(event)) return null
   if (fileActivityFromEvent(event)) return null
   const role = eventRole(event)
   const rawBody = displayBodyForEvent(event, events, index)
@@ -2352,7 +2365,18 @@ function logLabelFromEvent(event: AiWorkspaceEvent, events: AiWorkspaceEvent[], 
 
 function logMessageFromEvent(event: AiWorkspaceEvent, events: AiWorkspaceEvent[], index: number): LogMessageItem {
   const { title, body } = logLabelFromEvent(event, events, index)
-  return { kind: 'message', id: workspaceAgentRenderKey(event, index), title, body }
+  const tone: LogMessageItem['tone'] = event.type === 'user'
+    ? 'user'
+    : event.type === 'codex' || event.type === 'codex_delta'
+      ? 'assistant'
+      : event.type === 'run_failed' || event.type === 'command_failed' || event.type === 'tool_failed' || event.type === 'image_failed' || event.type === 'error'
+        ? 'error'
+        : event.type === 'run_complete' || event.type === 'tool_complete' || event.type === 'image_complete'
+          ? 'success'
+          : event.type === 'run_start' || event.type === 'run_progress' || event.type === 'run_progress_delta' || event.type === 'reasoning_delta'
+            ? 'progress'
+            : 'system'
+  return { kind: 'message', id: workspaceAgentRenderKey(event, index), title, body, tone }
 }
 
 function logItemsFromEvents(events: AiWorkspaceEvent[], options: { showDebug?: boolean } = {}): LogItem[] {
@@ -2386,6 +2410,7 @@ function logItemsFromEvents(events: AiWorkspaceEvent[], options: { showDebug?: b
   }
 
   events.forEach((event, index) => {
+    if (isWorkspaceRuntimeConfigEvent(event)) return
     if (event.type === 'debug' && !options.showDebug) return
     if (event.type === 'file_activity') return
     if (isRawWorkspaceReasoningEvent(event)) return
@@ -3166,20 +3191,42 @@ function RunningStatusMessage({ item }: { item: RunningStatusThreadItem }) {
 }
 
 function LogMessageRow({ item }: { item: LogMessageItem }) {
+  const titleMatch = item.title.match(/^\[([^\]]+)]\s*(.*)$/)
+  const time = titleMatch?.[1] ?? ''
+  const title = titleMatch?.[2] || item.title
   const compactBody = item.body && !item.body.includes('\n') && item.body.length <= 140
+  const icon = item.tone === 'assistant'
+    ? <MessageCircle size={17} />
+    : item.tone === 'success'
+      ? <Check size={17} />
+      : item.tone === 'error'
+        ? <X size={17} />
+        : item.tone === 'progress'
+          ? <Loader2 className="ai-editor-spinner" size={17} />
+          : <Sparkles size={17} />
   if (!item.body || compactBody) {
     return (
-      <div className="ai-editor-log-line">
-        <span>{item.title}</span>
-        {item.body ? <em>{item.body}</em> : null}
+      <div className={`ai-editor-log-line is-${item.tone}`}>
+        <span className="ai-editor-log-icon" aria-hidden="true">{icon}</span>
+        <span className="ai-editor-log-copy">
+          <span className="ai-editor-log-title">
+            <strong>{title}</strong>
+            {time ? <time>{time}</time> : null}
+          </span>
+          {item.body ? <em>{item.body}</em> : null}
+        </span>
       </div>
     )
   }
 
   return (
-    <details className="ai-editor-log-entry is-message">
+    <details className={`ai-editor-log-entry is-message is-${item.tone}`}>
       <summary>
-        <span>{item.title}</span>
+        <span className="ai-editor-log-icon" aria-hidden="true">{icon}</span>
+        <span className="ai-editor-log-title">
+          <strong>{title}</strong>
+          {time ? <time>{time}</time> : null}
+        </span>
         <span className="ai-editor-process-chevron" aria-hidden="true">{'>'}</span>
       </summary>
       <pre>{item.body}</pre>
@@ -3189,15 +3236,24 @@ function LogMessageRow({ item }: { item: LogMessageItem }) {
 
 function LogCommandRow({ item }: { item: LogCommandItem }) {
   const command = item.command
+  const friendlyTitle = command.status === 'running'
+    ? '正在检查项目'
+    : command.status === 'failed'
+      ? '项目检查未通过'
+      : '项目检查完成'
   return (
     <details className={`ai-editor-log-entry is-command is-${command.status}`}>
       <summary>
-        <span>{commandVerbLabel(command)}</span>
-        <code>{shortCommandLabel(command.command)}</code>
+        <span className="ai-editor-log-icon" aria-hidden="true"><Terminal size={17} /></span>
+        <span className="ai-editor-log-title"><strong>{friendlyTitle}</strong></span>
         <em>{commandStatusLabel(command)}</em>
         <span className="ai-editor-process-chevron" aria-hidden="true">{'>'}</span>
       </summary>
-      {command.output ? <pre>{compact(command.output, 1800)}</pre> : <p>没有输出</p>}
+      <div className="ai-editor-log-technical-detail">
+        <span>技术详情</span>
+        <code>{shortCommandLabel(command.command)}</code>
+      </div>
+      {command.output ? <pre>{compact(command.output, 1800)}</pre> : <p>这项检查没有额外信息。</p>}
     </details>
   )
 }
@@ -3206,8 +3262,9 @@ function LogFilesRow({ item }: { item: LogFilesItem }) {
   return (
     <details className="ai-editor-log-entry is-files">
       <summary>
-        <span>代码改动</span>
-        <code>{item.files.length} 个文件</code>
+        <span className="ai-editor-log-icon" aria-hidden="true"><FileText size={17} /></span>
+        <span className="ai-editor-log-title"><strong>文件已更新</strong></span>
+        <em>{item.files.length} 个文件</em>
         <span className="ai-editor-process-chevron" aria-hidden="true">{'>'}</span>
       </summary>
       <div className="ai-editor-log-file-list">
@@ -3234,29 +3291,63 @@ function LogView({
   hiddenDebugCount: number
   onToggleDebug: (value: boolean) => void
 }) {
+  const viewRef = useRef<HTMLElement | null>(null)
+  const shouldFollowLatestRef = useRef(true)
+  const hasPositionedRef = useRef(false)
+  const lastItemId = items.at(-1)?.id ?? ''
+  useEffect(() => {
+    const view = viewRef.current
+    if (!view || (!shouldFollowLatestRef.current && hasPositionedRef.current)) return
+    const frame = window.requestAnimationFrame(() => {
+      view.scrollTo({
+        top: view.scrollHeight,
+        behavior: hasPositionedRef.current ? 'smooth' : 'auto',
+      })
+      hasPositionedRef.current = true
+    })
+    return () => window.cancelAnimationFrame(frame)
+  }, [lastItemId, showDebug])
+
+  function handleLogScroll() {
+    const view = viewRef.current
+    if (!view) return
+    shouldFollowLatestRef.current = view.scrollHeight - view.scrollTop - view.clientHeight < 96
+  }
+
   const debugToggle = hiddenDebugCount ? (
     <label className="ai-editor-log-toggle">
       <input type="checkbox" checked={showDebug} onChange={(event) => onToggleDebug(event.currentTarget.checked)} />
-      <span>调试日志</span>
+      <span>显示技术记录</span>
       {!showDebug ? <em>{hiddenDebugCount}</em> : null}
     </label>
   ) : null
   if (!items.length) {
     return (
-      <section className="ai-editor-log-view is-empty">
-        {debugToggle}
-        <span>暂无运行日志</span>
+      <section ref={viewRef} className="ai-editor-log-view is-empty">
+        <header className="ai-editor-log-header">
+          <span><strong>工作记录</strong><small>AI 的处理过程会显示在这里</small></span>
+          {debugToggle}
+        </header>
+        <div className="ai-editor-log-empty-copy">
+          <Sparkles size={22} />
+          <span>还没有工作记录</span>
+        </div>
       </section>
     )
   }
   return (
-    <section className="ai-editor-log-view" aria-label="运行日志">
-      {debugToggle}
-      {items.map((item) => {
-        if (item.kind === 'command') return <LogCommandRow item={item} key={`command-${item.id}`} />
-        if (item.kind === 'files') return <LogFilesRow item={item} key={`files-${item.id}`} />
-        return <LogMessageRow item={item} key={`message-${item.id}`} />
-      })}
+    <section ref={viewRef} className="ai-editor-log-view" aria-label="工作记录" onScroll={handleLogScroll}>
+      <header className="ai-editor-log-header">
+        <span><strong>工作记录</strong><small>已自动定位到最新进展</small></span>
+        {debugToggle}
+      </header>
+      <div className="ai-editor-log-list">
+        {items.map((item) => {
+          if (item.kind === 'command') return <LogCommandRow item={item} key={`command-${item.id}`} />
+          if (item.kind === 'files') return <LogFilesRow item={item} key={`files-${item.id}`} />
+          return <LogMessageRow item={item} key={`message-${item.id}`} />
+        })}
+      </div>
     </section>
   )
 }
@@ -3587,7 +3678,7 @@ export function AiProjectEditorPage({
   const mobileActivityAwaitingPreviewRef = useRef(false)
   const mobileActivityPhaseRef = useRef<MobileWorkspaceActivityPhase>('idle')
   const previewEntryUrlRef = useRef('')
-  const refreshPreviewRef = useRef<(nextWorkspaceId: string, options?: { reload?: boolean; silent?: boolean; throwOnError?: boolean }) => void>(() => undefined)
+  const refreshPreviewRef = useRef<(nextWorkspaceId: string, options?: { reload?: boolean; renewToken?: boolean; silent?: boolean; throwOnError?: boolean }) => void>(() => undefined)
   const reasoningMenuRef = useRef<HTMLDivElement | null>(null)
   const reasoningWorkspaceRef = useRef(workspaceId)
   const reasoningManuallySelectedRef = useRef(false)
@@ -4492,27 +4583,28 @@ export function AiProjectEditorPage({
 
   const refreshPreview = useCallback(async (
     nextWorkspaceId: string,
-    options: { reload?: boolean; silent?: boolean; throwOnError?: boolean } = {},
+    options: { reload?: boolean; renewToken?: boolean; silent?: boolean; throwOnError?: boolean } = {},
   ) => {
     if (!nextWorkspaceId) return
     clearPreviewRefreshTimer()
     try {
       const preview = await getAiWorkspacePreviewTokenDetail(nextWorkspaceId, {
-        force: Boolean(options.reload || shouldRenewPreviewToken(nextWorkspaceId)),
+        force: Boolean((options.renewToken ?? options.reload) || shouldRenewPreviewToken(nextWorkspaceId)),
       })
       rememberPreviewToken(nextWorkspaceId, preview)
       const nextEntryUrl = previewEntryUrlFromToken(preview, nextWorkspaceId)
       const currentEntryUrl = previewEntryUrlRef.current
-      if (!currentEntryUrl) {
+      const entryChanged = Boolean(currentEntryUrl && currentEntryUrl !== nextEntryUrl)
+      if (!currentEntryUrl || options.reload || entryChanged) {
         const availability = await probeAiWorkspacePreviewEntry(nextWorkspaceId, preview.preview_token)
         if (availability === 'missing') {
           if (!previewEntryUrlRef.current) clearPreviewState('')
-          return
+          return false
         }
+        if (availability === 'unknown') throw new Error('预览入口暂不可用')
       }
       setPreviewDataRuntime(previewDataRuntimeFromToken(preview))
       setPreviewVersion(`${nextWorkspaceId}:${preview.preview_token}`)
-      const entryChanged = Boolean(currentEntryUrl && currentEntryUrl !== nextEntryUrl)
       if (!currentEntryUrl || options.reload || entryChanged) {
         previewEntryUrlRef.current = nextEntryUrl
         setPreviewEntryUrl(nextEntryUrl)
@@ -4520,6 +4612,7 @@ export function AiProjectEditorPage({
       }
       setPreviewError('')
       schedulePreviewRefresh(nextWorkspaceId, preview.expires_in_seconds)
+      return true
     } catch (error) {
       if (isMissingAiWorkspacePreviewEntry(error) && !previewEntryUrlRef.current) {
         clearPreviewState('')
@@ -4533,24 +4626,24 @@ export function AiProjectEditorPage({
       appendLocalLog(`预览续期失败：${message}`)
       schedulePreviewRefresh(nextWorkspaceId, previewTokenRenewRetryMs / 1000, true)
       if (options.throwOnError) throw error
+      return false
     }
   }, [schedulePreviewRefresh])
 
   useEffect(() => {
-    refreshPreviewRef.current = (nextWorkspaceId: string, options?: { reload?: boolean; silent?: boolean; throwOnError?: boolean }) => {
+    refreshPreviewRef.current = (nextWorkspaceId: string, options?: { reload?: boolean; renewToken?: boolean; silent?: boolean; throwOnError?: boolean }) => {
       void refreshPreview(nextWorkspaceId, options)
     }
   }, [refreshPreview])
 
   const reloadPreviewWithCurrentToken = useCallback(async (nextWorkspaceId: string) => {
     if (!nextWorkspaceId) return
-    if (previewEntryUrlRef.current && !shouldRenewPreviewToken(nextWorkspaceId)) {
-      setPreviewReloadNonce((value) => value + 1)
-      setPreviewError('')
-      return
-    }
-    await refreshPreview(nextWorkspaceId, { silent: false, throwOnError: true })
-    if (!previewEntryUrlRef.current) throw new Error('暂无可预览页面')
+    await refreshPreview(nextWorkspaceId, {
+      reload: true,
+      renewToken: false,
+      silent: false,
+      throwOnError: true,
+    })
   }, [refreshPreview])
 
   const applyWorkspaceFiles = useCallback((
@@ -4651,10 +4744,17 @@ export function AiProjectEditorPage({
     applyWorkspaceFiles(workspaceId, nextFiles)
   }, [applyWorkspaceFiles, workspaceId])
 
-  const refreshIncrementalPreview = useCallback(async () => {
+  const refreshIncrementalPreview = useCallback(async (changedPaths: string[]) => {
     if (!workspaceId) return
+    const currentFiles = [...filesByPathRef.current.values()]
+    if (!shouldAttemptAiWorkspacePreviewRefresh(currentFiles, changedPaths)) return
+    if (!hasPreviewEntry(currentFiles)) {
+      const nextFiles = await fetchAiWorkspaceFiles(workspaceId)
+      const { previewAvailable } = applyWorkspaceFiles(workspaceId, nextFiles)
+      if (!previewAvailable) return
+    }
     await reloadPreviewWithCurrentToken(workspaceId)
-  }, [reloadPreviewWithCurrentToken, workspaceId])
+  }, [applyWorkspaceFiles, reloadPreviewWithCurrentToken, workspaceId])
 
   const refreshFinalPreview = useCallback(async (snapshotApplied: boolean) => {
     if (!workspaceId) return
@@ -7287,8 +7387,8 @@ export function AiProjectEditorPage({
             </fieldset>
             <label className="ai-publish-remix-setting">
               <span>
-                <strong>允许他人二创</strong>
-                <small>开启后，其他用户可以基于本次发布的源码创建自己的版本。</small>
+                <strong>允许他人 Remix</strong>
+                <small>开启后，其他用户可以基于本次发布的源码创建自己的 Remix 版本。</small>
               </span>
               <input
                 type="checkbox"

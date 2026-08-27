@@ -8,9 +8,11 @@ import {
   workspaceAgentReducer,
 } from '../src/features/create/aiWorkspaceAgentState'
 import {
+  shouldAttemptAiWorkspacePreviewRefresh,
   workspacePreviewMutation,
   workspacePreviewSnapshotFiles,
 } from '../src/features/create/useAiWorkspacePreviewSync'
+import { classifyAiWorkspacePreviewResponse } from '../src/features/create/aiWorkspacePreviewResponse'
 
 const baseAt = '2026-08-19T08:00:00.000Z'
 
@@ -286,6 +288,41 @@ test('preview mutations only use completed file batches, filesystem observations
   expect(workspacePreviewMutation(completed)).toMatchObject({ source: 'APP_SERVER', paths: ['index.html'] })
   expect(workspacePreviewMutation(observed)).toMatchObject({ source: 'FILESYSTEM', paths: ['script.js'] })
   expect(workspacePreviewMutation(image)).toMatchObject({ source: 'IMAGE', paths: ['assets/generated/result.png'] })
+})
+
+test('preview refresh waits for the public entry file', () => {
+  const vendorOnly = [{
+    path: 'assets/vendor/lucide.min.js',
+    type: 'file',
+    size: 1,
+    updated_at: '',
+  }]
+  const existingEntry = [{
+    path: 'index.html',
+    type: 'file',
+    size: 1,
+    updated_at: '',
+  }]
+
+  expect(shouldAttemptAiWorkspacePreviewRefresh(vendorOnly, ['assets/vendor/lucide.min.js'])).toBe(false)
+  expect(shouldAttemptAiWorkspacePreviewRefresh(vendorOnly, ['index.html'])).toBe(true)
+  expect(shouldAttemptAiWorkspacePreviewRefresh(existingEntry, ['styles.css'])).toBe(true)
+})
+
+test('preview availability rejects missing or empty entry responses', async () => {
+  const missing = JSON.stringify({
+    code: 'AI_WORKSPACE_FILE_NOT_FOUND',
+    message: '文件不存在',
+  })
+
+  expect(classifyAiWorkspacePreviewResponse(200, 'text/plain', missing)).toBe('missing')
+  expect(classifyAiWorkspacePreviewResponse(200, 'text/html', '   ')).toBe('missing')
+  expect(classifyAiWorkspacePreviewResponse(200, 'text/html', '   ', true)).toBe('ready')
+  expect(classifyAiWorkspacePreviewResponse(
+    200,
+    'text/html',
+    '<!doctype html><html><body>ready</body></html>',
+  )).toBe('ready')
 })
 
 test('file snapshots use array payloads directly and reserve null for an API reload', () => {

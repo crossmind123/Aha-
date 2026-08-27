@@ -33,6 +33,15 @@ export function workspacePreviewSnapshotFiles(payload: unknown): AiWorkspaceFile
   })
 }
 
+export function shouldAttemptAiWorkspacePreviewRefresh(
+  files: AiWorkspaceFile[],
+  changedPaths: string[],
+) {
+  const hasEntry = files.some((file) => file.type === 'file' && cleanPath(file.path) === 'index.html')
+  if (hasEntry) return true
+  return changedPaths.some((path) => cleanPath(path) === 'index.html')
+}
+
 export function workspacePreviewMutation(event: AiWorkspaceEvent) {
   const fileActivity = workspaceFileActivityFromEvent(event)
   if (fileActivity) {
@@ -64,7 +73,7 @@ export function useAiWorkspacePreviewSync({
   onError,
 }: {
   workspaceId: string
-  onIncrementalRefresh: () => Promise<void>
+  onIncrementalRefresh: (changedPaths: string[]) => Promise<void>
   onFinalRefresh: (snapshotApplied: boolean) => Promise<void>
   onFileSnapshot: (files: AiWorkspaceFile[] | null) => Promise<void> | void
   onError?: (message: string) => void
@@ -75,7 +84,12 @@ export function useAiWorkspacePreviewSync({
   const debounceTimerRef = useRef<number | null>(null)
   const terminalTimerRef = useRef<number | null>(null)
   const refreshInFlightRef = useRef(false)
-  const pendingRefreshRef = useRef<{ mode: 'incremental' | 'final'; snapshotApplied: boolean } | null>(null)
+  const pendingRefreshRef = useRef<{
+    mode: 'incremental' | 'final'
+    snapshotApplied: boolean
+    changedPaths: string[]
+  } | null>(null)
+  const queuedIncrementalPathsRef = useRef(new Set<string>())
   const seenMutationsRef = useRef(new Map<string, number>())
   const appCompletedPathsRef = useRef(new Map<string, number>())
   const workspaceGenerationRef = useRef(0)
@@ -94,13 +108,20 @@ export function useAiWorkspacePreviewSync({
     callbacksRef.current.onError?.(message)
   }, [])
 
-  const runRefresh = useCallback(async (mode: 'incremental' | 'final', snapshotApplied = false) => {
+  const runRefresh = useCallback(async (
+    mode: 'incremental' | 'final',
+    snapshotApplied = false,
+    changedPaths: string[] = [],
+  ) => {
     if (refreshInFlightRef.current) {
       const pending = pendingRefreshRef.current
       if (mode === 'final' || pending?.mode !== 'final') {
         pendingRefreshRef.current = {
           mode,
           snapshotApplied: snapshotApplied || Boolean(pending?.snapshotApplied),
+          changedPaths: mode === 'incremental'
+            ? [...new Set([...(pending?.changedPaths ?? []), ...changedPaths])]
+            : [],
         }
       }
       return
@@ -111,7 +132,7 @@ export function useAiWorkspacePreviewSync({
     setError('')
     try {
       if (mode === 'final') await callbacksRef.current.onFinalRefresh(snapshotApplied)
-      else await callbacksRef.current.onIncrementalRefresh()
+      else await callbacksRef.current.onIncrementalRefresh(changedPaths)
     } catch (reason) {
       if (generation === workspaceGenerationRef.current) reportError(reason)
     } finally {
@@ -120,15 +141,18 @@ export function useAiWorkspacePreviewSync({
       setRefreshing(false)
       const pending = pendingRefreshRef.current
       pendingRefreshRef.current = null
-      if (pending) void runRefresh(pending.mode, pending.snapshotApplied)
+      if (pending) void runRefresh(pending.mode, pending.snapshotApplied, pending.changedPaths)
     }
   }, [reportError])
 
-  const queueIncrementalRefresh = useCallback(() => {
+  const queueIncrementalRefresh = useCallback((changedPaths: string[]) => {
+    changedPaths.map(cleanPath).filter(Boolean).forEach((path) => queuedIncrementalPathsRef.current.add(path))
     clearTimer(debounceTimerRef)
     debounceTimerRef.current = window.setTimeout(() => {
       debounceTimerRef.current = null
-      void runRefresh('incremental')
+      const queuedPaths = [...queuedIncrementalPathsRef.current]
+      queuedIncrementalPathsRef.current.clear()
+      void runRefresh('incremental', false, queuedPaths)
     }, incrementalDebounceMs)
   }, [runRefresh])
 
@@ -152,7 +176,7 @@ export function useAiWorkspacePreviewSync({
       if (!duplicateFilesystem && !duplicateMutation) {
         seenMutationsRef.current.set(mutation.key, now)
         if (mutation.source === 'APP_SERVER') mutation.paths.forEach((path) => appCompletedPathsRef.current.set(path, now))
-        queueIncrementalRefresh()
+        queueIncrementalRefresh(mutation.paths)
       }
     }
 
@@ -186,6 +210,7 @@ export function useAiWorkspacePreviewSync({
     clearTimer(terminalTimerRef)
     refreshInFlightRef.current = false
     pendingRefreshRef.current = null
+    queuedIncrementalPathsRef.current.clear()
     seenMutationsRef.current.clear()
     appCompletedPathsRef.current.clear()
     setRefreshing(false)
@@ -195,6 +220,7 @@ export function useAiWorkspacePreviewSync({
   useEffect(() => () => {
     clearTimer(debounceTimerRef)
     clearTimer(terminalTimerRef)
+    queuedIncrementalPathsRef.current.clear()
   }, [])
 
   return { handleEvent, refreshing, error }

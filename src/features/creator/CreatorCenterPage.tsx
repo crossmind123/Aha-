@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   FileText,
-  GitFork,
   Loader2,
   Search,
   Sparkles,
@@ -21,7 +20,6 @@ import {
   type CreatorPayoutAccountResponse,
   type CreatorWorkResponse,
 } from '../../lib/api'
-import { updateAiSkillRemixSetting, updateAiToolRemixSetting } from '../../lib/aiWorkspaceApi'
 import { AhaToast, type AhaToastKind } from '../../AhaToast'
 import { useInfiniteSentinel } from '../../hooks/useInfiniteSentinel'
 
@@ -103,15 +101,7 @@ function CreatorMoneyTextValue({ text }: { text: string | null | undefined }) {
   )
 }
 
-function CreatorWorkCard({
-  work,
-  updatingRemix,
-  onToggleRemix,
-}: {
-  work: CreatorWorkResponse
-  updatingRemix: boolean
-  onToggleRemix: (work: CreatorWorkResponse) => void
-}) {
+function CreatorWorkCard({ work }: { work: CreatorWorkResponse }) {
   const coverUrl = workCoverUrl(work)
   return (
     <article className="create-work-card creator-work-card">
@@ -133,24 +123,6 @@ function CreatorWorkCard({
             <strong className="creator-serif-number">{formatNumber(work.consumedLychee)}</strong>
             <em>灵感</em>
           </span>
-        </div>
-        <div className="creator-work-remix-setting">
-          <span>
-            <GitFork size={16} aria-hidden="true" />
-            <strong>允许他人二创</strong>
-          </span>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={work.allowRemix === true}
-            aria-label={`${work.title}允许他人二创`}
-            className={work.allowRemix ? 'is-active' : ''}
-            disabled={updatingRemix}
-            onClick={() => onToggleRemix(work)}
-          >
-            <span aria-hidden="true" />
-          </button>
-          {work.allowRemix && !work.remixAvailable ? <small>重新发布后生效</small> : null}
         </div>
       </div>
     </article>
@@ -202,9 +174,6 @@ export function CreatorCenterPage({
   const [applicationForm, setApplicationForm] = useState({ wechatId: '', reason: '' })
   const [applicationSaving, setApplicationSaving] = useState(false)
   const [applicationMessage, setApplicationMessage] = useState('')
-  const [remixUpdatingIds, setRemixUpdatingIds] = useState<Set<string>>(() => new Set())
-  const remixUpdatingIdsRef = useRef<Set<string>>(new Set())
-  const [remixMessage, setRemixMessage] = useState<{ text: string; kind: AhaToastKind } | null>(null)
   const [earningsHasMore, setEarningsHasMore] = useState(false)
   const [earningsNextPage, setEarningsNextPage] = useState(1)
   const creatorWorksLoadMoreRef = useRef<HTMLDivElement>(null)
@@ -301,38 +270,6 @@ export function CreatorCenterPage({
     if (!keyword) return works
     return works.filter((work) => work.title.toLowerCase().includes(keyword))
   }, [activeQuery, works])
-
-  async function toggleWorkRemix(work: CreatorWorkResponse) {
-    if (remixUpdatingIdsRef.current.has(work.toolId)) return
-    const nextAllowRemix = work.allowRemix !== true
-    const previous = { allowRemix: work.allowRemix === true, remixAvailable: work.remixAvailable === true }
-    remixUpdatingIdsRef.current.add(work.toolId)
-    setRemixUpdatingIds(new Set(remixUpdatingIdsRef.current))
-    setRemixMessage(null)
-    setWorks((current) => current.map((item) => item.toolId === work.toolId
-      ? { ...item, allowRemix: nextAllowRemix }
-      : item))
-    try {
-      const result = String(work.workType).toUpperCase() === 'AI_SKILL'
-        ? await updateAiSkillRemixSetting(work.toolId, nextAllowRemix)
-        : await updateAiToolRemixSetting(work.toolId, nextAllowRemix)
-      setWorks((current) => current.map((item) => item.toolId === work.toolId
-        ? { ...item, allowRemix: result.allowRemix, remixAvailable: result.remixAvailable }
-        : item))
-      setRemixMessage({
-        text: result.allowRemix && !result.remixAvailable ? '二创权限已开启，重新发布后即可提供源码。' : result.allowRemix ? '已允许他人二创。' : '已关闭二创权限。',
-        kind: 'status',
-      })
-    } catch (err) {
-      setWorks((current) => current.map((item) => item.toolId === work.toolId
-        ? { ...item, allowRemix: previous.allowRemix, remixAvailable: previous.remixAvailable }
-        : item))
-      setRemixMessage({ text: creatorErrorText(err), kind: 'error' })
-    } finally {
-      remixUpdatingIdsRef.current.delete(work.toolId)
-      setRemixUpdatingIds(new Set(remixUpdatingIdsRef.current))
-    }
-  }
 
   function openPayoutDialog() {
     setPayoutSubmitted(false)
@@ -591,7 +528,6 @@ export function CreatorCenterPage({
       </section>
 
       {error ? <AhaToast kind="error" variant="inline">{error}</AhaToast> : null}
-      {remixMessage ? <AhaToast kind={remixMessage.kind} variant="inline">{remixMessage.text}</AhaToast> : null}
 
       <section className="creator-ledger-panel" aria-label="收益明细">
         <button type="button" onClick={() => void toggleEarnings()}>
@@ -617,14 +553,7 @@ export function CreatorCenterPage({
       <section className="creator-work-grid" aria-label="创作者作品">
         {loading && !visibleWorks.length ? <div className="creator-center-empty">正在同步作品</div> : null}
         {!loading && !visibleWorks.length ? <div className="creator-center-empty">还没有匹配的作品</div> : null}
-        {visibleWorks.map((work) => (
-          <CreatorWorkCard
-            work={work}
-            updatingRemix={remixUpdatingIds.has(work.toolId)}
-            onToggleRemix={(item) => void toggleWorkRemix(item)}
-            key={work.toolId}
-          />
-        ))}
+        {visibleWorks.map((work) => <CreatorWorkCard work={work} key={work.toolId} />)}
         <div className="creator-work-sentinel" ref={creatorWorksLoadMoreRef} aria-hidden="true" />
         {worksLoadingMore ? <div className="creator-center-empty">正在加载更多作品</div> : null}
       </section>

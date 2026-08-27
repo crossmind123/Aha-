@@ -1,13 +1,56 @@
 import { apiRawFetch } from '../../lib/api'
 import { aiWorkspacePreviewPath } from '../../lib/aiWorkspaceApi'
+import {
+  classifyAiWorkspacePreviewResponse,
+  isMissingAiWorkspacePreviewEntry,
+  type AiWorkspacePreviewAvailability,
+} from './aiWorkspacePreviewResponse'
 
-export type AiWorkspacePreviewAvailability = 'ready' | 'missing' | 'unknown'
+export { isMissingAiWorkspacePreviewEntry } from './aiWorkspacePreviewResponse'
 
-const missingPreviewEntryCode = 'AI_WORKSPACE_FILE_NOT_FOUND'
+const previewProbeLimitBytes = 16 * 1024
 
-export function isMissingAiWorkspacePreviewEntry(value: unknown) {
-  const text = value instanceof Error ? value.message : String(value ?? '')
-  return text.includes(missingPreviewEntryCode)
+async function readResponsePrefix(response: Response) {
+  if (!response.body) return { body: await response.text(), truncated: false }
+
+  const reader = response.body.getReader()
+  const bytes = new Uint8Array(previewProbeLimitBytes)
+  let offset = 0
+  let truncated = false
+  try {
+    while (offset < previewProbeLimitBytes) {
+      const { done, value } = await reader.read()
+      if (done) break
+      const remaining = previewProbeLimitBytes - offset
+      const chunk = value.subarray(0, remaining)
+      bytes.set(chunk, offset)
+      offset += chunk.byteLength
+      if (value.byteLength > remaining || offset >= previewProbeLimitBytes) {
+        truncated = true
+        await reader.cancel()
+        break
+      }
+    }
+  } finally {
+    reader.releaseLock()
+  }
+
+  return {
+    body: new TextDecoder().decode(bytes.subarray(0, offset)),
+    truncated,
+  }
+}
+
+export async function previewEntryResponseAvailability(
+  response: Response,
+): Promise<AiWorkspacePreviewAvailability> {
+  const { body, truncated } = await readResponsePrefix(response)
+  return classifyAiWorkspacePreviewResponse(
+    response.status,
+    response.headers.get('content-type') ?? '',
+    body,
+    truncated,
+  )
 }
 
 export async function probeAiWorkspacePreviewEntry(
@@ -29,13 +72,7 @@ export async function probeAiWorkspacePreviewEntry(
         Accept: 'text/html,application/xhtml+xml,application/json',
       },
     })
-    const contentType = response.headers.get('content-type')?.toLowerCase() ?? ''
-    if (!contentType.includes('application/json') && !contentType.includes('+json')) {
-      if (response.body) void response.body.cancel().catch(() => undefined)
-      return 'ready'
-    }
-    const body = await response.text()
-    return isMissingAiWorkspacePreviewEntry(body) ? 'missing' : 'unknown'
+    return previewEntryResponseAvailability(response)
   } catch (error) {
     return isMissingAiWorkspacePreviewEntry(error) ? 'missing' : 'unknown'
   }

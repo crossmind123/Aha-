@@ -3633,22 +3633,64 @@ body:has(.ai-project-editor) {
   min-width: 0;
   min-height: 0;
   margin: 0;
-  padding: 24px;
+  padding: 0 22px 24px;
   overflow: auto;
-  background: #111216;
-  color: #e9f7e8;
-  font: 14px/1.7 "SFMono-Regular", Consolas, "Liberation Mono", monospace;
-}
-
-.ai-editor-log-view {
-  display: grid;
-  align-content: start;
-  gap: 7px;
+  background: #f6f7f9;
+  color: var(--ai-ink);
+  font: 14px/1.6 "Noto Sans SC", "Microsoft YaHei UI", system-ui, sans-serif;
+  scrollbar-gutter: stable;
 }
 
 .ai-editor-log-view.is-empty {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  color: var(--ai-muted);
+}
+
+.ai-editor-log-header {
+  position: sticky;
+  z-index: 2;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  margin: 0 -22px 16px;
+  padding: 18px 22px 14px;
+  border-bottom: 1px solid rgba(17, 17, 17, .07);
+  background: rgba(246, 247, 249, .94);
+  backdrop-filter: blur(16px);
+}
+
+.ai-editor-log-header > span {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.ai-editor-log-header strong {
+  color: var(--ai-ink);
+  font-size: 16px;
+  line-height: 1.3;
+}
+
+.ai-editor-log-header small {
+  color: var(--ai-muted);
+  font-size: 12px;
+}
+
+.ai-editor-log-list {
+  min-width: 0;
+  display: grid;
+  gap: 10px;
+}
+
+.ai-editor-log-empty-copy {
+  display: grid;
   place-items: center;
-  color: rgba(233, 247, 232, .62);
+  align-content: center;
+  gap: 10px;
+  color: var(--ai-muted);
 }
 
 .ai-editor-log-toggle {
@@ -3656,15 +3698,15 @@ body:has(.ai-project-editor) {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  margin-bottom: 4px;
-  color: rgba(233, 247, 232, .76);
+  color: var(--ai-muted);
   cursor: pointer;
-  font: 12px/1.4 "Noto Sans SC", "Microsoft YaHei UI", system-ui, sans-serif;
+  font-size: 12px;
+  line-height: 1.4;
   font-weight: 760;
 }
 
 .ai-editor-log-toggle input {
-  accent-color: #e9f7e8;
+  accent-color: #6d5ce8;
 }
 
 .ai-editor-log-toggle em {
@@ -3673,8 +3715,8 @@ body:has(.ai-project-editor) {
   display: inline-grid;
   place-items: center;
   border-radius: 999px;
-  background: rgba(233, 247, 232, .12);
-  color: #ffffff;
+  background: rgba(109, 92, 232, .1);
+  color: #5c4ad2;
   font-style: normal;
   font-size: 11px;
 }
@@ -3682,24 +3724,92 @@ body:has(.ai-project-editor) {
 .ai-editor-log-line,
 .ai-editor-log-entry {
   min-width: 0;
+  border: 1px solid rgba(17, 17, 17, .07);
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 5px 18px rgba(30, 35, 48, .04);
 }
 
 .ai-editor-log-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  padding: 13px 14px;
+}
+
+.ai-editor-log-icon {
+  width: 30px;
+  height: 30px;
+  flex: 0 0 30px;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 10px;
+  background: #eef0f4;
+  color: #626875;
+}
+
+.ai-editor-log-line.is-assistant .ai-editor-log-icon,
+.ai-editor-log-entry.is-assistant .ai-editor-log-icon {
+  background: #eeeaff;
+  color: #6a50de;
+}
+
+.ai-editor-log-line.is-progress .ai-editor-log-icon,
+.ai-editor-log-entry.is-progress .ai-editor-log-icon,
+.ai-editor-log-entry.is-running .ai-editor-log-icon {
+  background: #fff5d9;
+  color: #a66d00;
+}
+
+.ai-editor-log-line.is-success .ai-editor-log-icon,
+.ai-editor-log-entry.is-success .ai-editor-log-icon,
+.ai-editor-log-entry.is-completed .ai-editor-log-icon,
+.ai-editor-log-entry.is-files .ai-editor-log-icon {
+  background: #e5f7ee;
+  color: #21855d;
+}
+
+.ai-editor-log-line.is-error .ai-editor-log-icon,
+.ai-editor-log-entry.is-error .ai-editor-log-icon,
+.ai-editor-log-entry.is-failed .ai-editor-log-icon {
+  background: #ffebeb;
+  color: #d34848;
+}
+
+.ai-editor-log-copy {
+  min-width: 0;
+  flex: 1;
+  display: grid;
+  gap: 3px;
+}
+
+.ai-editor-log-title {
+  min-width: 0;
   display: flex;
   align-items: baseline;
   gap: 8px;
 }
 
-.ai-editor-log-line span,
-.ai-editor-log-entry summary span {
+.ai-editor-log-title strong {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ai-ink);
+  font-size: 13px;
+  line-height: 1.5;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ai-editor-log-title time {
   flex: 0 0 auto;
-  color: #dff7df;
+  color: var(--ai-subtle);
+  font-size: 11px;
 }
 
 .ai-editor-log-line em {
   min-width: 0;
   overflow: hidden;
-  color: rgba(233, 247, 232, .84);
+  color: var(--ai-muted);
   font-style: normal;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -3708,8 +3818,9 @@ body:has(.ai-project-editor) {
 .ai-editor-log-entry summary {
   min-width: 0;
   display: flex;
-  align-items: baseline;
-  gap: 8px;
+  align-items: center;
+  gap: 11px;
+  padding: 13px 14px;
   list-style: none;
   cursor: pointer;
   user-select: none;
@@ -3723,9 +3834,9 @@ body:has(.ai-project-editor) {
   min-width: 0;
   overflow: hidden;
   border-radius: 5px;
-  background: rgba(233, 247, 232, .1);
-  padding: 1px 5px;
-  color: #ffffff;
+  background: rgba(17, 17, 17, .055);
+  padding: 2px 6px;
+  color: var(--ai-ink);
   font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -3733,7 +3844,7 @@ body:has(.ai-project-editor) {
 
 .ai-editor-log-entry em {
   flex: 0 0 auto;
-  color: rgba(233, 247, 232, .6);
+  color: var(--ai-muted);
   font-size: 12px;
   font-style: normal;
 }
@@ -3741,6 +3852,8 @@ body:has(.ai-project-editor) {
 .ai-editor-log-entry summary .ai-editor-process-chevron {
   flex: 0 0 auto;
   margin-left: auto;
+  color: var(--ai-subtle);
+  transition: transform .16s ease;
 }
 
 .ai-editor-log-entry[open] summary .ai-editor-process-chevron {
@@ -3752,12 +3865,12 @@ body:has(.ai-project-editor) {
   min-width: 0;
   max-height: 220px;
   overflow: auto;
-  margin: 6px 0 0;
-  padding: 8px 10px;
-  border: 1px solid rgba(233, 247, 232, .14);
-  border-radius: 9px;
-  background: rgba(0, 0, 0, .28);
-  color: #e9f7e8;
+  margin: 0 14px 14px 55px;
+  padding: 10px 12px;
+  border: 1px solid rgba(17, 17, 17, .07);
+  border-radius: 10px;
+  background: #f7f8fa;
+  color: #444a55;
   font: 12px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   white-space: pre-wrap;
 }
@@ -3766,16 +3879,30 @@ body:has(.ai-project-editor) {
   min-width: 0;
   display: grid;
   gap: 6px;
-  margin-top: 6px;
-  padding: 8px 10px;
-  border: 1px solid rgba(233, 247, 232, .14);
-  border-radius: 9px;
-  background: rgba(0, 0, 0, .22);
+  margin: 0 14px 14px 55px;
+  padding: 10px 12px;
+  border: 1px solid rgba(17, 17, 17, .07);
+  border-radius: 10px;
+  background: #f7f8fa;
 }
 
 .ai-editor-log-file-list .ai-editor-file-row code {
-  background: rgba(233, 247, 232, .1);
-  color: #ffffff;
+  background: rgba(17, 17, 17, .055);
+  color: var(--ai-ink);
+}
+
+.ai-editor-log-technical-detail {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 14px 8px 55px;
+  color: var(--ai-muted);
+  font-size: 11px;
+}
+
+.ai-editor-log-technical-detail code {
+  flex: 1;
 }
 
 .ai-publish-overlay {
@@ -5876,6 +6003,68 @@ body:has(.ai-project-editor) {
 
 :root[data-theme="night"] .ai-editor-canvas {
   background: #101114;
+}
+
+:root[data-theme="night"] .ai-editor-log-view {
+  background: #111216;
+}
+
+:root[data-theme="night"] .ai-editor-log-header {
+  border-color: rgba(245, 242, 236, .1);
+  background: rgba(17, 18, 22, .94);
+}
+
+:root[data-theme="night"] .ai-editor-log-line,
+:root[data-theme="night"] .ai-editor-log-entry {
+  border-color: rgba(245, 242, 236, .1);
+  background: #1a1b20;
+  box-shadow: none;
+}
+
+:root[data-theme="night"] .ai-editor-log-icon {
+  background: rgba(245, 242, 236, .08);
+  color: rgba(245, 242, 236, .7);
+}
+
+:root[data-theme="night"] .ai-editor-log-line.is-assistant .ai-editor-log-icon,
+:root[data-theme="night"] .ai-editor-log-entry.is-assistant .ai-editor-log-icon {
+  background: rgba(135, 111, 255, .18);
+  color: #b9aaff;
+}
+
+:root[data-theme="night"] .ai-editor-log-line.is-progress .ai-editor-log-icon,
+:root[data-theme="night"] .ai-editor-log-entry.is-progress .ai-editor-log-icon,
+:root[data-theme="night"] .ai-editor-log-entry.is-running .ai-editor-log-icon {
+  background: rgba(237, 176, 48, .16);
+  color: #f0c568;
+}
+
+:root[data-theme="night"] .ai-editor-log-line.is-success .ai-editor-log-icon,
+:root[data-theme="night"] .ai-editor-log-entry.is-success .ai-editor-log-icon,
+:root[data-theme="night"] .ai-editor-log-entry.is-completed .ai-editor-log-icon,
+:root[data-theme="night"] .ai-editor-log-entry.is-files .ai-editor-log-icon {
+  background: rgba(61, 179, 126, .16);
+  color: #76d4aa;
+}
+
+:root[data-theme="night"] .ai-editor-log-line.is-error .ai-editor-log-icon,
+:root[data-theme="night"] .ai-editor-log-entry.is-error .ai-editor-log-icon,
+:root[data-theme="night"] .ai-editor-log-entry.is-failed .ai-editor-log-icon {
+  background: rgba(232, 91, 91, .16);
+  color: #ff9b9b;
+}
+
+:root[data-theme="night"] .ai-editor-log-entry code,
+:root[data-theme="night"] .ai-editor-log-file-list .ai-editor-file-row code {
+  background: rgba(245, 242, 236, .08);
+}
+
+:root[data-theme="night"] .ai-editor-log-entry pre,
+:root[data-theme="night"] .ai-editor-log-entry p,
+:root[data-theme="night"] .ai-editor-log-file-list {
+  border-color: rgba(245, 242, 236, .1);
+  background: #141519;
+  color: rgba(245, 242, 236, .78);
 }
 
 :root[data-theme="night"] .ai-editor-preview-sync {

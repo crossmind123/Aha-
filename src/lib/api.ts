@@ -524,6 +524,8 @@ export type ApiPostAiTool = {
   scoreSummary?: WorkScoreSummary | null
   totalConsumedTokens?: number | null
   total_consumed_tokens?: number | null
+  totalConsumedLychee?: number | null
+  total_consumed_lychee?: number | null
   allowRemix?: boolean
   allow_remix?: boolean
   remixAvailable?: boolean
@@ -564,6 +566,8 @@ export type ApiPostAiSkill = {
   scoreSummary?: WorkScoreSummary | null
   totalConsumedTokens?: number | null
   total_consumed_tokens?: number | null
+  totalConsumedLychee?: number | null
+  total_consumed_lychee?: number | null
   allowRemix?: boolean
   allow_remix?: boolean
   remixAvailable?: boolean
@@ -631,6 +635,8 @@ export type ApiPost = {
   likeCount?: number
   totalConsumedTokens?: number | null
   total_consumed_tokens?: number | null
+  totalConsumedLychee?: number | null
+  total_consumed_lychee?: number | null
   allowRemix?: boolean
   allow_remix?: boolean
   remixAvailable?: boolean

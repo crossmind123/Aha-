@@ -80,7 +80,7 @@ import { prepareAuthRedirect } from './lib/authRedirect'
 import { AHA_DEFAULT_CAMPUS_ID, AHA_DEFAULT_PLACE_ID, AHA_PUBLISH_CONTEXT } from './lib/publishContext'
 import { AhaToast, type AhaToastKind } from './AhaToast'
 import { DraggableFullscreenExit } from './components/DraggableFullscreenExit'
-import { WorkScoreBadge, WorkScoreSection } from './components/WorkScore'
+import { WorkScoreSection } from './components/WorkScore'
 import { markAiToolExperienced } from './lib/workScoreApi'
 import { workScoreSummaryFrom, type WorkScoreSummary, type WorkType } from './lib/workScoreTypes'
 
@@ -504,6 +504,14 @@ function postTotalConsumedTokens(post: ApiPost) {
   return null
 }
 
+function postTotalConsumedLychee(post: ApiPost) {
+  for (const source of [post, postAiTool(post), postAiSkill(post)]) {
+    const value = sourceNumberField(source, 'total_consumed_lychee', 'totalConsumedLychee')
+    if (value !== null) return Math.floor(value)
+  }
+  return null
+}
+
 function postAllowRemix(post: ApiPost) {
   for (const source of [post, postAiTool(post), postAiSkill(post)]) {
     const value = sourceBooleanField(source, 'allow_remix', 'allowRemix')
@@ -548,6 +556,16 @@ function TokenMetric({ value, compact = false }: { value: number; compact?: bool
     <span className="aha-token-metric" title={fullLabel} aria-label={`累计消耗 ${fullLabel}`}>
       <Cpu size={15} aria-hidden="true" />
       <span>{compact ? formatTokenCount(value) : fullLabel}</span>
+    </span>
+  )
+}
+
+function LycheeMetric({ value }: { value: number }) {
+  const fullValue = value.toLocaleString('zh-CN')
+  return (
+    <span className="aha-lychee-metric" title={`${fullValue} 灵感`} aria-label={`累计消耗 ${fullValue} 灵感`}>
+      <img src="/inspiration.svg" alt="" aria-hidden="true" />
+      <span>{numberLabel(value)}</span>
     </span>
   )
 }
@@ -755,8 +773,7 @@ const communityQrImagePath = '/community/wechat-group-qr.jpg'
 const communityCardLogoPath = '/favicon.svg'
 const communityCardTitle = '内测群 / 技术支持'
 const communityCardAuthor = 'Aha！官方社群'
-const firstCommunityCardAfterWorkCount = 2
-const communityCardWorkInterval = 7
+const communityCardAfterWorkCounts = new Set([5, 28])
 
 function buildWorkGridItems(posts: ApiPost[], includeCommunityCards: boolean) {
   const items: WorkGridColumnItem[] = []
@@ -765,11 +782,7 @@ function buildWorkGridItems(posts: ApiPost[], includeCommunityCards: boolean) {
     const workCount = index + 1
     items.push({ kind: 'work', post, index })
 
-    if (
-      includeCommunityCards
-      && workCount >= firstCommunityCardAfterWorkCount
-      && (workCount - firstCommunityCardAfterWorkCount) % communityCardWorkInterval === 0
-    ) {
+    if (includeCommunityCards && communityCardAfterWorkCounts.has(workCount)) {
       items.push({ kind: 'community', afterWorkCount: workCount })
     }
   })
@@ -1966,7 +1979,7 @@ function WorkCard({
   const [landscapeCover, setLandscapeCover] = useState(false)
   const description = postDescription(post)
   const isDemand = isBrainstormPost(post)
-  const totalConsumedTokens = postTotalConsumedTokens(post)
+  const totalConsumedLychee = postTotalConsumedLychee(post)
   const href = isDemand
     ? `/brainstorm/${encodeURIComponent(postId(post))}`
     : `/works/${encodeURIComponent(postDetailRouteId(post))}`
@@ -2007,14 +2020,15 @@ function WorkCard({
         <h2>{postTitle(post)}</h2>
         {description ? <p className="aha-work-card-description">{description}</p> : null}
         <footer>
-          <span className="aha-work-author">
-            <Avatar src={postAuthorAvatar(post)} name={postAuthor(post)} className="aha-mini-avatar" />
-            <em>{postAuthor(post)}</em>
+          <span className="aha-work-byline">
+            <span className="aha-work-author">
+              <Avatar src={postAuthorAvatar(post)} name={postAuthor(post)} className="aha-mini-avatar" />
+              <em>{postAuthor(post)}</em>
+            </span>
+            <PostKindBadge post={post} />
           </span>
-          <PostKindBadge post={post} />
-          <WorkScoreBadge score={postWorkScoreSummary(post)} />
           {isDemand ? <span><Heart size={15} /> {numberLabel(post.like_count)}</span> : null}
-          {!isDemand && totalConsumedTokens !== null ? <TokenMetric value={totalConsumedTokens} compact /> : null}
+          {!isDemand && totalConsumedLychee !== null ? <LycheeMetric value={totalConsumedLychee} /> : null}
           <span><MessageCircle size={15} /> {numberLabel(post.comment_count)}</span>
         </footer>
       </div>
@@ -2355,7 +2369,7 @@ function WorkDetailPage({
   }
 
   async function createRemixWorkspace() {
-    if (!requireAuth('登录后才能二创作品')) return
+    if (!requireAuth('登录后才能 Remix 作品')) return
     if (!remixIdentity || remixCreating || remixRequestIdRef.current) return
     const requestId = typeof crypto?.randomUUID === 'function'
       ? crypto.randomUUID()
@@ -2374,17 +2388,17 @@ function WorkDetailPage({
       } else if (raw.includes('REMIX_SOURCE_NOT_AVAILABLE')) {
         showNotice('这个作品暂无可用源码，请作者重新发布后再试', 'error')
       } else if (raw.includes('REMIX_NOT_ALLOWED')) {
-        showNotice('作者暂未开放这个作品的二创权限', 'error')
+        showNotice('作者暂未开放这个作品的 Remix 权限', 'error')
       } else if (raw.includes('REMIX_REQUEST_ID_CONFLICT')) {
-        showNotice('本次二创请求已使用，请重新点击二创', 'error')
+        showNotice('本次 Remix 请求已使用，请重新点击 Remix', 'error')
       } else if (raw.includes('AI_TOOL_REMIX_SOURCE_UNSAFE')) {
-        showNotice('作品源码没有通过安全检查，暂时无法二创', 'error')
+        showNotice('作品源码没有通过安全检查，暂时无法 Remix', 'error')
       } else if (raw.includes('AI_TOOL_NOT_FOUND') || raw.includes('AI_SKILL_NOT_FOUND') || raw.includes('404')) {
         showNotice('作品不存在或已被删除', 'error')
       } else if (raw.includes('403')) {
         showNotice('请先解锁作品，或确认当前账号具有使用权限', 'error')
       } else {
-        showNotice(raw.replace(/^.* 返回 \d+:\s*/, '') || '创建二创工作区失败', 'error')
+        showNotice(raw.replace(/^.* 返回 \d+:\s*/, '') || '创建 Remix 工作区失败', 'error')
       }
     } finally {
       if (remixRequestIdRef.current === requestId) remixRequestIdRef.current = ''
@@ -2466,9 +2480,16 @@ function WorkDetailPage({
             </button>
             {totalConsumedTokens !== null ? <TokenMetric value={totalConsumedTokens} compact /> : null}
             {allowRemix && remixAvailable && remixIdentity ? (
-              <button className="aha-remix-button" type="button" disabled={remixCreating} onClick={() => void createRemixWorkspace()}>
+              <button
+                className="aha-remix-button"
+                type="button"
+                title="以此基础创建自己的版本"
+                aria-label="Remix：以此基础创建自己的版本"
+                disabled={remixCreating}
+                onClick={() => void createRemixWorkspace()}
+              >
                 {remixCreating ? <Loader2 size={19} /> : <GitFork size={19} />}
-                <span>{remixCreating ? '创建中' : remixCount > 0 ? `二创 ${numberLabel(remixCount)}` : '二创'}</span>
+                <span>{remixCreating ? '创建中' : remixCount > 0 ? `Remix ${numberLabel(remixCount)}` : 'Remix'}</span>
               </button>
             ) : null}
             <time className="aha-work-published" dateTime={post.created_at}>{dateLabel(post.created_at)}</time>
@@ -2493,7 +2514,7 @@ function WorkDetailPage({
               <GitFork size={17} aria-hidden="true" />
               <span>基于</span>
               <AhaLink href={`/works/${encodeURIComponent(remixedFrom.workId)}`}>《{remixedFrom.title}》</AhaLink>
-              <span>二创</span>
+              <span>Remix</span>
             </div>
           ) : null}
           {scoreIdentity ? (
