@@ -809,6 +809,151 @@ body:has(.aha-app-shell),
   display: block;
 }
 
+.aha-work-detail-stage {
+  display: contents;
+}
+
+.aha-work-info-scroll {
+  min-width: 0;
+}
+
+.aha-work-description-label {
+  display: none;
+}
+
+@media (min-width: 1180px) {
+  .aha-work-detail-page {
+    height: 100dvh;
+    min-height: 0;
+    padding: 18px;
+    overflow: hidden;
+  }
+
+  .aha-work-detail-layout {
+    height: 100%;
+    min-height: 0;
+  }
+
+  .aha-work-detail-page .aha-work-watch {
+    height: 100%;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) clamp(370px, 27vw, 460px);
+    grid-template-rows: auto minmax(0, 1fr);
+    overflow: hidden;
+  }
+
+  .aha-work-detail-page .aha-work-titlebar {
+    grid-column: 2;
+    grid-row: 1;
+    min-width: 0;
+    padding: 24px 24px 20px;
+    border-bottom: 1px solid var(--aha-line);
+    border-left: 1px solid var(--aha-line);
+    background: var(--aha-panel);
+  }
+
+  .aha-work-detail-page .aha-work-heading-row {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .aha-work-detail-page .aha-work-titlebar h1 {
+    font-size: clamp(26px, 2.2vw, 36px);
+    line-height: 1.12;
+  }
+
+  .aha-work-detail-page .aha-author-compact {
+    min-width: 0;
+  }
+
+  .aha-work-detail-page .aha-work-preview-section,
+  .aha-work-detail-page .aha-skill-readme {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .aha-work-detail-page .aha-work-preview-section {
+    display: block;
+    padding: 16px;
+    background: #f4f4f5;
+  }
+
+  .aha-work-detail-page .aha-work-frame-wrap {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    aspect-ratio: auto;
+  }
+
+  .aha-work-detail-page .aha-skill-readme {
+    height: auto;
+    margin: 16px;
+    aspect-ratio: auto;
+  }
+
+  .aha-work-detail-page .aha-work-info-scroll {
+    grid-column: 2;
+    grid-row: 2;
+    min-height: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+    scrollbar-width: thin;
+    border-left: 1px solid var(--aha-line);
+    background: var(--aha-panel);
+  }
+
+  .aha-work-detail-page .aha-work-actions {
+    padding: 18px 22px;
+  }
+
+  .aha-work-detail-page .aha-work-actions .aha-experience-button {
+    width: 100%;
+    flex: 1 0 100%;
+    justify-content: center;
+    margin-left: 0;
+    order: 10;
+  }
+
+  .aha-work-detail-page .aha-work-description {
+    align-items: flex-start;
+    flex-direction: column;
+    justify-content: flex-start;
+    gap: 8px;
+    padding: 20px 22px;
+  }
+
+  .aha-work-detail-page .aha-work-description-label {
+    display: block;
+    color: var(--aha-ink);
+    font-size: 15px;
+  }
+
+  .aha-work-detail-page .aha-remix-source {
+    padding-right: 22px;
+    padding-left: 22px;
+  }
+
+  .aha-work-detail-page .aha-work-score-panel {
+    margin: 18px 18px 0;
+  }
+
+  .aha-work-detail-page .aha-comments {
+    margin: 18px 18px 24px;
+    padding: 18px;
+    border-radius: 16px;
+  }
+
+  :root[data-theme="night"] .aha-work-detail-page .aha-work-preview-section {
+    background: #101114;
+  }
+}
+
 .aha-work-watch,
 .aha-work-side > section,
 .aha-idea-detail,
@@ -7663,6 +7808,15 @@ body:has(.aha-app-shell),
     background: #f5f5f6;
   }
 
+  .aha-work-detail-page .aha-work-detail-stage {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .aha-work-detail-page .aha-work-info-scroll {
+    display: contents;
+  }
+
   .aha-work-detail-page .aha-work-watch {
     overflow: visible;
     border: 0;
@@ -7785,6 +7939,10 @@ body:has(.aha-app-shell),
   }
 
   .aha-work-detail-page .aha-work-watch.is-skill-detail .aha-work-description {
+    order: 4;
+  }
+
+  .aha-work-detail-page .aha-work-watch.is-skill-detail .aha-remix-source {
     order: 4;
   }
 

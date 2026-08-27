@@ -2428,6 +2428,7 @@ function WorkDetailPage({
               </div>
             </div>
           </header>
+          <div className="aha-work-detail-stage">
           {isSkillPost ? (
             <section className={`aha-skill-readme${workLocked ? ' is-auth-locked' : ''}`} aria-label="Skill 使用说明">
               {workLocked ? (
@@ -2465,6 +2466,7 @@ function WorkDetailPage({
               {workFullscreen ? <DraggableFullscreenExit onExit={toggleWorkFullscreen} /> : null}
             </div>
           )}
+          <div className="aha-work-info-scroll">
           <section className="aha-work-actions" aria-label="作品互动">
             <button className={liked ? 'is-active' : ''} type="button" disabled={likeBusy} onClick={() => void toggleLike()}>
               <Heart size={20} fill={liked ? 'currentColor' : 'none'} />
@@ -2505,6 +2507,7 @@ function WorkDetailPage({
           </section>
           {description ? (
             <div className="aha-work-description">
+              <strong className="aha-work-description-label">作品简介</strong>
               <span>{description}</span>
               <time className="aha-work-mobile-date" dateTime={post.created_at}>{dateLabel(post.created_at)}</time>
             </div>
@@ -2557,6 +2560,8 @@ function WorkDetailPage({
             {commentsLoadingMore ? <p className="aha-comments-hint">正在加载更多评论...</p> : null}
             {!commentsLoading && comments.length === 0 ? <p className="aha-comments-hint">还没有评论，留下一句反馈。</p> : null}
           </section>
+          </div>
+          </div>
         </article>
       </div>
     </section>
