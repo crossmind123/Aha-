@@ -258,6 +258,23 @@
   white-space: nowrap;
 }
 
+.creator-work-snapshot-setting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 12px;
+  color: var(--aha-muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.creator-work-snapshot-setting input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--aha-red);
+}
+
 .creator-work-lychee {
   display: inline-flex;
   align-items: center;
@@ -363,6 +380,36 @@
   box-shadow: 0 28px 80px rgba(0, 0, 0, .2);
 }
 
+.creator-application-dialog {
+  width: min(100%, 520px);
+  max-height: min(760px, calc(100vh - 48px));
+  max-height: min(760px, calc(100dvh - 48px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-color: rgba(25, 26, 31, .22) transparent;
+  scrollbar-width: thin;
+}
+
+.creator-application-dialog::-webkit-scrollbar,
+.creator-application-work-select-menu::-webkit-scrollbar {
+  width: 4px;
+}
+
+.creator-application-dialog::-webkit-scrollbar-track,
+.creator-application-work-select-menu::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.creator-application-dialog::-webkit-scrollbar-thumb,
+.creator-application-work-select-menu::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: rgba(25, 26, 31, .22);
+}
+
+.creator-application-intro {
+  padding-right: 28px;
+}
+
 .creator-payout-dialog > button,
 .creator-application-dialog > button {
   position: absolute;
@@ -462,7 +509,8 @@
 
 .creator-payout-dialog input,
 .creator-application-dialog input,
-.creator-application-dialog textarea {
+.creator-application-dialog textarea,
+.creator-application-dialog select {
   width: 100%;
   min-width: 0;
   border: 1px solid rgba(25, 26, 31, .12);
@@ -474,9 +522,126 @@
 }
 
 .creator-payout-dialog input,
-.creator-application-dialog input {
+.creator-application-dialog input,
+.creator-application-dialog select {
   height: 40px;
   padding: 0 12px;
+}
+
+.creator-application-dialog select {
+  appearance: auto;
+}
+
+.creator-application-work-select {
+  position: relative;
+  min-width: 0;
+  display: grid;
+  gap: 7px;
+  color: #5f636c;
+  font-size: 13px;
+  font-weight: 760;
+}
+
+.creator-application-work-select-trigger {
+  width: 100%;
+  min-width: 0;
+  height: 40px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 18px;
+  align-items: center;
+  gap: 10px;
+  padding: 0 12px;
+  border: 1px solid rgba(25, 26, 31, .12);
+  border-radius: 12px;
+  outline: 0;
+  background: rgba(25, 26, 31, .04);
+  color: #171717;
+  cursor: pointer;
+  font: 14px/1.5 "Noto Sans SC", "Microsoft YaHei UI", system-ui, sans-serif;
+  text-align: left;
+}
+
+.creator-application-work-select-trigger > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.creator-application-work-select-trigger > svg {
+  color: #626672;
+  transition: transform .16s ease;
+}
+
+.creator-application-work-select-trigger:hover,
+.creator-application-work-select-trigger:focus-visible,
+.creator-application-work-select-trigger[aria-expanded="true"] {
+  border-color: rgba(25, 26, 31, .28);
+}
+
+.creator-application-work-select-trigger[aria-expanded="true"] > svg {
+  transform: rotate(180deg);
+}
+
+.creator-application-work-select-menu {
+  position: fixed;
+  z-index: 110;
+  display: grid;
+  gap: 3px;
+  padding: 6px;
+  overflow-y: auto;
+  border: 1px solid rgba(25, 26, 31, .12);
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 16px 36px rgba(15, 23, 42, .18);
+  overscroll-behavior: contain;
+  scrollbar-color: rgba(25, 26, 31, .22) transparent;
+  scrollbar-width: thin;
+  font: 14px/1.5 "Noto Sans SC", "Microsoft YaHei UI", system-ui, sans-serif;
+}
+
+.creator-application-work-select-menu button {
+  min-width: 0;
+  min-height: 38px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 18px;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 9px 7px 11px;
+  border: 0;
+  border-radius: 9px;
+  outline: 0;
+  background: transparent;
+  color: #626672;
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+}
+
+.creator-application-work-select-menu button > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.creator-application-work-select-menu button > small {
+  color: #8a8e96;
+  font-size: 11px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.creator-application-work-select-menu button > svg {
+  justify-self: end;
+}
+
+.creator-application-work-select-menu button:hover,
+.creator-application-work-select-menu button:focus-visible,
+.creator-application-work-select-menu button.is-active {
+  background: rgba(25, 26, 31, .08);
+  color: #171717;
 }
 
 .creator-application-dialog textarea {
@@ -487,8 +652,50 @@
 
 .creator-payout-dialog input:focus,
 .creator-application-dialog input:focus,
-.creator-application-dialog textarea:focus {
+.creator-application-dialog textarea:focus,
+.creator-application-dialog select:focus {
   border-color: rgba(25, 26, 31, .28);
+}
+
+.creator-application-work-source {
+  min-width: 0;
+  display: grid;
+  gap: 7px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.creator-application-work-source legend {
+  margin-bottom: 7px;
+  color: #5f636c;
+  font-size: 13px;
+  font-weight: 760;
+}
+
+.creator-application-work-source > div {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.creator-application-work-source button {
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 1px solid rgba(25, 26, 31, .12);
+  border-radius: 12px;
+  background: rgba(25, 26, 31, .04);
+  color: #626672;
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.creator-application-work-source button.is-active {
+  border-color: #171717;
+  background: #171717;
+  color: #fff;
 }
 
 .creator-payout-dialog p,
@@ -624,10 +831,68 @@
 
 :root[data-theme="night"] .creator-payout-dialog input,
 :root[data-theme="night"] .creator-application-dialog input,
-:root[data-theme="night"] .creator-application-dialog textarea {
+:root[data-theme="night"] .creator-application-dialog textarea,
+:root[data-theme="night"] .creator-application-dialog select {
   border-color: rgba(245, 242, 236, .12);
   background: rgba(245, 242, 236, .08);
   color: #f5f2ec;
+}
+
+:root[data-theme="night"] .creator-application-work-select {
+  color: rgba(245, 242, 236, .66);
+}
+
+:root[data-theme="night"] .creator-application-work-select-trigger {
+  border-color: rgba(245, 242, 236, .12);
+  background: rgba(245, 242, 236, .08);
+  color: #f5f2ec;
+}
+
+:root[data-theme="night"] .creator-application-work-select-trigger > svg {
+  color: rgba(245, 242, 236, .72);
+}
+
+:root[data-theme="night"] .creator-application-work-select-menu {
+  border-color: rgba(245, 242, 236, .12);
+  background: #181a1f;
+  box-shadow: 0 16px 36px rgba(0, 0, 0, .36);
+}
+
+:root[data-theme="night"] .creator-application-dialog,
+:root[data-theme="night"] .creator-application-work-select-menu {
+  scrollbar-color: rgba(245, 242, 236, .22) transparent;
+}
+
+:root[data-theme="night"] .creator-application-dialog::-webkit-scrollbar-thumb,
+:root[data-theme="night"] .creator-application-work-select-menu::-webkit-scrollbar-thumb {
+  background: rgba(245, 242, 236, .22);
+}
+
+:root[data-theme="night"] .creator-application-work-select-menu button {
+  color: rgba(245, 242, 236, .68);
+}
+
+:root[data-theme="night"] .creator-application-work-select-menu button:hover,
+:root[data-theme="night"] .creator-application-work-select-menu button:focus-visible,
+:root[data-theme="night"] .creator-application-work-select-menu button.is-active {
+  background: rgba(245, 242, 236, .1);
+  color: #f5f2ec;
+}
+
+:root[data-theme="night"] .creator-application-work-source legend {
+  color: rgba(245, 242, 236, .66);
+}
+
+:root[data-theme="night"] .creator-application-work-source button {
+  border-color: rgba(245, 242, 236, .12);
+  background: rgba(245, 242, 236, .08);
+  color: rgba(245, 242, 236, .72);
+}
+
+:root[data-theme="night"] .creator-application-work-source button.is-active {
+  border-color: #f5f2ec;
+  background: #f5f2ec;
+  color: #111216;
 }
 
 :root[data-theme="night"] .creator-payout-available strong {

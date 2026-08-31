@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import {
+  Check,
+  ChevronDown,
   FileText,
   Loader2,
   Search,
@@ -8,11 +11,11 @@ import {
   X,
 } from 'lucide-react'
 import {
-  applyCreatorCertification,
   fetchCreatorEarnings,
   fetchCreatorOverview,
   fetchCreatorPayoutAccount,
   fetchCreatorWorks,
+  invalidatePostDetailCache,
   submitCreatorPayoutRequest,
   updateCreatorPayoutAccount,
   type CreatorEarningResponse,
@@ -20,6 +23,13 @@ import {
   type CreatorPayoutAccountResponse,
   type CreatorWorkResponse,
 } from '../../lib/api'
+import {
+  fetchCreatorRepresentativeWorks,
+  submitCreatorApplication as createCreatorApplication,
+  type CreatorRepresentativeWorkOption,
+  type CreatorRepresentativeWorkSource,
+} from '../../lib/creatorApplicationApi'
+import { updateAiToolSnapshotSetting } from '../../lib/toolSnapshotApi'
 import { AhaToast, type AhaToastKind } from '../../AhaToast'
 import { useInfiniteSentinel } from '../../hooks/useInfiniteSentinel'
 
@@ -101,7 +111,15 @@ function CreatorMoneyTextValue({ text }: { text: string | null | undefined }) {
   )
 }
 
-function CreatorWorkCard({ work }: { work: CreatorWorkResponse }) {
+function CreatorWorkCard({
+  work,
+  snapshotSettingBusy,
+  onSnapshotSettingChange,
+}: {
+  work: CreatorWorkResponse
+  snapshotSettingBusy: boolean
+  onSnapshotSettingChange: (work: CreatorWorkResponse, enabled: boolean) => void
+}) {
   const coverUrl = workCoverUrl(work)
   return (
     <article className="create-work-card creator-work-card">
@@ -124,6 +142,17 @@ function CreatorWorkCard({ work }: { work: CreatorWorkResponse }) {
             <em>灵感</em>
           </span>
         </div>
+        {work.workType !== 'AI_SKILL' ? (
+          <label className="creator-work-snapshot-setting" onClick={(event) => event.stopPropagation()}>
+            <span>允许分享体验结果</span>
+            <input
+              type="checkbox"
+              checked={Boolean(work.allowUsageSnapshots)}
+              disabled={snapshotSettingBusy}
+              onChange={(event) => onSnapshotSettingChange(work, event.currentTarget.checked)}
+            />
+          </label>
+        ) : null}
       </div>
     </article>
   )
@@ -135,6 +164,11 @@ function creatorErrorText(error: unknown) {
   if (raw.includes('UNAUTHORIZED') || raw.includes('返回 401')) return '登录状态已失效，请重新登录。'
   if (raw.includes('ALREADY_CREATOR')) return '当前账号已经是平台认证创作者。'
   if (raw.includes('CREATOR_APPLICATION_PENDING')) return '你的申请已经提交，正在等待审核。'
+  if (raw.includes('NAME_REQUIRED') || raw.includes('NAME_INVALID')) return '请填写昵称，最多 80 个字。'
+  if (raw.includes('OCCUPATION_REQUIRED') || raw.includes('OCCUPATION_INVALID')) return '请填写职业或创作方向，最多 120 个字。'
+  if (raw.includes('EMAIL_REQUIRED') || raw.includes('EMAIL_INVALID')) return '请填写有效的联系邮箱。'
+  if (raw.includes('REPRESENTATIVE_WORK')) return '请选择一项代表作品，或填写公开作品链接。'
+  if (raw.includes('EXTERNAL_URL')) return '请填写无需登录即可访问的 HTTP 或 HTTPS 作品链接。'
   if (raw.includes('WECHAT') || raw.includes('wechat_id')) return '请填写微信号。'
   if (raw.includes('REASON') || raw.includes('reason')) return '请填写申请原因。'
   const message = raw.replace(/^.* 返回 \d+:\s*/, '').trim()
@@ -171,21 +205,60 @@ export function CreatorCenterPage({
   const [forbidden, setForbidden] = useState(false)
   const [error, setError] = useState('')
   const [applicationOpen, setApplicationOpen] = useState(false)
-  const [applicationForm, setApplicationForm] = useState({ wechatId: '', reason: '' })
+  const [applicationForm, setApplicationForm] = useState({
+    name: '',
+    occupation: '',
+    email: '',
+    representativeWorkSource: 'PUBLISHED_WORK' as CreatorRepresentativeWorkSource,
+    workId: '',
+    externalUrl: '',
+  })
   const [applicationSaving, setApplicationSaving] = useState(false)
   const [applicationMessage, setApplicationMessage] = useState('')
+  const [representativeWorks, setRepresentativeWorks] = useState<CreatorRepresentativeWorkOption[]>([])
+  const [representativeWorksLoading, setRepresentativeWorksLoading] = useState(false)
+  const [representativeWorksLoaded, setRepresentativeWorksLoaded] = useState(false)
+  const [representativeWorkMenuOpen, setRepresentativeWorkMenuOpen] = useState(false)
+  const [representativeWorkMenuPosition, setRepresentativeWorkMenuPosition] = useState<{
+    top: number
+    left: number
+    width: number
+    maxHeight: number
+  } | null>(null)
+  const [snapshotSettingBusyId, setSnapshotSettingBusyId] = useState('')
   const [earningsHasMore, setEarningsHasMore] = useState(false)
   const [earningsNextPage, setEarningsNextPage] = useState(1)
   const creatorWorksLoadMoreRef = useRef<HTMLDivElement>(null)
   const earningsScrollRef = useRef<HTMLDivElement>(null)
   const earningsLoadMoreRef = useRef<HTMLDivElement>(null)
+  const representativeWorkSelectRef = useRef<HTMLDivElement>(null)
+  const representativeWorkTriggerRef = useRef<HTMLButtonElement>(null)
+  const representativeWorkMenuRef = useRef<HTMLDivElement>(null)
+  const forbiddenPreview = import.meta.env.DEV
+    && new URLSearchParams(window.location.search).get('creator-preview') === 'forbidden'
   const activeQuery = searchQuery ?? localQuery
+  const selectedRepresentativeWork = representativeWorks.find((work) => work.workId === applicationForm.workId) ?? null
   const maxWithdrawYuan = Math.floor(Math.max(0, overview?.availableEarningsCents ?? 0) / 100)
   const withdrawYuan = Number(payoutForm.withdrawYuan)
   const payoutAmountValid = /^\d+$/.test(payoutForm.withdrawYuan)
     && Number.isInteger(withdrawYuan)
     && withdrawYuan >= 1
     && withdrawYuan <= maxWithdrawYuan
+
+  const updateRepresentativeWorkMenuPosition = useCallback(() => {
+    const trigger = representativeWorkTriggerRef.current
+    if (!trigger) return
+    const rect = trigger.getBoundingClientRect()
+    const edgeGap = 12
+    const menuGap = 8
+    const availableHeight = Math.max(48, window.innerHeight - rect.bottom - menuGap - edgeGap)
+    setRepresentativeWorkMenuPosition({
+      top: Math.round(rect.bottom + menuGap),
+      left: Math.round(Math.max(edgeGap, Math.min(rect.left, window.innerWidth - rect.width - edgeGap))),
+      width: Math.round(rect.width),
+      maxHeight: Math.round(Math.min(240, availableHeight)),
+    })
+  }, [])
 
   useEffect(() => {
     let alive = true
@@ -200,6 +273,14 @@ export function CreatorCenterPage({
       setPayoutAccount(null)
       setWorks([])
       setEarnings([])
+      setLoading(false)
+      return () => {
+        alive = false
+      }
+    }
+    if (forbiddenPreview) {
+      setForbidden(false)
+      setError('')
       setLoading(false)
       return () => {
         alive = false
@@ -245,7 +326,7 @@ export function CreatorCenterPage({
     return () => {
       alive = false
     }
-  }, [authReady, currentUser])
+  }, [authReady, currentUser, forbiddenPreview])
 
   const loadMoreWorks = useCallback(() => {
     if (loading || worksLoadingMore || !worksHasMore) return
@@ -270,6 +351,23 @@ export function CreatorCenterPage({
     if (!keyword) return works
     return works.filter((work) => work.title.toLowerCase().includes(keyword))
   }, [activeQuery, works])
+
+  async function changeSnapshotSetting(work: CreatorWorkResponse, enabled: boolean) {
+    if (!work.toolId || snapshotSettingBusyId) return
+    setSnapshotSettingBusyId(work.toolId)
+    setError('')
+    try {
+      const result = await updateAiToolSnapshotSetting(work.toolId, enabled)
+      setWorks((current) => current.map((item) => item.toolId === work.toolId
+        ? { ...item, allowUsageSnapshots: result.allowUsageSnapshots }
+        : item))
+      invalidatePostDetailCache(work.postPublicId ?? work.postId)
+    } catch (err) {
+      setError(creatorErrorText(err))
+    } finally {
+      setSnapshotSettingBusyId('')
+    }
+  }
 
   function openPayoutDialog() {
     setPayoutSubmitted(false)
@@ -378,24 +476,142 @@ export function CreatorCenterPage({
     rootMargin: '120px 0px',
   })
 
+  useEffect(() => {
+    if (!applicationOpen || representativeWorksLoaded || representativeWorksLoading) return
+    let alive = true
+    setRepresentativeWorksLoading(true)
+    fetchCreatorRepresentativeWorks()
+      .then((items) => {
+        if (!alive) return
+        setRepresentativeWorks(items)
+        setRepresentativeWorksLoaded(true)
+        setApplicationForm((current) => ({
+          ...current,
+          representativeWorkSource: items.length ? current.representativeWorkSource : 'EXTERNAL_LINK',
+          workId: current.workId || items[0]?.workId || '',
+        }))
+      })
+      .catch((err) => {
+        if (!alive) return
+        setRepresentativeWorksLoaded(true)
+        setApplicationForm((current) => ({ ...current, representativeWorkSource: 'EXTERNAL_LINK' }))
+        setApplicationMessage(creatorErrorText(err))
+      })
+      .finally(() => {
+        if (alive) setRepresentativeWorksLoading(false)
+      })
+    return () => {
+      alive = false
+    }
+  }, [applicationOpen, representativeWorksLoaded])
+
+  useEffect(() => {
+    if (!representativeWorkMenuOpen) return undefined
+    function closeOnOutsidePointer(event: PointerEvent) {
+      const target = event.target
+      if (
+        target instanceof Node
+        && (representativeWorkSelectRef.current?.contains(target) || representativeWorkMenuRef.current?.contains(target))
+      ) return
+      setRepresentativeWorkMenuOpen(false)
+    }
+    function closeOnEscape(event: KeyboardEvent) {
+      if (event.key === 'Escape') setRepresentativeWorkMenuOpen(false)
+    }
+    document.addEventListener('pointerdown', closeOnOutsidePointer)
+    document.addEventListener('keydown', closeOnEscape)
+    return () => {
+      document.removeEventListener('pointerdown', closeOnOutsidePointer)
+      document.removeEventListener('keydown', closeOnEscape)
+    }
+  }, [representativeWorkMenuOpen])
+
+  useEffect(() => {
+    if (!representativeWorkMenuOpen) return undefined
+    updateRepresentativeWorkMenuPosition()
+    window.addEventListener('resize', updateRepresentativeWorkMenuPosition)
+    window.addEventListener('scroll', updateRepresentativeWorkMenuPosition, true)
+    return () => {
+      window.removeEventListener('resize', updateRepresentativeWorkMenuPosition)
+      window.removeEventListener('scroll', updateRepresentativeWorkMenuPosition, true)
+    }
+  }, [representativeWorkMenuOpen, updateRepresentativeWorkMenuPosition])
+
+  function openApplicationDialog() {
+    setApplicationMessage('')
+    setApplicationForm((current) => ({
+      ...current,
+      name: current.name || currentUser?.name || '',
+    }))
+    setApplicationOpen(true)
+  }
+
   function closeApplicationDialog() {
     if (applicationSaving) return
     setApplicationOpen(false)
+    setRepresentativeWorkMenuOpen(false)
     setApplicationMessage('')
+  }
+
+  function toggleRepresentativeWorkMenu() {
+    if (representativeWorkMenuOpen) {
+      setRepresentativeWorkMenuOpen(false)
+      return
+    }
+    updateRepresentativeWorkMenuPosition()
+    setRepresentativeWorkMenuOpen(true)
   }
 
   async function submitCreatorApplication() {
     if (applicationSaving) return
-    const wechatId = applicationForm.wechatId.trim()
-    const reason = applicationForm.reason.trim()
-    if (!wechatId || !reason) {
-      setApplicationMessage('请填写微信号和申请原因。')
+    const name = applicationForm.name.trim()
+    const occupation = applicationForm.occupation.trim()
+    const email = applicationForm.email.trim()
+    if (!name || !occupation || !email) {
+      setApplicationMessage('请填写昵称、职业和联系邮箱。')
+      return
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      setApplicationMessage('请填写有效的联系邮箱。')
+      return
+    }
+    if (applicationForm.representativeWorkSource === 'PUBLISHED_WORK' && !selectedRepresentativeWork) {
+      setApplicationMessage('请选择一个本人已经发布的代表作品。')
+      return
+    }
+    const externalUrl = applicationForm.externalUrl.trim()
+    if (applicationForm.representativeWorkSource === 'EXTERNAL_LINK') {
+      try {
+        const parsed = new URL(externalUrl)
+        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') throw new Error('invalid protocol')
+        if (parsed.username || parsed.password) throw new Error('credentials are not allowed')
+      } catch {
+        setApplicationMessage('请填写不包含账号密码的 HTTP/HTTPS 公开作品链接。')
+        return
+      }
+    }
+    if (forbiddenPreview) {
+      setApplicationMessage('当前为本地状态预览，不会提交真实申请。')
       return
     }
     setApplicationSaving(true)
     setApplicationMessage('')
     try {
-      await applyCreatorCertification({ wechatId, reason })
+      await createCreatorApplication({
+        name,
+        occupation,
+        email,
+        representativeWork: applicationForm.representativeWorkSource === 'PUBLISHED_WORK' && selectedRepresentativeWork
+          ? {
+              source: 'PUBLISHED_WORK',
+              workType: selectedRepresentativeWork.workType,
+              workId: selectedRepresentativeWork.workId,
+            }
+          : {
+              source: 'EXTERNAL_LINK',
+              externalUrl,
+            },
+      })
       setApplicationMessage('申请已提交，我们会尽快审核。')
     } catch (err) {
       setApplicationMessage(creatorErrorText(err))
@@ -427,14 +643,14 @@ export function CreatorCenterPage({
     )
   }
 
-  if (forbidden) {
+  if (forbidden || forbiddenPreview) {
     return (
       <section className={`creator-center-page ${embedded ? 'is-embedded' : ''}`}>
         <div className="creator-center-state">
           <WalletCards size={24} />
           <strong>您当前还不是平台认证创作者</strong>
           <span>无法打开作品收益功能。</span>
-          <button type="button" onClick={() => setApplicationOpen(true)}>申请成为创作者</button>
+          <button type="button" onClick={openApplicationDialog}>申请成为创作者</button>
         </div>
         {applicationOpen ? (
           <div className="creator-application-overlay" role="presentation" onMouseDown={closeApplicationDialog}>
@@ -449,34 +665,142 @@ export function CreatorCenterPage({
                 <X size={18} />
               </button>
               <h2 id="creator-application-title">申请成为创作者</h2>
+              <p className="creator-application-intro">提交基本信息和一个代表作品，审核结果会在平台内更新。</p>
               <label>
-                <span>微信号</span>
+                <span>昵称</span>
                 <input
-                  value={applicationForm.wechatId}
+                  value={applicationForm.name}
                   maxLength={80}
                   autoFocus
                   onChange={(event) => {
                     const value = event.currentTarget.value
-                    setApplicationForm((current) => ({ ...current, wechatId: value }))
+                    setApplicationForm((current) => ({ ...current, name: value }))
                   }}
                 />
               </label>
               <label>
-                <span>申请原因</span>
-                <textarea
-                  value={applicationForm.reason}
-                  maxLength={1000}
-                  rows={5}
+                <span>职业</span>
+                <input
+                  value={applicationForm.occupation}
+                  maxLength={120}
+                  placeholder="例如：独立开发者、产品设计师"
                   onChange={(event) => {
                     const value = event.currentTarget.value
-                    setApplicationForm((current) => ({ ...current, reason: value }))
+                    setApplicationForm((current) => ({ ...current, occupation: value }))
                   }}
                 />
               </label>
+              <label>
+                <span>联系邮箱</span>
+                <input
+                  type="email"
+                  value={applicationForm.email}
+                  maxLength={254}
+                  onChange={(event) => {
+                    const value = event.currentTarget.value
+                    setApplicationForm((current) => ({ ...current, email: value }))
+                  }}
+                />
+              </label>
+              <fieldset className="creator-application-work-source">
+                <legend>代表作品</legend>
+                <div role="radiogroup" aria-label="代表作品来源">
+                  <button
+                    type="button"
+                    className={applicationForm.representativeWorkSource === 'PUBLISHED_WORK' ? 'is-active' : ''}
+                    disabled={!representativeWorks.length && representativeWorksLoaded}
+                    onClick={() => {
+                      setRepresentativeWorkMenuOpen(false)
+                      setApplicationForm((current) => ({ ...current, representativeWorkSource: 'PUBLISHED_WORK' }))
+                    }}
+                  >
+                    平台已发布作品
+                  </button>
+                  <button
+                    type="button"
+                    className={applicationForm.representativeWorkSource === 'EXTERNAL_LINK' ? 'is-active' : ''}
+                    onClick={() => {
+                      setRepresentativeWorkMenuOpen(false)
+                      setApplicationForm((current) => ({ ...current, representativeWorkSource: 'EXTERNAL_LINK' }))
+                    }}
+                  >
+                    外部作品链接
+                  </button>
+                </div>
+              </fieldset>
+              {applicationForm.representativeWorkSource === 'PUBLISHED_WORK' ? (
+                <div className="creator-application-work-select" ref={representativeWorkSelectRef}>
+                  <span id="creator-representative-work-label">选择作品</span>
+                  <button
+                    ref={representativeWorkTriggerRef}
+                    type="button"
+                    className="creator-application-work-select-trigger"
+                    aria-labelledby="creator-representative-work-label"
+                    aria-haspopup="listbox"
+                    aria-expanded={representativeWorkMenuOpen}
+                    disabled={representativeWorksLoading || !representativeWorks.length}
+                    onClick={toggleRepresentativeWorkMenu}
+                  >
+                    <span>
+                      {representativeWorksLoading
+                        ? '正在读取已发布作品'
+                        : selectedRepresentativeWork
+                          ? `${selectedRepresentativeWork.title}（${selectedRepresentativeWork.workType === 'AI_SKILL' ? 'AI Skill' : 'AI 应用'}）`
+                          : '暂无可选作品'}
+                    </span>
+                    <ChevronDown size={16} aria-hidden="true" />
+                  </button>
+                  {representativeWorkMenuOpen && representativeWorkMenuPosition ? createPortal(
+                    <div
+                      ref={representativeWorkMenuRef}
+                      className="creator-application-work-select-menu"
+                      role="listbox"
+                      aria-labelledby="creator-representative-work-label"
+                      style={representativeWorkMenuPosition}
+                    >
+                      {representativeWorks.map((work) => {
+                        const active = work.workId === applicationForm.workId
+                        return (
+                          <button
+                            type="button"
+                            role="option"
+                            aria-selected={active}
+                            className={active ? 'is-active' : ''}
+                            key={`${work.workType}-${work.workId}`}
+                            onClick={() => {
+                              setApplicationForm((current) => ({ ...current, workId: work.workId }))
+                              setRepresentativeWorkMenuOpen(false)
+                            }}
+                          >
+                            <span>{work.title}</span>
+                            <small>{work.workType === 'AI_SKILL' ? 'AI Skill' : 'AI 应用'}</small>
+                            {active ? <Check size={15} aria-hidden="true" /> : null}
+                          </button>
+                        )
+                      })}
+                    </div>,
+                    document.body,
+                  ) : null}
+                </div>
+              ) : (
+                <label>
+                  <span>公开作品链接</span>
+                  <input
+                    type="url"
+                    value={applicationForm.externalUrl}
+                    placeholder="https://"
+                    onChange={(event) => setApplicationForm((current) => ({ ...current, externalUrl: event.currentTarget.value }))}
+                  />
+                </label>
+              )}
               {applicationMessage ? <p>{applicationMessage}</p> : null}
               <footer>
                 <button type="button" onClick={closeApplicationDialog} disabled={applicationSaving}>取消</button>
-                <button type="button" onClick={() => void submitCreatorApplication()} disabled={applicationSaving || !applicationForm.wechatId.trim() || !applicationForm.reason.trim()}>
+                <button
+                  type="button"
+                  onClick={() => void submitCreatorApplication()}
+                  disabled={applicationSaving || !applicationForm.name.trim() || !applicationForm.occupation.trim() || !applicationForm.email.trim()}
+                >
                   {applicationSaving ? '提交中' : '提交申请'}
                 </button>
               </footer>
@@ -553,7 +877,14 @@ export function CreatorCenterPage({
       <section className="creator-work-grid" aria-label="创作者作品">
         {loading && !visibleWorks.length ? <div className="creator-center-empty">正在同步作品</div> : null}
         {!loading && !visibleWorks.length ? <div className="creator-center-empty">还没有匹配的作品</div> : null}
-        {visibleWorks.map((work) => <CreatorWorkCard work={work} key={work.toolId} />)}
+        {visibleWorks.map((work) => (
+          <CreatorWorkCard
+            work={work}
+            key={work.toolId}
+            snapshotSettingBusy={snapshotSettingBusyId === work.toolId}
+            onSnapshotSettingChange={changeSnapshotSetting}
+          />
+        ))}
         <div className="creator-work-sentinel" ref={creatorWorksLoadMoreRef} aria-hidden="true" />
         {worksLoadingMore ? <div className="creator-center-empty">正在加载更多作品</div> : null}
       </section>

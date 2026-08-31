@@ -1,6 +1,6 @@
 import { makeClientId } from './clientId'
 import { AHA_DEFAULT_CAMPUS_ID, type AhaPublishContext } from './publishContext'
-import type { WorkScoreSummary } from './workScoreTypes'
+import type { PaymentMembership } from './paymentApi'
 
 export type CampusId = string
 
@@ -40,117 +40,6 @@ export type UserMe = {
   ai_treasure_engineer: boolean
   creator_status: string | null
   membership: PaymentMembership | null
-}
-
-export type PayChannel = 'H5' | 'NATIVE'
-
-export type PaymentOrderStatus =
-  | 'CREATED'
-  | 'PREPAY'
-  | 'PAID'
-  | 'CLOSED'
-  | 'FAILED'
-  | 'ABNORMAL'
-  | (string & {})
-
-export type PaymentProductType = 'MEMBERSHIP' | 'LYCHEE_TOPUP' | (string & {})
-
-export type PaymentOrderType =
-  | 'NEW_SUBSCRIPTION'
-  | 'RENEWAL'
-  | 'UPGRADE'
-  | 'UPGRADE_RENEWAL'
-  | 'UPGRADE_PRORATED'
-  | 'LYCHEE_TOPUP'
-  | (string & {})
-
-export type PaymentMembership = {
-  plan_id: string
-  name: string
-  rank: number
-  active: boolean
-  started_at: string | null
-  expires_at: string | null
-  daily_reward_amount: number
-}
-
-export type PaymentPlanQuote = {
-  order_type: PaymentOrderType
-  orderType?: PaymentOrderType
-  amount_cents: number
-  amountCents?: number
-  amount_text: string
-  amountText?: string
-  grant_lychee_amount: number
-  grantLycheeAmount?: number
-  remaining_seconds: number | null
-  remainingSeconds?: number | null
-  total_period_seconds: number | null
-  totalPeriodSeconds?: number | null
-}
-
-export type PaymentPlan = {
-  plan_id: string
-  name: string
-  rank: number
-  price_cents: number
-  price_text: string
-  base_lychee: number
-  daily_reward: number
-  cost_usd_quota: number
-  current: boolean
-  purchasable: boolean
-  unavailable_reason: string | null
-  quote: PaymentPlanQuote | null
-}
-
-export type PaymentPlansResponse = {
-  membership: PaymentMembership
-  lychee_count: number
-  wechat_pay_configured: boolean
-  plans: PaymentPlan[]
-}
-
-export type LycheeProduct = {
-  name: string
-  lychee_amount: number
-  amount_cents: number
-  amount_text: string
-  first_purchase_only: boolean
-  purchasable: boolean
-  unavailable_reason: string | null
-}
-
-export type LycheeProductsResponse = {
-  exchange_rate_text: string
-  cent_per_lychee: number
-  fixed_products: LycheeProduct[]
-  custom_enabled: boolean
-  custom_min_lychee: number
-  custom_max_lychee: number | null
-}
-
-export type PaymentOrder = {
-  order_id: string
-  out_trade_no: string
-  product_type: PaymentProductType
-  plan_id: string | null
-  plan_name: string | null
-  order_type: PaymentOrderType
-  pay_channel: PayChannel
-  status: PaymentOrderStatus
-  amount_cents: number
-  amount_text: string
-  lychee_amount: number | null
-  grant_lychee_amount: number | null
-  daily_reward_amount: number
-  membership_started_at: string | null
-  membership_expires_at: string | null
-  expires_at: string | null
-  paid_at: string | null
-  h5_url: string | null
-  code_url: string | null
-  message: string | null
 }
 
 export type UpdateMeInput = {
@@ -338,6 +227,10 @@ export type CreatorWorkResponse = {
   total_consumed_tokens?: number | null
   allowRemix?: boolean
   allow_remix?: boolean
+  allowUsageSnapshots?: boolean
+  allow_usage_snapshots?: boolean
+  usageSnapshotAvailable?: boolean
+  usage_snapshot_available?: boolean
   remixAvailable?: boolean
   remix_available?: boolean
   remixCount?: number
@@ -520,14 +413,16 @@ export type ApiPostAiTool = {
   visibility?: string | null
   cover_url?: string | null
   coverUrl?: string | null
-  score_summary?: WorkScoreSummary | null
-  scoreSummary?: WorkScoreSummary | null
   totalConsumedTokens?: number | null
   total_consumed_tokens?: number | null
   totalConsumedLychee?: number | null
   total_consumed_lychee?: number | null
   allowRemix?: boolean
   allow_remix?: boolean
+  allowUsageSnapshots?: boolean
+  allow_usage_snapshots?: boolean
+  usageSnapshotAvailable?: boolean
+  usage_snapshot_available?: boolean
   remixAvailable?: boolean
   remix_available?: boolean
   remixCount?: number
@@ -562,8 +457,6 @@ export type ApiPostAiSkill = {
   usageCount?: number | null
   updated_at?: string | null
   updatedAt?: string | null
-  score_summary?: WorkScoreSummary | null
-  scoreSummary?: WorkScoreSummary | null
   totalConsumedTokens?: number | null
   total_consumed_tokens?: number | null
   totalConsumedLychee?: number | null
@@ -617,8 +510,6 @@ export type ApiPost = {
   aiTool?: ApiPostAiTool | null
   ai_skill?: ApiPostAiSkill | null
   aiSkill?: ApiPostAiSkill | null
-  score_summary?: WorkScoreSummary | null
-  scoreSummary?: WorkScoreSummary | null
   external_scripts?: string[] | null
   external_stylesheets?: string[] | null
   external_assets?: string[] | null
@@ -665,6 +556,13 @@ export type ApiPost = {
   draft_public_id?: string | null
   sourceDraftId?: string | number | null
   source_draft_id?: string | number | null
+}
+
+type MyApplicationItem = {
+  source?: string
+  created_by_me?: boolean
+  favorited_by_me?: boolean
+  application?: ApiPost | null
 }
 
 function routeIdString(value: unknown) {
@@ -2371,6 +2269,10 @@ function invalidatePostCaches(postId?: string) {
   }
 }
 
+export function invalidatePostDetailCache(postId?: string | number | null) {
+  invalidatePostCaches(postId == null ? undefined : String(postId))
+}
+
 function invalidateUserCaches() {
   removeCacheByMatch([`${USER_ME_CACHE_NAME}:`, 'my-posts:', 'my-liked-posts:', 'liked-post-ids:', 'html-draft-sessions:'])
 }
@@ -2578,47 +2480,6 @@ export async function fetchMe(options: { force?: boolean } = {}): Promise<UserMe
     return user
   }
   return cachedRequest(key, 30 * MINUTE, fetchMeFromApi)
-}
-
-export async function fetchPaymentPlans(): Promise<PaymentPlansResponse> {
-  return fetchJson<PaymentPlansResponse>('/api/pay/plans', { cache: 'no-store' })
-}
-
-export async function fetchLycheeProducts(): Promise<LycheeProductsResponse> {
-  return fetchJson<LycheeProductsResponse>('/api/pay/lychee-products', { cache: 'no-store' })
-}
-
-export async function createMembershipPaymentOrder(planId: string, payChannel: PayChannel): Promise<PaymentOrder> {
-  return fetchJson<PaymentOrder>('/api/pay/orders', {
-    method: 'POST',
-    cache: 'no-store',
-    body: JSON.stringify({
-      plan_id: planId,
-      pay_channel: payChannel,
-    }),
-  })
-}
-
-export async function createLycheePaymentOrder(lycheeAmount: number, payChannel: PayChannel): Promise<PaymentOrder> {
-  return fetchJson<PaymentOrder>('/api/pay/lychee-orders', {
-    method: 'POST',
-    cache: 'no-store',
-    body: JSON.stringify({
-      lychee_amount: lycheeAmount,
-      pay_channel: payChannel,
-    }),
-  })
-}
-
-export async function fetchPaymentOrder(orderId: string): Promise<PaymentOrder> {
-  return fetchJson<PaymentOrder>(`/api/pay/orders/${encodeURIComponent(orderId)}`, { cache: 'no-store' })
-}
-
-export async function closePaymentOrder(orderId: string): Promise<PaymentOrder> {
-  return fetchJson<PaymentOrder>(`/api/pay/orders/${encodeURIComponent(orderId)}/close`, {
-    method: 'POST',
-    cache: 'no-store',
-  })
 }
 
 export async function fetchUnreadNotificationCount(): Promise<number> {
@@ -3205,6 +3066,18 @@ export async function fetchMyPosts(params: MyPostsParams = {}): Promise<PageResp
   return value
 }
 
+export async function fetchMyApplications(params: Omit<MyPostsParams, 'status' | 'fresh'> = {}): Promise<PageResponse<ApiPost>> {
+  const page = params.page ?? 0
+  const size = pageSize(params.size)
+  const query = buildQuery({ page, size })
+  const payload = await apiFetch(`/api/users/me/applications?${query}`)
+  const response = normalizePageResponse<MyApplicationItem>(payload, page, size)
+  return {
+    ...response,
+    items: response.items.flatMap((item) => item.application ? [item.application] : []),
+  }
+}
+
 function normalizeCreatorOverview(raw: CreatorOverviewResponse): CreatorOverviewResponse {
   return {
     aiTreasureEngineer: Boolean(raw.aiTreasureEngineer ?? raw.ai_treasure_engineer),
@@ -3238,6 +3111,8 @@ function normalizeCreatorWork(raw: CreatorWorkResponse): CreatorWorkResponse {
     consumedLychee: cleanNumber(raw.consumedLychee ?? raw.consumed_lychee, 0),
     totalConsumedTokens: raw.totalConsumedTokens ?? raw.total_consumed_tokens ?? null,
     allowRemix: cleanBoolean(raw.allowRemix ?? raw.allow_remix),
+    allowUsageSnapshots: cleanBoolean(raw.allowUsageSnapshots ?? raw.allow_usage_snapshots),
+    usageSnapshotAvailable: cleanBoolean(raw.usageSnapshotAvailable ?? raw.usage_snapshot_available),
     remixAvailable: cleanBoolean(raw.remixAvailable ?? raw.remix_available),
     remixCount: cleanNumber(raw.remixCount ?? raw.remix_count, 0),
     remixedFrom: raw.remixedFrom ?? raw.remixed_from ?? null,

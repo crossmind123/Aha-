@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent, type MouseEvent } from 'react'
 import {
+  Bookmark,
   CalendarDays,
   CheckCircle2,
   Code2,
@@ -1012,7 +1013,7 @@ export function AhaPage({ showNotice }: { showNotice?: (text: string, kind?: Act
               <ActivityAvatar src={avatar} name={author} />
               <em>{author}</em>
             </span>
-            <span><Heart size={15} /> {numberLabel(postLikeCount(award.post))}</span>
+            <span title="收藏数"><Bookmark size={15} /> {numberLabel(postLikeCount(award.post))}</span>
             <span><MessageCircle size={15} /> {numberLabel(postCommentCount(award.post))}</span>
           </footer>
         </div>

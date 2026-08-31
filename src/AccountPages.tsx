@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type SyntheticEvent, type WheelEvent as ReactWheelEvent } from 'react'
 import {
   ArrowUp,
+  Bookmark,
   Check,
   ChevronRight,
   Code2,
   Eye,
-  Heart,
   ImagePlus,
   Lightbulb,
   MessageCircle,
@@ -43,6 +43,7 @@ import { getImageUploadSizeIssue } from './lib/uploadLimits'
 import { takeAuthPrompt, takeAuthReturnTo } from './lib/authRedirect'
 import { AhaToast } from './AhaToast'
 import { useInfiniteSentinel } from './hooks/useInfiniteSentinel'
+import { MySnapshotsPanel } from './features/snapshots/MySnapshotsPanel'
 
 const PROFILE_PAGE_SIZE = 30
 
@@ -607,7 +608,7 @@ type AccountItem = {
   authorAvatarUrl: string | null
 }
 
-type ProfileMainTab = 'published' | 'liked' | 'settings'
+type ProfileMainTab = 'published' | 'liked' | 'snapshots' | 'settings'
 type ProfileItemKindTab = 'html' | 'quick'
 
 type ProfileColumnItem = {
@@ -815,7 +816,7 @@ export function AccountRoutes() {
 
 function Brand() {
   return (
-    <a className="account-brand" href="/" aria-label="回到 Aha！灵光一现首页">
+    <a className="account-brand" href="/" aria-label="回到 Aha！广场">
       <img className="brand-logo" src="/aha-logo-horizontal.svg" alt="Aha！灵光一现" />
     </a>
   )
@@ -823,7 +824,7 @@ function Brand() {
 
 function ProfileRouteBrand() {
   return (
-    <a className="profile-route-brand" href="/" aria-label="回到 Aha！灵光一现首页">
+    <a className="profile-route-brand" href="/" aria-label="回到 Aha！广场">
       <img className="brand-logo" src="/aha-logo-horizontal.svg" alt="Aha！灵光一现" />
     </a>
   )
@@ -1385,7 +1386,7 @@ function ProfilePage({
       await unlikePost(item.routeId)
       setLiked((current) => current.filter((likedItem) => likedItem.id !== item.id))
       setLikedCount((current) => Math.max(0, current - 1))
-      setNotice('已取消点赞')
+      setNotice('已取消收藏')
     } catch (error) {
       setNotice(error instanceof Error ? error.message : String(error))
     } finally {
@@ -1703,7 +1704,7 @@ function ProfileCard({
           </div>
           <div className="profile-route-stats">
             <span><strong>{approvedCount}</strong>条发布</span>
-            <span><strong>{likedCount}</strong>个点赞</span>
+            <span><strong>{likedCount}</strong>个收藏</span>
           </div>
         </div>
       </div>
@@ -2214,11 +2215,11 @@ function PublishedPage({
   ), [activeItems, profileColumnCount, useColumnLayout])
   const editingItem = editingId ? items.find((item) => item.id === editingId) ?? null : null
   const emptyText = activeTab === 'liked'
-    ? activeKind === 'html' ? '暂无点赞的 AI 作品' : '暂无点赞的需求'
+    ? activeKind === 'html' ? '暂无收藏的 AI 作品' : '暂无收藏的需求'
     : activeKind === 'html' ? '暂无发布的 AI 作品' : '暂无发布的需求'
   const activeHasMore = activeTab === 'liked' ? likedHasMore : publishedHasMore
   const activeLoadingMore = activeTab === 'liked' ? likedLoadingMore : publishedLoadingMore
-  const listOpen = !mobileContent || listExpanded || activeTab === 'settings'
+  const listOpen = !mobileContent || listExpanded || activeTab === 'settings' || activeTab === 'snapshots'
   const editingRemovedUrls = editingItem ? editRemovedUrls[editingItem.id] ?? [] : []
   const editingExistingImageUrls = editingItem
     ? editingItem.imageUrls.filter((url) => !editingRemovedUrls.includes(url))
@@ -2469,7 +2470,7 @@ function PublishedPage({
               <MiniAuthorAvatar src={item.authorAvatarUrl} name={item.source} />
               <em>{item.source}</em>
             </span>
-            <span><Heart size={15} /> {item.likes}</span>
+            <span title="收藏数"><Bookmark size={15} /> {item.likes}</span>
             <span><MessageCircle size={15} /> {item.comments}</span>
             {isPublished ? (
               <button
@@ -2506,7 +2507,7 @@ function PublishedPage({
               <span className="published-card-author">
                 <em>{item.source}</em>
               </span>
-              <span><Heart size={15} /> {item.likes}</span>
+              <span title="收藏数"><Bookmark size={15} /> {item.likes}</span>
               <span><MessageCircle size={15} /> {item.comments}</span>
             </span>
             <span className="published-row-actions">
@@ -2514,7 +2515,7 @@ function PublishedPage({
               {isPublished ? (
                 <button type="button" disabled={Boolean(postAction)} onClick={() => onDeletePost(item)}>{isDeleting ? '删除中' : '删除'}</button>
               ) : (
-                <button type="button" disabled={Boolean(postAction)} onClick={() => onUnlikePost(item)}>{isUnliking ? '取消中' : '取消点赞'}</button>
+                <button type="button" disabled={Boolean(postAction)} onClick={() => onUnlikePost(item)}>{isUnliking ? '取消中' : '取消收藏'}</button>
               )}
             </span>
           </footer>
@@ -2531,29 +2532,30 @@ function PublishedPage({
   return (
     <section className={`published-panel ${listOpen ? 'is-expanded' : 'is-collapsed'}`}>
       <div className="published-tabs profile-main-tabs" role="tablist" aria-label="个人中心">
-        {([
-          ['published', '作品'],
-          ['liked', '点赞'],
-          ['settings', '设置'],
-        ] as const).map(([tab, label]) => (
-          <button
-            type="button"
-            className={activeTab === tab ? 'is-active' : ''}
-            aria-expanded={tab === 'published' || tab === 'liked' ? activeTab === tab ? listOpen : undefined : undefined}
-            aria-selected={activeTab === tab}
-            role="tab"
-            onClick={() => switchTab(tab)}
-            key={tab}
-          >
-            {label}
-          </button>
-        ))}
+          {([
+            ['published', '作品'],
+            ['liked', '收藏'],
+            ['snapshots', '我的分享'],
+            ['settings', '设置'],
+          ] as const).map(([tab, label]) => (
+            <button
+              type="button"
+              className={activeTab === tab ? 'is-active' : ''}
+              aria-expanded={tab === 'published' || tab === 'liked' ? activeTab === tab ? listOpen : undefined : undefined}
+              aria-selected={activeTab === tab}
+              role="tab"
+              onClick={() => switchTab(tab)}
+              key={tab}
+            >
+              {label}
+            </button>
+          ))}
       </div>
       {contentTab ? (
         <>
           <div className="published-kind-tabs" role="tablist" aria-label="内容类型">
-            <button type="button" className={activeKind === 'html' ? 'is-active' : ''} aria-selected={activeKind === 'html'} role="tab" onClick={() => switchKind('html')}>AI 作品</button>
-            <button type="button" className={activeKind === 'quick' ? 'is-active' : ''} aria-selected={activeKind === 'quick'} role="tab" onClick={() => switchKind('quick')}>需求发布</button>
+              <button type="button" className={activeKind === 'html' ? 'is-active' : ''} aria-selected={activeKind === 'html'} role="tab" onClick={() => switchKind('html')}>AI 作品</button>
+              <button type="button" className={activeKind === 'quick' ? 'is-active' : ''} aria-selected={activeKind === 'quick'} role="tab" onClick={() => switchKind('quick')}>需求发布</button>
           </div>
           <div className={`published-list-scroll published-card-list is-${activeKind}${useColumnLayout ? ' is-masonry' : ''}`}>
             {loading && !activeItems.length ? <div className="profile-empty">正在同步内容</div> : null}
@@ -2570,6 +2572,7 @@ function PublishedPage({
           </div>
         </>
       ) : null}
+      {activeTab === 'snapshots' ? <MySnapshotsPanel /> : null}
       {activeTab === 'settings' ? (
         <div className="profile-settings-stack">
           <section className="profile-info-panel profile-settings-section">

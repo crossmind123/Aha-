@@ -3,14 +3,12 @@ import {
   AlertCircle,
   ArrowLeft,
   Bell,
+  Bookmark,
   CheckCheck,
   Code2,
   Compass,
   CreditCard,
-  Cpu,
   GitFork,
-  Heart,
-  Home,
   ImagePlus,
   Lightbulb,
   Loader2,
@@ -34,6 +32,7 @@ import {
   AUTH_SESSION_EXPIRED_EVENT,
   createPostComment,
   fetchMe,
+  fetchMyApplications,
   fetchNotifications,
   fetchPostComments,
   fetchPostDraft,
@@ -80,9 +79,11 @@ import { prepareAuthRedirect } from './lib/authRedirect'
 import { AHA_DEFAULT_CAMPUS_ID, AHA_DEFAULT_PLACE_ID, AHA_PUBLISH_CONTEXT } from './lib/publishContext'
 import { AhaToast, type AhaToastKind } from './AhaToast'
 import { DraggableFullscreenExit } from './components/DraggableFullscreenExit'
-import { WorkScoreSection } from './components/WorkScore'
-import { markAiToolExperienced } from './lib/workScoreApi'
-import { workScoreSummaryFrom, type WorkScoreSummary, type WorkType } from './lib/workScoreTypes'
+import {
+  createAiToolAccessSession,
+  isToolAccessSessionExpired,
+  type AiToolAccessSession,
+} from './lib/toolSnapshotApi'
 
 const AccountRoutes = lazy(() => import('./AccountPages').then((module) => ({ default: module.AccountRoutes })))
 const AhaPage = lazy(() => import('./AhaPage').then((module) => ({ default: module.AhaPage })))
@@ -91,6 +92,8 @@ const LegalPage = lazy(() => import('./LegalPage').then((module) => ({ default: 
 const SubscriptionPage = lazy(() => import('./SubscriptionPage').then((module) => ({ default: module.SubscriptionPage })))
 const AiProjectEditorPage = lazy(() => import('./features/create/AiProjectEditorPage').then((module) => ({ default: module.AiProjectEditorPage })))
 const CreationCenterPage = lazy(() => import('./features/create/CreationCenterPage').then((module) => ({ default: module.CreationCenterPage })))
+const PageSnapshotShareControl = lazy(() => import('./features/snapshots/PageSnapshotShareControl').then((module) => ({ default: module.PageSnapshotShareControl })))
+const ToolSnapshotPage = lazy(() => import('./features/snapshots/ToolSnapshotPage').then((module) => ({ default: module.ToolSnapshotPage })))
 const ACCOUNT_BALANCE_REFRESH_INTERVAL_MS = 3 * 60 * 1000
 
 type RouteState = {
@@ -141,7 +144,7 @@ type ImagePreviewState = {
   }
 }
 
-type GalleryMode = 'home' | 'featured'
+type GalleryMode = 'home' | 'featured' | 'my-apps'
 type GalleryChannel = '推荐' | '需求发布' | 'AI工具' | '个人主页' | '网页游戏' | '艺术作品' | '实验项目'
 type GalleryWorkChannel = Exclude<GalleryChannel, '推荐' | '需求发布'>
 type GalleryLoadState = {
@@ -156,7 +159,7 @@ type GalleryLoadState = {
   error: string
 }
 
-const galleryChannels: GalleryChannel[] = ['推荐', '需求发布', 'AI工具', '个人主页', '网页游戏', '艺术作品', '实验项目']
+const galleryChannels: GalleryChannel[] = ['推荐', 'AI工具', '个人主页', '网页游戏', '艺术作品', '实验项目']
 const galleryChannelTags: Record<GalleryWorkChannel, string[]> = {
   AI工具: ['AI_TOOL', 'UTILITY', 'AI工具'],
   个人主页: ['PROFILE', '个人主页'],
@@ -356,6 +359,13 @@ function isUserInteractionNotification(notification: ApiNotification) {
     || notification.source_type === 'COMMENT'
 }
 
+function notificationDisplayText(notification: ApiNotification, value: string | null | undefined, fallback: string) {
+  const text = value?.trim() || fallback
+  const isPostFavorite = notification.type === 'POST_LIKED' || notification.source_type === 'POST_LIKE'
+  if (!isPostFavorite) return text
+  return text.replace(/点赞/g, '收藏').replace(/获赞/g, '被收藏')
+}
+
 function numberLabel(value: number | null | undefined) {
   const count = value ?? 0
   if (count >= 10000) return `${(count / 10000).toFixed(count >= 100000 ? 0 : 1)}万`
@@ -496,14 +506,6 @@ function sourceRemixedFrom(source: unknown): RemixedFrom | null {
   return { workId, workType, versionId, title, authorUserId: Number.isFinite(authorUserId) ? authorUserId : 0 }
 }
 
-function postTotalConsumedTokens(post: ApiPost) {
-  for (const source of [post, postAiTool(post), postAiSkill(post)]) {
-    const value = sourceNumberField(source, 'total_consumed_tokens', 'totalConsumedTokens')
-    if (value !== null) return Math.floor(value)
-  }
-  return null
-}
-
 function postTotalConsumedLychee(post: ApiPost) {
   for (const source of [post, postAiTool(post), postAiSkill(post)]) {
     const value = sourceNumberField(source, 'total_consumed_lychee', 'totalConsumedLychee')
@@ -515,6 +517,14 @@ function postTotalConsumedLychee(post: ApiPost) {
 function postAllowRemix(post: ApiPost) {
   for (const source of [post, postAiTool(post), postAiSkill(post)]) {
     const value = sourceBooleanField(source, 'allow_remix', 'allowRemix')
+    if (value !== null) return value
+  }
+  return false
+}
+
+function postUsageSnapshotAvailable(post: ApiPost) {
+  for (const source of [post, postAiTool(post)]) {
+    const value = sourceBooleanField(source, 'usage_snapshot_available', 'usageSnapshotAvailable')
     if (value !== null) return value
   }
   return false
@@ -544,22 +554,6 @@ function postRemixedFrom(post: ApiPost) {
   return null
 }
 
-function formatTokenCount(value: number) {
-  if (value < 10000) return `${value.toLocaleString('zh-CN')} Token`
-  const compactValue = (value / 10000).toFixed(value >= 100000 ? 0 : 1).replace(/\.0$/, '')
-  return `${compactValue} 万 Token`
-}
-
-function TokenMetric({ value, compact = false }: { value: number; compact?: boolean }) {
-  const fullLabel = `${value.toLocaleString('zh-CN')} Token`
-  return (
-    <span className="aha-token-metric" title={fullLabel} aria-label={`累计消耗 ${fullLabel}`}>
-      <Cpu size={15} aria-hidden="true" />
-      <span>{compact ? formatTokenCount(value) : fullLabel}</span>
-    </span>
-  )
-}
-
 function LycheeMetric({ value }: { value: number }) {
   const fullValue = value.toLocaleString('zh-CN')
   return (
@@ -568,12 +562,6 @@ function LycheeMetric({ value }: { value: number }) {
       <span>{numberLabel(value)}</span>
     </span>
   )
-}
-
-function postWorkScoreSummary(post: ApiPost): WorkScoreSummary | null {
-  return workScoreSummaryFrom(post)
-    ?? workScoreSummaryFrom(postAiTool(post))
-    ?? workScoreSummaryFrom(postAiSkill(post))
 }
 
 function postRenderUrl(post: ApiPost) {
@@ -606,17 +594,13 @@ function workAiToolId(post: ApiPost, renderUrl: string) {
   return aiToolIdFromSource(postAiTool(post)) || aiToolIdFromRenderUrl(renderUrl)
 }
 
-function workScoreIdentity(post: ApiPost, renderUrl: string): { workType: WorkType; workId: string } | null {
+function workRemixIdentity(post: ApiPost, renderUrl: string): { workType: 'AI_TOOL' | 'AI_SKILL'; workId: string } | null {
   if (isAiSkillPost(post)) {
     const skillId = sourceStringField(postAiSkill(post), 'skill_id', 'skillId')
     return skillId ? { workType: 'AI_SKILL', workId: skillId } : null
   }
   const toolId = workAiToolId(post, renderUrl)
   return toolId ? { workType: 'AI_TOOL', workId: toolId } : null
-}
-
-function workRemixIdentity(post: ApiPost, renderUrl: string): { workType: WorkType; workId: string } | null {
-  return workScoreIdentity(post, renderUrl)
 }
 
 function workRenderUrl(post: ApiPost) {
@@ -638,7 +622,7 @@ function WorkPreviewFrame({
   canUseRuntime,
   showNotice,
   refreshCurrentUser,
-  onLoad,
+  onIframeChange,
   className = 'aha-work-frame',
 }: {
   src: string
@@ -648,11 +632,15 @@ function WorkPreviewFrame({
   canUseRuntime: boolean
   showNotice: (text: string, kind?: NoticeState['kind']) => void
   refreshCurrentUser: () => void
-  onLoad?: () => void
+  onIframeChange?: (iframe: HTMLIFrameElement | null) => void
   className?: string
 }) {
   const frameRef = useRef<HTMLIFrameElement | null>(null)
   const frameSrc = absoluteUrl(src)
+  const setFrameRef = useCallback((iframe: HTMLIFrameElement | null) => {
+    frameRef.current = iframe
+    onIframeChange?.(iframe)
+  }, [onIframeChange])
 
   useEffect(() => {
     const iframe = frameRef.current
@@ -697,14 +685,13 @@ function WorkPreviewFrame({
 
   return (
     <iframe
-      ref={frameRef}
+      ref={setFrameRef}
       className={className}
       title={title}
       allow="fullscreen; autoplay; clipboard-read; clipboard-write; gamepad; accelerometer; gyroscope; magnetometer; xr-spatial-tracking"
       allowFullScreen
       sandbox={workFrameSandbox()}
       src={frameSrc}
-      onLoad={onLoad}
     />
   )
 }
@@ -1342,9 +1329,16 @@ function AhaAppShell({
 }) {
   const pathname = route.pathname
   const navItems = [
-    { href: '/', label: '首页', icon: Home, active: pathname === '/', mobileOnly: false },
+    { href: '/', label: '广场', icon: Lightbulb, active: pathname === '/', mobileOnly: false },
     { href: '/create', label: '创作中心', icon: PenTool, active: pathname.startsWith('/create') || pathname.startsWith('/memory/edit'), mobileOnly: false },
-    { href: '/brainstorm/new', label: '需求发布', icon: Lightbulb, active: pathname === '/brainstorm/new' || (pathname === '/brainstorm' && new URLSearchParams(route.search).get('compose') === '1'), mobileOnly: false, desktopOnly: true },
+    {
+      href: currentUser ? '/my-apps' : '/login',
+      label: '我的应用',
+      icon: Bookmark,
+      active: pathname === '/my-apps',
+      mobileOnly: false,
+      onClick: currentUser ? undefined : () => prepareAuthRedirect('/my-apps', '请先登录'),
+    },
     { href: '/subscription', label: '订阅', icon: CreditCard, active: pathname === '/subscription', mobileOnly: true },
     { href: currentUser ? '/profile' : '/login', label: '个人中心', icon: UserRound, active: pathname.startsWith('/profile'), mobileOnly: true },
   ]
@@ -1352,14 +1346,14 @@ function AhaAppShell({
   return (
     <main className="aha-app-shell">
       <aside className="aha-sidebar">
-        <AhaLink href="/" className="aha-brand" ariaLabel="回到 Aha！灵光一现首页">
+        <AhaLink href="/" className="aha-brand" ariaLabel="回到 Aha！广场">
           <img className="aha-brand-logo" src="/aha-logo-horizontal.svg" alt="Aha！灵光一现" />
         </AhaLink>
         <nav className="aha-nav" aria-label="主导航">
           {navItems.map((item) => {
             const Icon = item.icon
             return (
-              <AhaLink href={item.href} className={`aha-nav-item${item.mobileOnly ? ' aha-nav-mobile-only' : ''}${item.desktopOnly ? ' aha-nav-desktop-only' : ''} ${item.active ? 'is-active' : ''}`} key={item.label}>
+              <AhaLink href={item.href} onClick={'onClick' in item ? item.onClick : undefined} className={`aha-nav-item${item.mobileOnly ? ' aha-nav-mobile-only' : ''} ${item.active ? 'is-active' : ''}`} key={item.label}>
                 <Icon size={20} />
                 <span>{item.label}</span>
               </AhaLink>
@@ -1443,7 +1437,7 @@ function NotificationPanel({
 }: {
   open: boolean
   close: () => void
-  refreshUnread: () => void
+  refreshUnread: () => Promise<void>
 }) {
   const [loading, setLoading] = useState(false)
   const [loadingMore, setLoadingMore] = useState(false)
@@ -1507,7 +1501,7 @@ function NotificationPanel({
     try {
       await markAllNotificationsRead()
       setItems((current) => current.map((item) => ({ ...item, read: true })))
-      refreshUnread()
+      await refreshUnread()
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
     } finally {
@@ -1522,7 +1516,7 @@ function NotificationPanel({
     try {
       if (unreadCount > 0) {
         await markAllNotificationsRead()
-        refreshUnread()
+        await refreshUnread()
       }
       setItems([])
       setHasMore(false)
@@ -1541,8 +1535,16 @@ function NotificationPanel({
       setItems((current) => current.map((candidate) => (
         String(candidate.id) === String(item.id) ? { ...candidate, read: true } : candidate
       )))
-      refreshUnread()
-      markNotificationRead(item.id).catch(() => undefined)
+      try {
+        await markNotificationRead(item.id)
+        await refreshUnread()
+      } catch (err) {
+        setItems((current) => current.map((candidate) => (
+          String(candidate.id) === String(item.id) ? { ...candidate, read: false } : candidate
+        )))
+        setError(err instanceof Error ? err.message : String(err))
+        await refreshUnread()
+      }
     }
 
     close()
@@ -1606,8 +1608,8 @@ function NotificationPanel({
                       {!item.read ? <i className="aha-notification-dot" aria-hidden="true" /> : null}
                     </span>
                     <div>
-                      <strong>{item.title || '新的通知'}</strong>
-                      <p>{item.content || '打开 Aha！灵光一现查看最新动态。'}</p>
+                      <strong>{notificationDisplayText(item, item.title, '新的通知')}</strong>
+                      <p>{notificationDisplayText(item, item.content, '打开 Aha！灵光一现查看最新动态。')}</p>
                       <time dateTime={item.created_at}>{dateLabel(item.created_at)}</time>
                     </div>
                   </article>
@@ -1625,10 +1627,12 @@ function NotificationPanel({
 function GalleryPage({
   mode,
   currentUser,
+  authReady = true,
   openDetailInCurrentPage = false,
 }: {
   mode: GalleryMode
   currentUser: AhaUser | null
+  authReady?: boolean
   openDetailInCurrentPage?: boolean
 }) {
   const [query, setQuery] = useState('')
@@ -1640,6 +1644,7 @@ function GalleryPage({
     推荐: { ...emptyGalleryLoadState(), loading: true },
   }))
   const isFeatured = mode === 'featured'
+  const isMyApps = mode === 'my-apps'
   const availableChannels = isFeatured ? galleryChannels.filter((channel) => channel !== '需求发布') : galleryChannels
   const activeState = channelStates[activeChannel] ?? emptyGalleryLoadState()
   const columnCount = useGalleryColumnCount()
@@ -1655,6 +1660,7 @@ function GalleryPage({
   const workColumns = useMemo(() => splitWorkColumns(workGridItems, columnCount), [columnCount, workGridItems])
 
   const loadPosts = useCallback((channel: GalleryChannel = activeChannel, page = 0, append = false) => {
+    if (isMyApps && (!authReady || !currentUser)) return
     const activeQuery = query.trim()
 
     setChannelStates((current) => setGalleryLoadState(current, channel, (state) => ({
@@ -1703,6 +1709,16 @@ function GalleryPage({
       }
     }
 
+    async function loadMyApps() {
+      const postPage = await fetchMyApplications({ page, size: 20 })
+      return {
+        posts: postPage.items.filter((post) => workMatchesKeyword(post, new Map(), activeQuery)),
+        publicWorkIndex: new Map<string, AiToolSummary>(),
+        hasMore: postPage.has_next,
+        nextPage: page + 1,
+      }
+    }
+
     async function loadDemands() {
       const postPage = await (activeQuery
         ? searchPosts({ keyword: activeQuery, sort: 'latest', page, size: 50 })
@@ -1732,8 +1748,10 @@ function GalleryPage({
       }
     }
 
-    const request = isFeatured
-      ? loadFeatured()
+    const request = isMyApps
+      ? loadMyApps()
+      : isFeatured
+        ? loadFeatured()
       : channel === '推荐'
         ? loadRecommendation()
         : channel === '需求发布'
@@ -1765,7 +1783,13 @@ function GalleryPage({
           loadingMore: false,
         })))
       })
-  }, [activeChannel, isFeatured, query])
+  }, [activeChannel, authReady, currentUser, isFeatured, isMyApps, query])
+
+  useEffect(() => {
+    if (!isMyApps || !authReady || currentUser) return
+    prepareAuthRedirect('/my-apps', '请先登录')
+    navigate('/login', { replace: true })
+  }, [authReady, currentUser, isMyApps])
 
   useEffect(() => {
     if (activeChannel !== '推荐') return
@@ -1788,7 +1812,11 @@ function GalleryPage({
   }, [activeChannel, channelStates, loadPosts])
 
   useEffect(() => {
-    document.title = mode === 'featured' ? '精选 - Aha！灵光一现' : 'Aha！灵光一现'
+    document.title = mode === 'featured'
+      ? '精选 - Aha！灵光一现'
+      : mode === 'my-apps'
+        ? '我的应用 - Aha！灵光一现'
+        : 'Aha！灵光一现'
   }, [mode])
 
   const loadMorePosts = useCallback(() => {
@@ -1821,7 +1849,7 @@ function GalleryPage({
   }
 
   return (
-    <section className="aha-page aha-gallery-page">
+    <section className={`aha-page aha-gallery-page${isMyApps ? ' is-my-apps' : ''}`}>
       <div className={`aha-mobile-gallery-topbar ${mobileSearchOpen ? 'is-search-open' : ''}`}>
         <AhaLink
           href={currentUser ? '/profile' : '/login'}
@@ -1916,12 +1944,12 @@ function GalleryPage({
         <EmptyState
           className={isFeatured ? 'aha-featured-empty' : undefined}
           icon={isFeatured ? <Sparkles size={26} /> : <Compass size={26} />}
-          title={isFeatured ? '暂时还没有精选作品' : activeChannel === '推荐' ? '还没有找到作品' : '此分类暂时还没有作品哦'}
-          body={isFeatured ? '管理员精选的 AI 工具会显示在这里。' : activeChannel === '推荐' ? '换个关键词，或者先发布一个自己的 AI 作品。' : undefined}
-          action={isFeatured ? undefined : <AhaLink href="/create" className="aha-primary-link aha-empty-create-link">去创作</AhaLink>}
+          title={isFeatured ? '暂时还没有精选作品' : isMyApps && activeChannel === '推荐' ? '还没有收藏应用' : activeChannel === '推荐' ? '还没有找到作品' : '此分类暂时还没有作品哦'}
+          body={isFeatured ? '管理员精选的 AI 工具会显示在这里。' : isMyApps && activeChannel === '推荐' ? '去广场看看，收藏的应用会出现在这里。' : activeChannel === '推荐' ? '换个关键词，或者先发布一个自己的 AI 作品。' : undefined}
+          action={isFeatured ? undefined : isMyApps ? <AhaLink href="/" className="aha-primary-link aha-empty-create-link">去广场</AhaLink> : <AhaLink href="/create" className="aha-primary-link aha-empty-create-link">去创作</AhaLink>}
         />
       ) : null}
-      <section className="aha-work-grid" aria-label={mode === 'home' ? '首页内容' : '作品列表'}>
+      <section className="aha-work-grid" aria-label={mode === 'home' ? '广场内容' : '作品列表'}>
         {workColumns.map((column, columnIndex) => (
           <div className="aha-work-column" aria-label={`作品列表第 ${columnIndex + 1} 列`} key={columnIndex}>
             {column.map((item) => (
@@ -2027,7 +2055,7 @@ function WorkCard({
             </span>
             <PostKindBadge post={post} />
           </span>
-          {isDemand ? <span><Heart size={15} /> {numberLabel(post.like_count)}</span> : null}
+          {isDemand ? <span title="收藏数"><Bookmark size={15} /> {numberLabel(post.like_count)}</span> : null}
           {!isDemand && totalConsumedLychee !== null ? <LycheeMetric value={totalConsumedLychee} /> : null}
           <span><MessageCircle size={15} /> {numberLabel(post.comment_count)}</span>
         </footer>
@@ -2074,10 +2102,17 @@ function WorkDetailPage({
   const [workFullscreen, setWorkFullscreen] = useState(false)
   const [skillUsing, setSkillUsing] = useState(false)
   const [remixCreating, setRemixCreating] = useState(false)
+  const [usageSession, setUsageSession] = useState<AiToolAccessSession | null>(null)
+  const [usageSessionLoading, setUsageSessionLoading] = useState(false)
+  const [usageSessionError, setUsageSessionError] = useState('')
+  const [usageSessionRetry, setUsageSessionRetry] = useState(0)
+  const [usageIframe, setUsageIframe] = useState<HTMLIFrameElement | null>(null)
   const remixRequestIdRef = useRef('')
-  const [scoreRefreshKey, setScoreRefreshKey] = useState(0)
-  const experiencedToolIdsRef = useRef<Set<string>>(new Set())
+  const usageSessionRequestRef = useRef<{ toolId: string; promise: Promise<AiToolAccessSession> } | null>(null)
   const mobileWorkspace = useMobileWorkspaceViewport()
+  const pendingContentType = post ? postContentType(post) : ''
+  const pendingRenderUrl = post ? workRenderUrl(post) : ''
+  const pendingToolId = post && pendingContentType === 'AI_TOOL' ? workAiToolId(post, pendingRenderUrl) : ''
 
   const closeInlineReply = useCallback(() => {
     setActiveReplyId('')
@@ -2131,6 +2166,54 @@ function WorkDetailPage({
   }, [loadComments, loadDetail])
 
   useEffect(() => {
+    setUsageSession(null)
+    setUsageSessionError('')
+    setUsageIframe(null)
+    if (!authReady || !currentUser || !pendingToolId) {
+      setUsageSessionLoading(false)
+      return undefined
+    }
+    let alive = true
+    setUsageSessionLoading(true)
+    const request = usageSessionRequestRef.current?.toolId === pendingToolId
+      ? usageSessionRequestRef.current
+      : { toolId: pendingToolId, promise: createAiToolAccessSession(pendingToolId) }
+    usageSessionRequestRef.current = request
+    request.promise
+      .then((session) => {
+        if (!alive) return
+        setUsageSession(session)
+      })
+      .catch((reason) => {
+        if (!alive) return
+        const raw = reason instanceof Error ? reason.message : String(reason)
+        setUsageSessionError(raw.includes('401') ? '登录状态已失效，请重新登录。' : '体验会话创建失败，请稍后重试。')
+      })
+      .finally(() => {
+        if (usageSessionRequestRef.current === request) usageSessionRequestRef.current = null
+        if (alive) setUsageSessionLoading(false)
+      })
+    return () => {
+      alive = false
+    }
+  }, [authReady, currentUser?.id, pendingToolId, postIdValue, usageSessionRetry])
+
+  useEffect(() => {
+    if (!usageSession) return undefined
+    const expiresIn = new Date(usageSession.expiresAt).getTime() - Date.now()
+    if (!Number.isFinite(expiresIn) || expiresIn <= 0) {
+      setUsageSession(null)
+      setUsageSessionError('本次体验会话已过期，请重新尝试。')
+      return undefined
+    }
+    const timer = window.setTimeout(() => {
+      setUsageSession(null)
+      setUsageSessionError('本次体验会话已过期，请重新尝试。')
+    }, Math.min(expiresIn + 250, 2_147_000_000))
+    return () => window.clearTimeout(timer)
+  }, [usageSession])
+
+  useEffect(() => {
     setActiveHighlightCommentId(highlightedCommentId ?? '')
   }, [highlightedCommentId])
 
@@ -2176,12 +2259,19 @@ function WorkDetailPage({
   const aiSkill = postAiSkill(activePost)
   const skillReadmeMd = sourceStringField(aiSkill, 'readme_md', 'readmeMd')
   const runtimeToolId = workAiToolId(activePost, renderUrl)
-  const scoreIdentity = workScoreIdentity(activePost, renderUrl)
+  const experienceRenderUrl = activeContentType === 'AI_TOOL' ? usageSession?.renderUrl ?? '' : renderUrl
   const remixIdentity = workRemixIdentity(activePost, renderUrl)
-  const totalConsumedTokens = postTotalConsumedTokens(activePost)
+  const totalConsumedLychee = postTotalConsumedLychee(activePost)
   const allowRemix = postAllowRemix(activePost)
   const remixAvailable = postRemixAvailable(activePost)
   const remixCount = postRemixCount(activePost)
+  const canRemix = Boolean(allowRemix && remixAvailable && remixIdentity)
+  const canShareUsageSnapshot = Boolean(
+    postUsageSnapshotAvailable(activePost)
+      && usageSession
+      && usageIframe
+      && !isToolAccessSessionExpired(usageSession),
+  )
   const remixedFrom = postRemixedFrom(activePost)
   const author = postAuthor(activePost)
   const authorAvatar = postAuthorAvatar(activePost)
@@ -2195,7 +2285,7 @@ function WorkDetailPage({
   }
 
   async function toggleLike() {
-    if (!requireAuth('登录后才能点赞作品')) return
+    if (!requireAuth('登录后才能收藏作品')) return
     setLikeBusy(true)
     try {
       if (liked) {
@@ -2208,7 +2298,7 @@ function WorkDetailPage({
         setPost({ ...activePost, like_count: (activePost.like_count ?? 0) + 1, liked_by_me: true })
       }
     } catch (err) {
-      showNotice(err instanceof Error ? err.message : '点赞失败', 'error')
+      showNotice(err instanceof Error ? err.message : '收藏失败', 'error')
     } finally {
       setLikeBusy(false)
     }
@@ -2310,22 +2400,11 @@ function WorkDetailPage({
   }
 
   function toggleWorkFullscreen() {
-    if (!renderUrl) {
+    if (!experienceRenderUrl) {
       showNotice('作品暂时无法打开', 'error')
       return
     }
     setWorkFullscreen((current) => !current)
-  }
-
-  async function recordToolExperience() {
-    if (!currentUser || !runtimeToolId || experiencedToolIdsRef.current.has(runtimeToolId)) return
-    experiencedToolIdsRef.current.add(runtimeToolId)
-    try {
-      await markAiToolExperienced(runtimeToolId)
-      setScoreRefreshKey((current) => current + 1)
-    } catch {
-      experiencedToolIdsRef.current.delete(runtimeToolId)
-    }
   }
 
   async function startSkillUsage() {
@@ -2353,7 +2432,6 @@ function WorkDetailPage({
         title: `${postTitle(activePost)} - 本次任务`,
         version_id: versionId || undefined,
       })
-      setScoreRefreshKey((current) => current + 1)
       if (workspaceWindow.closed) {
         showNotice('工作台已创建，可在创作中心继续打开')
         return
@@ -2369,7 +2447,7 @@ function WorkDetailPage({
   }
 
   async function createRemixWorkspace() {
-    if (!requireAuth('登录后才能 Remix 作品')) return
+    if (!requireAuth('登录后才能创建自己的版本')) return
     if (!remixIdentity || remixCreating || remixRequestIdRef.current) return
     const requestId = typeof crypto?.randomUUID === 'function'
       ? crypto.randomUUID()
@@ -2388,17 +2466,17 @@ function WorkDetailPage({
       } else if (raw.includes('REMIX_SOURCE_NOT_AVAILABLE')) {
         showNotice('这个作品暂无可用源码，请作者重新发布后再试', 'error')
       } else if (raw.includes('REMIX_NOT_ALLOWED')) {
-        showNotice('作者暂未开放这个作品的 Remix 权限', 'error')
+        showNotice('作者暂未允许基于这个作品创建自己的版本', 'error')
       } else if (raw.includes('REMIX_REQUEST_ID_CONFLICT')) {
-        showNotice('本次 Remix 请求已使用，请重新点击 Remix', 'error')
+        showNotice('本次创建请求已使用，请重新点击“创建自己的版本”', 'error')
       } else if (raw.includes('AI_TOOL_REMIX_SOURCE_UNSAFE')) {
-        showNotice('作品源码没有通过安全检查，暂时无法 Remix', 'error')
+        showNotice('作品源码没有通过安全检查，暂时无法创建自己的版本', 'error')
       } else if (raw.includes('AI_TOOL_NOT_FOUND') || raw.includes('AI_SKILL_NOT_FOUND') || raw.includes('404')) {
         showNotice('作品不存在或已被删除', 'error')
       } else if (raw.includes('403')) {
         showNotice('请先解锁作品，或确认当前账号具有使用权限', 'error')
       } else {
-        showNotice(raw.replace(/^.* 返回 \d+:\s*/, '') || '创建 Remix 工作区失败', 'error')
+        showNotice(raw.replace(/^.* 返回 \d+:\s*/, '') || '创建自己的版本失败', 'error')
       }
     } finally {
       if (remixRequestIdRef.current === requestId) remixRequestIdRef.current = ''
@@ -2416,7 +2494,10 @@ function WorkDetailPage({
               <span>返回</span>
             </AhaLink>
             <div className="aha-work-heading-row">
-              <h1>{postTitle(post)}</h1>
+              <div className="aha-work-title-row">
+                <h1>{postTitle(post)}</h1>
+                {totalConsumedLychee !== null ? <LycheeMetric value={totalConsumedLychee} /> : null}
+              </div>
               <div className="aha-work-author-line">
                 <div className="aha-author-compact">
                   <Avatar src={authorAvatar} name={author} />
@@ -2425,6 +2506,7 @@ function WorkDetailPage({
                     <em>Aha 创作者</em>
                   </span>
                 </div>
+                <time className="aha-work-author-date" dateTime={post.created_at}>{dateLabel(post.created_at)}</time>
               </div>
             </div>
           </header>
@@ -2448,16 +2530,24 @@ function WorkDetailPage({
               <div className={`aha-work-frame-wrap${workFullscreen ? ' is-window-fullscreen' : ''}${workLocked ? ' is-auth-locked' : ''}`}>
                 {workLocked ? (
                   <WorkAuthLock onLogin={openWorkLogin} />
+                ) : activeContentType === 'AI_TOOL' && usageSessionLoading ? (
+                  <div className="aha-work-auth-pending">正在创建安全体验会话</div>
+                ) : activeContentType === 'AI_TOOL' && usageSessionError ? (
+                  <div className="aha-frame-empty">
+                    <AlertCircle size={34} />
+                    <span>{usageSessionError}</span>
+                    <button type="button" onClick={() => setUsageSessionRetry((current) => current + 1)}>重新尝试</button>
+                  </div>
                 ) : authReady ? (
                   <WorkPreviewFrame
-                    src={renderUrl}
+                    src={experienceRenderUrl}
                     title={`${postTitle(post)} 作品预览`}
                     contentType={activeContentType}
-                    toolId={runtimeToolId}
+                    toolId={usageSession?.toolId || runtimeToolId}
                     canUseRuntime
                     showNotice={showNotice}
                     refreshCurrentUser={refreshCurrentUser}
-                    onLoad={() => void recordToolExperience()}
+                    onIframeChange={setUsageIframe}
                   />
                 ) : (
                   <div className="aha-work-auth-pending">正在确认登录状态</div>
@@ -2468,11 +2558,18 @@ function WorkDetailPage({
           )}
           <div className="aha-work-info-scroll">
           <section className="aha-work-actions" aria-label="作品互动">
-            <button className={liked ? 'is-active' : ''} type="button" disabled={likeBusy} onClick={() => void toggleLike()}>
-              <Heart size={20} fill={liked ? 'currentColor' : 'none'} />
+            <button
+              className={liked ? 'is-active' : ''}
+              type="button"
+              title={liked ? '取消收藏' : '收藏'}
+              aria-label={liked ? '取消收藏' : '收藏'}
+              disabled={likeBusy}
+              onClick={() => void toggleLike()}
+            >
+              <Bookmark size={20} fill={liked ? 'currentColor' : 'none'} />
               <span>{numberLabel(post.like_count)}</span>
             </button>
-            <a href="#comments">
+            <a className="aha-work-comments-jump" href="#comments">
               <MessageCircle size={20} />
               <span>{numberLabel(post.comment_count)}</span>
             </a>
@@ -2480,23 +2577,16 @@ function WorkDetailPage({
               <Share2 size={20} />
               <span>分享</span>
             </button>
-            {totalConsumedTokens !== null ? <TokenMetric value={totalConsumedTokens} compact /> : null}
-            {allowRemix && remixAvailable && remixIdentity ? (
-              <button
-                className="aha-remix-button"
-                type="button"
-                title="以此基础创建自己的版本"
-                aria-label="Remix：以此基础创建自己的版本"
-                disabled={remixCreating}
-                onClick={() => void createRemixWorkspace()}
-              >
-                {remixCreating ? <Loader2 size={19} /> : <GitFork size={19} />}
-                <span>{remixCreating ? '创建中' : remixCount > 0 ? `Remix ${numberLabel(remixCount)}` : 'Remix'}</span>
-              </button>
+            {canShareUsageSnapshot ? (
+              <PageSnapshotShareControl
+                iframe={usageIframe}
+                session={usageSession}
+                title={postTitle(activePost)}
+                enabled
+              />
             ) : null}
-            <time className="aha-work-published" dateTime={post.created_at}>{dateLabel(post.created_at)}</time>
             <button
-              className="aha-experience-button"
+              className={`aha-experience-button${!isSkillPost && canRemix ? ' is-secondary-action' : ''}`}
               type="button"
               disabled={isSkillPost && skillUsing}
               onClick={!currentUser ? openWorkLogin : isSkillPost ? () => void startSkillUsage() : toggleWorkFullscreen}
@@ -2504,12 +2594,24 @@ function WorkDetailPage({
               {!currentUser ? <LogIn size={19} /> : isSkillPost && mobileWorkspace ? <Monitor size={19} /> : isSkillPost ? <Sparkles size={19} /> : <Maximize2 size={19} />}
               <span>{!currentUser ? '登录 / 注册' : isSkillPost ? mobileWorkspace ? '请在电脑端使用' : skillUsing ? '创建中' : '使用这个 Skill' : '全屏体验'}</span>
             </button>
+            {canRemix && remixIdentity ? (
+              <button
+                className={`aha-remix-button${!isSkillPost ? ' is-primary-action' : ''}`}
+                type="button"
+                title="以此基础创建自己的版本"
+                aria-label="以此为基础创建自己的版本"
+                disabled={remixCreating}
+                onClick={() => void createRemixWorkspace()}
+              >
+                {remixCreating ? <Loader2 size={19} /> : <GitFork size={19} />}
+                <span>{remixCreating ? '创建中' : remixCount > 0 ? `创建自己的版本 ${numberLabel(remixCount)}` : '创建自己的版本'}</span>
+              </button>
+            ) : null}
           </section>
           {description ? (
             <div className="aha-work-description">
               <strong className="aha-work-description-label">作品简介</strong>
               <span>{description}</span>
-              <time className="aha-work-mobile-date" dateTime={post.created_at}>{dateLabel(post.created_at)}</time>
             </div>
           ) : null}
           {remixedFrom ? (
@@ -2517,19 +2619,8 @@ function WorkDetailPage({
               <GitFork size={17} aria-hidden="true" />
               <span>基于</span>
               <AhaLink href={`/works/${encodeURIComponent(remixedFrom.workId)}`}>《{remixedFrom.title}》</AhaLink>
-              <span>Remix</span>
+              <span>创建自己的版本</span>
             </div>
-          ) : null}
-          {scoreIdentity ? (
-            <WorkScoreSection
-              workType={scoreIdentity.workType}
-              workId={scoreIdentity.workId}
-              initialScore={postWorkScoreSummary(activePost)}
-              loggedIn={Boolean(currentUser)}
-              refreshKey={scoreRefreshKey}
-              onLogin={openWorkLogin}
-              onNotice={showNotice}
-            />
           ) : null}
           <section className="aha-comments" id="comments">
             <header>
@@ -3165,7 +3256,7 @@ function IdeaCard({ post }: { post: ApiPost }) {
         <p>{postDescription(post) || '一个等待大家一起完善的需求。'}</p>
         <footer>
           <span><Avatar src={postAuthorAvatar(post)} name={postAuthor(post)} className="aha-mini-avatar" /> {postAuthor(post)}</span>
-          <span><Heart size={15} /> {numberLabel(post.like_count)}</span>
+          <span title="收藏数"><Bookmark size={15} /> {numberLabel(post.like_count)}</span>
           <span><MessageCircle size={15} /> {numberLabel(post.comment_count)}</span>
         </footer>
       </div>
@@ -3321,7 +3412,7 @@ function BrainstormDetail({
   }
 
   async function toggleLike() {
-    if (!requireAuth('登录后才能点赞需求')) return
+    if (!requireAuth('登录后才能收藏需求')) return
     setLikeBusy(true)
     try {
       if (liked) {
@@ -3334,7 +3425,7 @@ function BrainstormDetail({
         setPost({ ...activePost, like_count: (activePost.like_count ?? 0) + 1, liked_by_me: true })
       }
     } catch (err) {
-      showNotice(err instanceof Error ? err.message : '点赞失败', 'error')
+      showNotice(err instanceof Error ? err.message : '收藏失败', 'error')
     } finally {
       setLikeBusy(false)
     }
@@ -3468,8 +3559,15 @@ function BrainstormDetail({
         ) : null}
         <p className="aha-idea-body">{postDescription(post) || stripHtml(post.body || post.plain_body || '') || '这个需求还在等待补充。'}</p>
         <section className="aha-work-actions aha-idea-actions" aria-label="需求互动">
-          <button className={liked ? 'is-active' : ''} type="button" disabled={likeBusy} onClick={() => void toggleLike()}>
-            <Heart size={20} fill={liked ? 'currentColor' : 'none'} />
+          <button
+            className={liked ? 'is-active' : ''}
+            type="button"
+            title={liked ? '取消收藏' : '收藏'}
+            aria-label={liked ? '取消收藏' : '收藏'}
+            disabled={likeBusy}
+            onClick={() => void toggleLike()}
+          >
+            <Bookmark size={20} fill={liked ? 'currentColor' : 'none'} />
             <span>{numberLabel(post.like_count)}</span>
           </button>
           <a href="#brainstorm-comments">
@@ -3558,7 +3656,7 @@ function NotFoundPage() {
         icon={<Compass size={26} />}
         title="页面不存在"
         body="这个入口暂时没有开放。"
-        action={<AhaLink href="/" className="aha-primary-link">回到首页</AhaLink>}
+        action={<AhaLink href="/" className="aha-primary-link">回到广场</AhaLink>}
       />
     </section>
   )
@@ -3582,16 +3680,22 @@ export function AhaApp() {
   const [notificationOpen, setNotificationOpen] = useState(false)
   const [refreshingUser, setRefreshingUser] = useState(false)
   const refreshingUserRef = useRef(false)
+  const unreadRequestIdRef = useRef(0)
 
   const showNotice = useCallback((text: string, kind: NoticeState['kind'] = 'status') => {
     setNotice({ text, kind })
     window.setTimeout(() => setNotice(null), 2600)
   }, [])
 
-  const refreshUnread = useCallback(() => {
-    fetchUnreadNotificationCount()
-      .then(setUnreadCount)
-      .catch(() => setUnreadCount(0))
+  const refreshUnread = useCallback(async () => {
+    const requestId = unreadRequestIdRef.current + 1
+    unreadRequestIdRef.current = requestId
+    try {
+      const count = await fetchUnreadNotificationCount()
+      if (requestId === unreadRequestIdRef.current) setUnreadCount(count)
+    } catch {
+      if (requestId === unreadRequestIdRef.current) setUnreadCount(0)
+    }
   }, [])
 
   const refreshCurrentUser = useCallback(async () => {
@@ -3696,6 +3800,7 @@ export function AhaApp() {
   }, [currentUser, showNotice])
 
   const workMatch = route.pathname.match(/^\/works\/([^/]+)$/)
+  const snapshotMatch = route.pathname.match(/^\/snapshots\/([^/]+)$/)
   const legacyWorkMatch = route.pathname.match(/^\/memory\/page\/([^/]+)$/)
   const aiProjectEditorMatch = route.pathname.match(/^\/create\/projects\/([^/]+)\/editor$/)
   const isBrainstormCompose = route.pathname === '/brainstorm/new' || (route.pathname === '/brainstorm' && new URLSearchParams(route.search).get('compose') === '1')
@@ -3705,13 +3810,28 @@ export function AhaApp() {
   if (route.pathname === '/') {
     content = (
       <GalleryPage
+        key="home"
         mode="home"
         currentUser={currentUser}
         openDetailInCurrentPage={mobileHomeViewport}
       />
     )
   }
-  else if (route.pathname === '/featured') content = <GalleryPage mode="featured" currentUser={currentUser} />
+  else if (route.pathname === '/featured') content = <GalleryPage key="featured" mode="featured" currentUser={currentUser} />
+  else if (route.pathname === '/my-apps') {
+    content = (
+      <GalleryPage
+        key="my-apps"
+        mode="my-apps"
+        currentUser={currentUser}
+        authReady={authReady}
+        openDetailInCurrentPage={mobileHomeViewport}
+      />
+    )
+  }
+  else if (snapshotMatch) {
+    content = <ToolSnapshotPage snapshotId={decodeURIComponent(snapshotMatch[1])} />
+  }
   else if (workMatch || legacyWorkMatch) {
     const workSearchParams = new URLSearchParams(route.search)
     const highlightedCommentId = workSearchParams.get(HIGHLIGHT_COMMENT_PARAM)
@@ -3796,7 +3916,7 @@ export function AhaApp() {
       refreshCurrentUser={() => void refreshCurrentUser()}
       openNotifications={() => {
         if (!requireAuth('登录后才能查看通知')) return
-        refreshUnread()
+        void refreshUnread()
         setNotificationOpen(true)
       }}
     >

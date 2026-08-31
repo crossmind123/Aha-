@@ -1,5 +1,4 @@
 import { apiFetch, apiRawFetch, invalidateCreatorWorksCache, type PageResponse, type RemixedFrom } from './api'
-import type { WorkScoreSummary } from './workScoreTypes'
 
 export type AiWorkspaceStatus =
   | 'IDLE'
@@ -231,6 +230,8 @@ export type PublishAiWorkspaceInput = {
   cover_path?: string
   allowRemix?: boolean
   allow_remix?: boolean
+  allowUsageSnapshots?: boolean
+  allow_usage_snapshots?: boolean
 }
 
 export type PublishAiWorkspaceResponse = {
@@ -247,6 +248,8 @@ export type PublishAiWorkspaceResponse = {
   status: string
   allowRemix?: boolean
   remixAvailable?: boolean
+  allowUsageSnapshots?: boolean
+  usageSnapshotAvailable?: boolean
 }
 
 export type PublishAiSkillInput = {
@@ -369,8 +372,6 @@ export type AiToolSummary = {
   renderUrl?: string
   created_at: string
   updated_at: string
-  score_summary?: WorkScoreSummary | null
-  scoreSummary?: WorkScoreSummary | null
   totalConsumedTokens?: number | null
   allowRemix?: boolean
   remixAvailable?: boolean
@@ -427,8 +428,6 @@ export type AiSkillDetail = {
   createdAt?: string | null
   updated_at?: string | null
   updatedAt?: string | null
-  score_summary?: WorkScoreSummary | null
-  scoreSummary?: WorkScoreSummary | null
   totalConsumedTokens?: number | null
   allowRemix?: boolean
   remixAvailable?: boolean
@@ -1040,6 +1039,7 @@ export async function publishAiWorkspace(
       source_dir: input.source_dir === undefined ? undefined : input.source_dir.trim(),
       cover_path: input.cover_path?.trim() || undefined,
       allowRemix: input.allowRemix ?? input.allow_remix ?? false,
+      allowUsageSnapshots: input.allowUsageSnapshots ?? input.allow_usage_snapshots ?? false,
     }),
   })) as PublishAiWorkspaceResponse
   invalidateCreatorWorksCache()

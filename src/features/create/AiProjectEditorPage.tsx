@@ -290,6 +290,7 @@ type PublishForm = {
   skillCategory: AiSkillCategory | ''
   visibility: AiToolVisibility | ''
   allowRemix: boolean
+  allowUsageSnapshots: boolean
   sourceDir?: string
   entryPath?: string
 }
@@ -504,6 +505,7 @@ function publishFormSignature(workspaceId: string, form: PublishForm, cover: Pub
     skillCategory: form.skillCategory,
     visibility: form.visibility,
     allowRemix: form.allowRemix,
+    allowUsageSnapshots: form.allowUsageSnapshots,
     sourceDir: form.sourceDir?.trim() ?? '',
     entryPath: form.entryPath?.trim() ?? '',
     cover: publishCoverSignature(cover),
@@ -540,7 +542,8 @@ function readCachedPublishForm(workspaceId: string): Omit<PublishForm, 'sourceDi
       galleryTag,
       skillCategory,
       visibility,
-      allowRemix: value.allowRemix === true,
+      allowRemix: typeof value.allowRemix === 'boolean' ? value.allowRemix : true,
+      allowUsageSnapshots: typeof value.allowUsageSnapshots === 'boolean' ? value.allowUsageSnapshots : false,
     }
   } catch {
     return null
@@ -557,6 +560,7 @@ function cachePublishForm(workspaceId: string, form: PublishForm) {
       skillCategory: form.skillCategory,
       visibility: form.visibility,
       allowRemix: form.allowRemix,
+      allowUsageSnapshots: form.allowUsageSnapshots,
       savedAt: Date.now(),
     }))
   } catch {
@@ -2413,6 +2417,7 @@ function logItemsFromEvents(events: AiWorkspaceEvent[], options: { showDebug?: b
     if (isWorkspaceRuntimeConfigEvent(event)) return
     if (event.type === 'debug' && !options.showDebug) return
     if (event.type === 'file_activity') return
+    if (event.type === 'run_start' || event.type === 'run_progress' || event.type === 'run_progress_delta') return
     if (isRawWorkspaceReasoningEvent(event)) return
 
     if (event.type === 'command_start' || event.type === 'command_complete' || event.type === 'command_failed') {
@@ -3236,17 +3241,12 @@ function LogMessageRow({ item }: { item: LogMessageItem }) {
 
 function LogCommandRow({ item }: { item: LogCommandItem }) {
   const command = item.command
-  const friendlyTitle = command.status === 'running'
-    ? '正在检查项目'
-    : command.status === 'failed'
-      ? '项目检查未通过'
-      : '项目检查完成'
+  const friendlyTitle = `执行 ${shortCommandLabel(command.command)} 命令`
   return (
     <details className={`ai-editor-log-entry is-command is-${command.status}`}>
       <summary>
         <span className="ai-editor-log-icon" aria-hidden="true"><Terminal size={17} /></span>
         <span className="ai-editor-log-title"><strong>{friendlyTitle}</strong></span>
-        <em>{commandStatusLabel(command)}</em>
         <span className="ai-editor-process-chevron" aria-hidden="true">{'>'}</span>
       </summary>
       <div className="ai-editor-log-technical-detail">
@@ -3629,7 +3629,8 @@ export function AiProjectEditorPage({
     galleryTag: '',
     skillCategory: '',
     visibility: '',
-    allowRemix: false,
+    allowRemix: true,
+    allowUsageSnapshots: false,
   })
   const [publishCover, setPublishCover] = useState<PublishCoverDraft | null>(null)
   const [coverDragActive, setCoverDragActive] = useState(false)
@@ -3893,6 +3894,9 @@ export function AiProjectEditorPage({
   const hasStartedConversation = useMemo(() => (
     agentState.streams.size > 0 || events.some((event) => event.type === 'user' || event.type === 'codex' || event.type === 'run_start')
   ), [agentState.streams.size, events])
+  const hasExistingAiAppFiles = useMemo(() => (
+    isAiAppWorkspace && files.some((file) => file.type === 'file')
+  ), [files, isAiAppWorkspace])
   const conversationStarterOptions = isAiAppWorkspace
     ? aiAppStarterOptions
     : isSkillAuthoringWorkspace
@@ -3903,6 +3907,7 @@ export function AiProjectEditorPage({
     && workspaceId
     && !loadingProject
     && !hasStartedConversation
+    && !hasExistingAiAppFiles
     && !conversationIntroDismissed
     && conversationStarterOptions.length,
   )
@@ -6118,7 +6123,8 @@ export function AiProjectEditorPage({
       galleryTag: isSkillAuthoringWorkspace ? '' : cachedForm?.galleryTag ?? '',
       skillCategory: isSkillAuthoringWorkspace ? cachedForm?.skillCategory || 'OTHER' : '',
       visibility: cachedForm?.visibility ?? '',
-      allowRemix: cachedForm?.allowRemix ?? false,
+      allowRemix: cachedForm?.allowRemix ?? true,
+      allowUsageSnapshots: cachedForm?.allowUsageSnapshots ?? false,
       ...pickPublishEntry(latestFiles),
     })
     const hasExistingCover = applyExistingPublishCover(latestProject?.cover_url)
@@ -6227,6 +6233,7 @@ export function AiProjectEditorPage({
           entry_path: publishEntry.entryPath,
           cover_path: coverPath,
           allowRemix: publishForm.allowRemix,
+          allowUsageSnapshots: publishForm.allowUsageSnapshots,
         })
       setPublishResult(result)
       lastPublishedSignatureRef.current = publishSignature
@@ -7387,8 +7394,8 @@ export function AiProjectEditorPage({
             </fieldset>
             <label className="ai-publish-remix-setting">
               <span>
-                <strong>允许他人 Remix</strong>
-                <small>开启后，其他用户可以基于本次发布的源码创建自己的 Remix 版本。</small>
+                <strong>允许他人创建自己的版本</strong>
+                <small>开启后，其他用户可以基于本次发布的源码创建自己的版本。</small>
               </span>
               <input
                 type="checkbox"
@@ -7401,6 +7408,24 @@ export function AiProjectEditorPage({
               />
               <i aria-hidden="true" />
             </label>
+            {!isSkillAuthoringWorkspace ? (
+              <label className="ai-publish-remix-setting">
+                <span>
+                  <strong>允许分享体验结果</strong>
+                  <small>开启后，用户可以把当前页面保存为只读快照并分享。</small>
+                </span>
+                <input
+                  type="checkbox"
+                  checked={publishForm.allowUsageSnapshots}
+                  disabled={publishing}
+                  onChange={(event) => {
+                    const allowUsageSnapshots = event.currentTarget.checked
+                    setPublishForm((current) => ({ ...current, allowUsageSnapshots }))
+                  }}
+                />
+                <i aria-hidden="true" />
+              </label>
+            ) : null}
             <div className="ai-publish-cover-wrap">
               <label
                 className={`ai-publish-cover-upload${coverDragActive ? ' is-drag-active' : ''}`}
