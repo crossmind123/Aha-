@@ -10,12 +10,8 @@ import {
   type UserMe,
 } from './lib/api'
 import {
-  cancelCurrentWechatSubscription,
-  changeWechatSubscriptionNextPlan,
   createLycheePaymentOrder,
   createMembershipPaymentOrder,
-  createWechatSubscription,
-  fetchCurrentWechatSubscription,
   fetchLycheeProducts,
   fetchPaymentOrder,
   fetchPaymentPlans,
@@ -26,12 +22,11 @@ import {
   type PaymentOrderStatus,
   type PaymentPlan,
   type PaymentPlansResponse,
-  type WechatSubscription,
-  type WechatSubscriptionStatus,
 } from './lib/paymentApi'
-import { createWechatReviewPlans, WECHAT_REVIEW_LYCHEE_PRODUCTS } from './lib/subscriptionCatalog'
 import { SendSpinner } from './SendSpinner'
 import { AhaToast, type AhaToastKind } from './AhaToast'
+import { UserErrorMeta } from './components/UserErrorMeta'
+import { getApiErrorCode, getApiErrorStatus, toUserError, type UserError } from './lib/userError'
 
 type PaymentStep = 'confirm' | 'qr' | 'redirecting' | 'success' | 'failed'
 type ReferralAction = 'share' | 'copy' | null
@@ -42,7 +37,6 @@ type PaymentSelection =
       kind: 'lychee'
       lycheeAmount: number
       amountText: string
-      productId: string
       productName?: string
     }
 
@@ -51,6 +45,7 @@ const PLAN_PILE_COUNTS: Record<string, number> = {
   STARTER: 2,
   PRO: 3,
   ADVANCED: 6,
+  FLAGSHIP: 10,
 }
 const RECOMMENDED_PLAN_ID = 'PRO'
 const CUSTOM_LYCHEE_MIN_FALLBACK = 100
@@ -95,21 +90,6 @@ function planQuoteGrantLychee(plan: PaymentPlan) {
   return typeof amount === 'number' && Number.isFinite(amount) ? amount : plan.base_lychee
 }
 
-function isAutoRenewOffer(plan: PaymentPlan) {
-  return plan.billing_type.toUpperCase() === 'AUTO_RENEW'
-}
-
-function isRecurringPlan(plan: PaymentPlan) {
-  return isAutoRenewOffer(plan) && plan.auto_renew_configured
-}
-
-function planCheckoutAmountText(plan: PaymentPlan) {
-  if (isRecurringPlan(plan) && plan.intro_eligible && plan.intro_price_text) {
-    return displayCreditText(plan.intro_price_text)
-  }
-  return planQuoteAmountText(plan)
-}
-
 function isMobileDevice() {
   if (typeof window === 'undefined') return false
   const mobileViewport = window.matchMedia('(max-width: 900px)').matches
@@ -123,30 +103,6 @@ function normalizeStatus(status: PaymentOrderStatus | null | undefined) {
 
 function isTerminalPaymentStatus(status: PaymentOrderStatus | null | undefined) {
   return ['PAID', 'CLOSED', 'FAILED', 'ABNORMAL'].includes(normalizeStatus(status))
-}
-
-function normalizeSubscriptionStatus(status: WechatSubscriptionStatus | null | undefined) {
-  return String(status ?? '').trim().toUpperCase()
-}
-
-function isSuccessfulSubscriptionStatus(status: WechatSubscriptionStatus | null | undefined) {
-  return ['ACTIVE', 'PENDING_ACTIVATION', 'CANCEL_AT_PERIOD_END'].includes(normalizeSubscriptionStatus(status))
-}
-
-function isTerminalSubscriptionStatus(status: WechatSubscriptionStatus | null | undefined) {
-  return ['CANCELED', 'EXPIRED', 'FAILED'].includes(normalizeSubscriptionStatus(status))
-}
-
-function subscriptionStatusText(subscription: WechatSubscription | null) {
-  const status = normalizeSubscriptionStatus(subscription?.status)
-  if (status === 'SIGNING') return '等待签约或首月支付'
-  if (status === 'PENDING_ACTIVATION') return `已预约${subscription?.next_plan_name ? ` ${subscription.next_plan_name}` : '新套餐'}，下周期生效`
-  if (status === 'ACTIVE') return '连续包月已开启'
-  if (status === 'CANCEL_AT_PERIOD_END') return '自动续费已关闭，权益保留至本期结束'
-  if (status === 'CANCELED') return '连续包月已取消'
-  if (status === 'EXPIRED') return '连续包月已到期'
-  if (status === 'FAILED') return '签约失败'
-  return ''
 }
 
 function paymentStatusText(status: PaymentOrderStatus | null | undefined) {
@@ -163,8 +119,6 @@ function paymentStatusText(status: PaymentOrderStatus | null | undefined) {
 function planActionText(plan: PaymentPlan) {
   if (plan.plan_id === 'FREE') return plan.current ? '当前方案' : '免费方案'
   if (!plan.purchasable) return '暂不可购买'
-  if (isRecurringPlan(plan)) return '开通连续包月'
-  if (isAutoRenewOffer(plan)) return '单月购买'
   const orderType = planQuoteOrderType(plan)
   if (orderType.includes('UPGRADE')) return '升级订阅'
   if (orderType.includes('RENEW')) return '续费订阅'
@@ -180,7 +134,7 @@ function paymentSelectionTitle(selection: PaymentSelection) {
 
 function paymentSelectionAmountText(selection: PaymentSelection) {
   if (selection.kind === 'membership') {
-    return planCheckoutAmountText(selection.plan)
+    return planQuoteAmountText(selection.plan)
   }
   return selection.amountText
 }
@@ -193,6 +147,7 @@ function paymentSelectionGrantLychee(selection: PaymentSelection) {
 }
 
 function paymentErrorMessage(error: unknown) {
+  const code = getApiErrorCode(error)
   const message = error instanceof Error ? error.message : String(error)
   if (
     message.includes('Failed to fetch dynamically imported module')
@@ -209,24 +164,32 @@ function paymentErrorMessage(error: unknown) {
     PAYMENT_ORDER_NOT_FOUND: '订单不存在，请重新创建订单',
     PAYMENT_ORDER_ALREADY_PAID: '订单已经支付成功，正在刷新权益',
     PAYMENT_LYCHEE_AMOUNT_INVALID: '请输入有效的灵感数量',
-    PAYMENT_LYCHEE_PRODUCT_INVALID: '灵感商品已变化，请刷新后重试',
+    PAYMENT_NEWCOMER_PACKAGE_ALREADY_PURCHASED: '你已经购买过新人体验包',
+    PAYMENT_NEWCOMER_PACKAGE_ORDER_PENDING: '你已有一笔待支付的新人体验包订单',
     WECHAT_PAY_PREPAY_FAILED: '微信支付下单失败，请稍后重试',
-    WECHAT_SUBSCRIPTION_NOT_CONFIGURED: '连续包月暂未开放，请稍后再试',
-    WECHAT_SUBSCRIPTION_REQUIRED: '该套餐已升级为连续包月，请重新选择套餐',
-    WECHAT_SUBSCRIPTION_ALREADY_EXISTS: '你已有连续包月协议，请在当前订阅中管理',
-    WECHAT_SUBSCRIPTION_PLAN_CHANGE_PENDING: '你已有下周期套餐预约，请勿重复提交',
     INTERNAL_ERROR: '服务器暂时无法创建微信支付订单，请稍后再试',
     UNAUTHORIZED: '登录状态已失效，请重新登录',
   }
-  for (const [code, text] of Object.entries(known)) {
-    if (message.includes(code)) return text
+  for (const [knownCode, text] of Object.entries(known)) {
+    if (code === knownCode || message.includes(knownCode)) return text
   }
-  return message.replace(/^.*返回\s+\d+:\s*/, '').trim() || '请求失败，请稍后重试'
+  return toUserError(error, '请求失败，请稍后重试').message
 }
 
 function shouldRefreshProductsAfterPaymentError(error: unknown) {
+  const code = getApiErrorCode(error)
   const message = error instanceof Error ? error.message : String(error)
-  return message.includes('PAYMENT_LYCHEE_PRODUCT_INVALID')
+  return code === 'PAYMENT_NEWCOMER_PACKAGE_ALREADY_PURCHASED'
+    || code === 'PAYMENT_NEWCOMER_PACKAGE_ORDER_PENDING'
+    || message.includes('PAYMENT_NEWCOMER_PACKAGE_ALREADY_PURCHASED')
+    || message.includes('PAYMENT_NEWCOMER_PACKAGE_ORDER_PENDING')
+}
+
+function paymentUserError(error: unknown) {
+  return {
+    ...toUserError(error, '请求失败，请稍后重试'),
+    message: paymentErrorMessage(error),
+  }
 }
 
 function redirectToLogin() {
@@ -273,6 +236,7 @@ function planTagline(plan: PaymentPlan) {
   if (id === 'STARTER') return '体验作品与创作'
   if (id === 'PRO') return '适合创作小作品'
   if (id === 'ADVANCED') return '深度体验Aha！社区与 vibe coding'
+  if (id === 'FLAGSHIP') return '你的想法，很值钱。适合开发盈利项目'
   return '按你的体验和创作节奏补充额度'
 }
 
@@ -417,24 +381,21 @@ function LycheePile({ count, planId }: { count: number; planId: string }) {
 export function SubscriptionPage() {
   const [user, setUser] = useState<UserMe | null>(null)
   const [plansData, setPlansData] = useState<PaymentPlansResponse | null>(null)
-  const [currentSubscription, setCurrentSubscription] = useState<WechatSubscription | null>(null)
   const [lycheeProducts, setLycheeProducts] = useState<LycheeProductsResponse | null>(null)
   const [referral, setReferral] = useState<ReferralInfo | null>(null)
   const [referralLoading, setReferralLoading] = useState(true)
   const [referralAction, setReferralAction] = useState<ReferralAction>(null)
   const [referralCopied, setReferralCopied] = useState(false)
   const [loadingData, setLoadingData] = useState(true)
-  const [loadError, setLoadError] = useState('')
+  const [loadError, setLoadError] = useState<string | UserError>('')
   const [customLychee, setCustomLychee] = useState(0)
   const [customInput, setCustomInput] = useState('')
   const [selection, setSelection] = useState<PaymentSelection | null>(null)
   const [paymentStep, setPaymentStep] = useState<PaymentStep>('confirm')
   const [activeOrder, setActiveOrder] = useState<PaymentOrder | null>(null)
-  const [activeSubscription, setActiveSubscription] = useState<WechatSubscription | null>(null)
   const [creatingOrder, setCreatingOrder] = useState(false)
-  const [cancelingSubscription, setCancelingSubscription] = useState(false)
-  const [paymentError, setPaymentError] = useState('')
-  const [toast, setToast] = useState<{ text: string; kind: AhaToastKind } | null>(null)
+  const [paymentError, setPaymentError] = useState<string | UserError>('')
+  const [toast, setToast] = useState<{ error: string | UserError; kind: AhaToastKind } | null>(null)
   const [qrDataUrl, setQrDataUrl] = useState('')
   const referralCopiedTimerRef = useRef<number | null>(null)
 
@@ -442,8 +403,8 @@ export function SubscriptionPage() {
     if (referralCopiedTimerRef.current !== null) window.clearTimeout(referralCopiedTimerRef.current)
   }, [])
 
-  function showToast(text: string, kind: AhaToastKind = 'status') {
-    setToast({ text, kind })
+  function showToast(error: string | UserError, kind: AhaToastKind = 'status') {
+    setToast({ error, kind })
     window.setTimeout(() => setToast(null), 2600)
   }
 
@@ -461,7 +422,6 @@ export function SubscriptionPage() {
     if (!getToken()) {
       setUser(null)
       setPlansData(null)
-      setCurrentSubscription(null)
       setLycheeProducts(null)
       setReferral(null)
       setLoadError('请先登录后再购买订阅或灵感')
@@ -476,73 +436,52 @@ export function SubscriptionPage() {
         fetchLycheeProducts(),
         fetchMyReferral().catch(() => null),
       ])
-      const nextSubscription = nextPlans.plans.some((plan) => plan.auto_renew_configured)
-        ? await fetchCurrentWechatSubscription()
-        : null
       setUser(nextUser)
       setPlansData(nextPlans)
-      setCurrentSubscription(nextSubscription)
       setLycheeProducts(nextProducts)
       setReferral(nextReferral)
       setCustomLychee((current) => reconcileLycheeSelection(current, nextProducts))
     } catch (error) {
-      const rawMessage = error instanceof Error ? error.message : String(error)
-      if (rawMessage.includes('UNAUTHORIZED') || rawMessage.includes('返回 401')) {
+      if (getApiErrorStatus(error) === 401 || getApiErrorCode(error) === 'UNAUTHORIZED') {
         setUser(null)
         setPlansData(null)
-        setCurrentSubscription(null)
         setLycheeProducts(null)
         setReferral(null)
       }
-      setLoadError(paymentErrorMessage(error))
+      setLoadError(paymentUserError(error))
     } finally {
       if (!options.silent) setLoadingData(false)
       if (!options.silent) setReferralLoading(false)
     }
   }, [])
 
+  const plans = plansData?.plans ?? []
+  const fixedProducts = lycheeProducts?.fixed_products ?? []
   const currentPlanId = plansData?.membership?.plan_id ?? ''
-  const apiPlans = (plansData?.plans ?? []).filter((plan) => plan.enabled && plan.plan_id.toUpperCase() !== 'FLAGSHIP')
-  const wechatReviewMode = Boolean(plansData && !apiPlans.some(isAutoRenewOffer))
-  const plans = wechatReviewMode ? createWechatReviewPlans(currentPlanId) : apiPlans
-  const apiFixedProducts = (lycheeProducts?.fixed_products ?? []).filter((product) => (
-    ['LYCHEE_3000', 'LYCHEE_15000', 'LYCHEE_30000'].includes(product.product_id)
-  ))
-  const fixedProducts = wechatReviewMode ? WECHAT_REVIEW_LYCHEE_PRODUCTS : apiFixedProducts
   const currentPlan = useMemo(() => (
     plans.find((plan) => plan.plan_id === currentPlanId) ?? plans.find((plan) => plan.current) ?? null
   ), [currentPlanId, plans])
-  const currentPlanName = wechatReviewMode ? currentPlan?.name || '免费版' : plansData?.membership?.name || currentPlan?.name || '免费版'
+  const currentPlanName = plansData?.membership?.name || currentPlan?.name || '免费版'
   const lycheeBalance = plansData?.lychee_count ?? user?.lychee_count ?? 0
-  const todaySignin = wechatReviewMode ? currentPlan?.daily_reward ?? 0 : plansData?.membership?.daily_reward_amount ?? currentPlan?.daily_reward ?? 0
+  const todaySignin = plansData?.membership?.daily_reward_amount ?? currentPlan?.daily_reward ?? 0
   const displayUserName = user?.display_name?.trim() || 'Aha！灵光一现用户'
   const expiresAt = plansData?.membership?.expires_at
-  const periodEnd = currentSubscription?.current_period_end ?? expiresAt
-  const expiresText = periodEnd ? new Date(periodEnd).toLocaleDateString('zh-CN') : '长期有效'
+  const expiresText = expiresAt ? new Date(expiresAt).toLocaleDateString('zh-CN') : '长期有效'
   const currentPlanBaseLychee = currentPlan?.base_lychee ?? 0
   const quotaPercent = currentPlanBaseLychee > 0
     ? Math.min(100, Math.round((lycheeBalance / currentPlanBaseLychee) * 100))
     : lycheeBalance > 0 ? 100 : 0
   const payConfigured = plansData?.wechat_pay_configured ?? false
-  const purchaseEnabled = payConfigured && !wechatReviewMode
-  const requestedLycheeAmount = customInput ? Number(customInput) : customLychee
-  const matchingFixedProduct = fixedProducts.find((product) => product.lychee_amount === Math.floor(requestedLycheeAmount))
-    ?? fixedProducts[0]
-  const customAmountRaw = matchingFixedProduct?.lychee_amount ?? requestedLycheeAmount
-  const customAmountCents = matchingFixedProduct?.amount_cents ?? Math.ceil(customAmountRaw * (lycheeProducts?.cent_per_lychee ?? 1))
+  const customAmountRaw = customInput ? Number(customInput) : customLychee
+  const customAmountCents = Math.ceil(customAmountRaw * (lycheeProducts?.cent_per_lychee ?? 1))
   const customAmountText = formatCents(customAmountCents)
+  const matchingFixedProduct = fixedProducts.find((product) => product.lychee_amount === Math.floor(customAmountRaw))
   const selectedLycheeAmountText = displayCreditText(matchingFixedProduct?.amount_text ?? customAmountText)
   const selectedProductUnavailableReason = matchingFixedProduct && !matchingFixedProduct.purchasable
     ? matchingFixedProduct.unavailable_reason || '该商品暂不可购买'
     : ''
   const customMin = customLycheeMin(lycheeProducts)
   const customMax = lycheeProducts?.custom_max_lychee ?? null
-  const currentSubscriptionStatusText = subscriptionStatusText(currentSubscription)
-  const currentSubscriptionStatus = normalizeSubscriptionStatus(currentSubscription?.status)
-  const canCancelSubscription = ['ACTIVE', 'PENDING_ACTIVATION'].includes(currentSubscriptionStatus)
-  const hasRecurringPlans = plans.some(isRecurringPlan)
-  const hasPendingRecurringOffers = plans.some((plan) => isAutoRenewOffer(plan) && !plan.auto_renew_configured)
-  const referralRewardLychee = wechatReviewMode ? 1000 : referral?.rewardLycheePerUser ?? 1000
 
   function goBack() {
     if (window.history.length > 1) {
@@ -564,7 +503,7 @@ export function SubscriptionPage() {
       setReferral(nextReferral)
       return nextReferral
     } catch (error) {
-      showToast(paymentErrorMessage(error) || '邀请信息读取失败，请稍后再试', 'error')
+      showToast(paymentUserError(error), 'error')
       return null
     } finally {
       setReferralLoading(false)
@@ -669,10 +608,9 @@ export function SubscriptionPage() {
       redirectToLogin()
       return
     }
-    if ((!purchaseEnabled && !wechatReviewMode) || plan.plan_id === 'FREE' || !plan.purchasable) return
+    if (!payConfigured || plan.plan_id === 'FREE' || !plan.purchasable) return
     setPaymentError('')
     setActiveOrder(null)
-    setActiveSubscription(null)
     setQrDataUrl('')
     setPaymentStep('confirm')
     setSelection({ kind: 'membership', plan })
@@ -687,7 +625,7 @@ export function SubscriptionPage() {
       redirectToLogin()
       return
     }
-    if (!purchaseEnabled && !wechatReviewMode) return
+    if (!payConfigured) return
     if (options.product && !options.product.purchasable) {
       showToast(options.product.unavailable_reason || '该商品暂不可购买', 'error')
       return
@@ -702,33 +640,14 @@ export function SubscriptionPage() {
       : rawAmount
     setPaymentError('')
     setActiveOrder(null)
-    setActiveSubscription(null)
     setQrDataUrl('')
     setPaymentStep('confirm')
     setSelection({
       kind: 'lychee',
       lycheeAmount: nextAmount,
       amountText,
-      productId: options.product?.product_id ?? '',
       productName: options.product?.name,
     })
-  }
-
-  async function cancelAutoRenew() {
-    if (!canCancelSubscription || cancelingSubscription) return
-    const confirmed = window.confirm(`关闭后将不再自动扣费，当前权益仍可使用至 ${expiresText}。确认关闭自动续费吗？`)
-    if (!confirmed) return
-    setCancelingSubscription(true)
-    try {
-      const canceled = await cancelCurrentWechatSubscription()
-      setCurrentSubscription(canceled)
-      await loadAccountAndPaymentData({ silent: true, forceUser: true })
-      showToast('自动续费已关闭，当前周期权益不受影响')
-    } catch (error) {
-      showToast(paymentErrorMessage(error), 'error')
-    } finally {
-      setCancelingSubscription(false)
-    }
   }
 
   async function refreshAfterPaid(order: PaymentOrder) {
@@ -742,11 +661,7 @@ export function SubscriptionPage() {
       redirectToLogin()
       return
     }
-    if (wechatReviewMode) {
-      setPaymentError('微信支付暂时无法连接，请稍后重试')
-      return
-    }
-    if (!purchaseEnabled) {
+    if (!payConfigured) {
       setPaymentError('支付暂不可用，请稍后再试')
       return
     }
@@ -755,44 +670,10 @@ export function SubscriptionPage() {
     setCreatingOrder(true)
     setPaymentError('')
     try {
-      if (selection.kind === 'membership' && isRecurringPlan(selection.plan)) {
-        const hasExistingSubscription = ['ACTIVE', 'PENDING_ACTIVATION', 'CANCEL_AT_PERIOD_END'].includes(currentSubscriptionStatus)
-        const switchingPlan = hasExistingSubscription
-          && Boolean(currentSubscription?.plan_id)
-          && currentSubscription?.plan_id !== selection.plan.plan_id
-        const createdSubscription = switchingPlan
-          ? await changeWechatSubscriptionNextPlan(selection.plan.plan_id)
-          : await createWechatSubscription(selection.plan.plan_id, payChannel)
-        setActiveSubscription(createdSubscription)
-        setActiveOrder(null)
-
-        if (isSuccessfulSubscriptionStatus(createdSubscription.status)) {
-          await loadAccountAndPaymentData({ silent: true, forceUser: true })
-          setPaymentStep('success')
-          return
-        }
-
-        const redirectUrl = createdSubscription.sign_url || createdSubscription.h5_url
-        if (switchingPlan || payChannel === 'H5') {
-          if (!redirectUrl) throw new Error('后端没有返回微信签约链接')
-          setPaymentStep('redirecting')
-          window.location.href = redirectUrl
-          return
-        }
-
-        if (!createdSubscription.code_url) throw new Error('后端没有返回签约二维码')
-        setPaymentStep('qr')
-        return
-      }
-
-      if (selection.kind === 'lychee' && !selection.productId) {
-        throw new Error('PAYMENT_LYCHEE_PRODUCT_INVALID')
-      }
       const created = selection.kind === 'membership'
         ? await createMembershipPaymentOrder(selection.plan.plan_id, payChannel)
-        : await createLycheePaymentOrder(selection.productId, payChannel)
+        : await createLycheePaymentOrder(selection.lycheeAmount, payChannel)
       setActiveOrder(created)
-      setActiveSubscription(null)
 
       if (normalizeStatus(created.status) === 'PAID') {
         await refreshAfterPaid(created)
@@ -810,7 +691,7 @@ export function SubscriptionPage() {
       if (!created.code_url) throw new Error('后端没有返回扫码支付链接')
       setPaymentStep('qr')
     } catch (error) {
-      setPaymentError(paymentErrorMessage(error))
+      setPaymentError(paymentUserError(error))
       if (selection.kind === 'lychee' && shouldRefreshProductsAfterPaymentError(error)) {
         try {
           await refreshLycheeProducts()
@@ -827,7 +708,6 @@ export function SubscriptionPage() {
     setSelection(null)
     setPaymentStep('confirm')
     setActiveOrder(null)
-    setActiveSubscription(null)
     setPaymentError('')
     setQrDataUrl('')
   }
@@ -837,17 +717,15 @@ export function SubscriptionPage() {
   }, [loadAccountAndPaymentData])
 
   useEffect(() => {
-    const codeUrl = activeSubscription?.code_url ?? activeOrder?.code_url
-    if (paymentStep !== 'qr' || !codeUrl) {
+    if (paymentStep !== 'qr' || !activeOrder?.code_url) {
       setQrDataUrl('')
       return undefined
     }
-    const qrCodeUrl = codeUrl
     let alive = true
     async function createQrDataUrl() {
       try {
         const QRCode = (await import('qrcode')).default
-        const url = await QRCode.toDataURL(qrCodeUrl, {
+        const url = await QRCode.toDataURL(activeOrder?.code_url ?? '', {
           width: 360,
           margin: 0,
           color: {
@@ -857,56 +735,14 @@ export function SubscriptionPage() {
         })
         if (alive) setQrDataUrl(url)
       } catch (error) {
-        if (alive) setPaymentError(paymentErrorMessage(error))
+        if (alive) setPaymentError(paymentUserError(error))
       }
     }
     void createQrDataUrl()
     return () => {
       alive = false
     }
-  }, [activeOrder?.code_url, activeSubscription?.code_url, paymentStep])
-
-  useEffect(() => {
-    if (paymentStep !== 'qr' || !activeSubscription?.subscription_id) return undefined
-
-    let alive = true
-    let timeoutId: number | null = null
-    const deadline = Date.now() + 5 * 60 * 1000
-
-    async function tick() {
-      if (!alive) return
-      try {
-        const latest = await fetchCurrentWechatSubscription()
-        if (!alive) return
-        setActiveSubscription(latest)
-        setCurrentSubscription(latest)
-        if (isSuccessfulSubscriptionStatus(latest.status)) {
-          setPaymentError('')
-          await loadAccountAndPaymentData({ silent: true, forceUser: true })
-          if (alive) setPaymentStep('success')
-          return
-        }
-        if (isTerminalSubscriptionStatus(latest.status)) {
-          setPaymentStep('failed')
-          setPaymentError(latest.message || subscriptionStatusText(latest) || '签约未完成')
-          return
-        }
-        if (Date.now() >= deadline) {
-          setPaymentError('签约确认超时，请稍后刷新页面查看订阅状态')
-          return
-        }
-      } catch (error) {
-        if (alive) setPaymentError(paymentErrorMessage(error))
-      }
-      if (alive) timeoutId = window.setTimeout(tick, 2000)
-    }
-
-    void tick()
-    return () => {
-      alive = false
-      if (timeoutId) window.clearTimeout(timeoutId)
-    }
-  }, [activeSubscription?.subscription_id, loadAccountAndPaymentData, paymentStep])
+  }, [activeOrder?.code_url, paymentStep])
 
   useEffect(() => {
     if (paymentStep !== 'qr' || !activeOrder?.order_id) return undefined
@@ -939,7 +775,7 @@ export function SubscriptionPage() {
           return
         }
       } catch (error) {
-        if (alive) setPaymentError(paymentErrorMessage(error))
+        if (alive) setPaymentError(paymentUserError(error))
       }
       if (alive) timeoutId = window.setTimeout(tick, 2000)
     }
@@ -953,7 +789,7 @@ export function SubscriptionPage() {
 
   return (
     <main className="subscription-page">
-      {toast ? <AhaToast kind={toast.kind}>{toast.text}</AhaToast> : null}
+      {toast ? <AhaToast kind={toast.kind} error={toast.error} /> : null}
       <a className="subscription-brand" href="/" aria-label="回到主页">
         <img className="brand-logo" src="/aha-logo-horizontal.svg" alt="Aha！灵光一现" />
       </a>
@@ -974,7 +810,7 @@ export function SubscriptionPage() {
           </div>
         </header>
 
-        {loadError ? <AhaToast kind="error" variant="inline">{loadError}</AhaToast> : null}
+        {loadError ? <AhaToast kind="error" variant="inline" error={loadError} /> : null}
         {plansData && !payConfigured ? <AhaToast kind="error" variant="inline">支付暂不可用</AhaToast> : null}
         {loadingData ? <SendSpinner className="subscription-loading" label="正在读取账户" showLabel /> : null}
 
@@ -985,12 +821,7 @@ export function SubscriptionPage() {
             <div className="subscription-overview-copy">
               <span>当前套餐</span>
               <strong>{currentPlanName}</strong>
-              <em>{currentSubscriptionStatusText || `有效期至 ${expiresText}`}</em>
-              {canCancelSubscription ? (
-                <button type="button" onClick={() => void cancelAutoRenew()} disabled={cancelingSubscription}>
-                  {cancelingSubscription ? '正在关闭' : '关闭自动续费'}
-                </button>
-              ) : null}
+              <em>有效期至 {expiresText}</em>
             </div>
           </div>
           <div className="subscription-overview-balance">
@@ -1026,7 +857,7 @@ export function SubscriptionPage() {
             <span className="subscription-referral-icon"><Gift size={24} /></span>
             <div>
               <span>好友邀请</span>
-              <h2>邀请好友，双方各得 {formatNumber(referralRewardLychee)} 灵感</h2>
+              <h2>邀请好友，双方各得 {formatNumber(referral?.rewardLycheePerUser ?? 500)} 灵感</h2>
               <p>把专属链接分享给朋友，对方完成注册后奖励会自动到账。</p>
             </div>
           </div>
@@ -1051,15 +882,6 @@ export function SubscriptionPage() {
           <div className="subscription-section-head">
             <div>
               <h2>选择订阅套餐</h2>
-              <p className="subscription-section-note">
-                {wechatReviewMode
-                  ? '付费套餐均为连续包月，按月自动续费，可随时关闭；套餐灵感每个计费周期重置。'
-                  : hasRecurringPlans
-                    ? '连续包月按月自动续费，可随时关闭；套餐灵感每个计费周期重置。'
-                  : hasPendingRecurringOffers
-                    ? '连续包月筹备中，当前按钮继续使用单月支付；正式开放后将按月自动续费。'
-                    : '会员购买继续使用单月支付。'}
-              </p>
             </div>
           </div>
 
@@ -1067,16 +889,10 @@ export function SubscriptionPage() {
             {plans.length ? plans.map((plan) => {
               const active = plan.current
               const showRecommended = plan.plan_id === RECOMMENDED_PLAN_ID && currentPlanId !== RECOMMENDED_PLAN_ID
-              const changePending = currentSubscriptionStatus === 'PENDING_ACTIVATION'
-              const disabled = (!purchaseEnabled && !wechatReviewMode) || plan.plan_id === 'FREE' || !plan.purchasable || (changePending && !plan.current)
+              const disabled = !payConfigured || plan.plan_id === 'FREE' || !plan.purchasable
               const grantLychee = planQuoteGrantLychee(plan)
               const quoteAmountText = planQuoteAmountText(plan)
               const showQuote = Boolean(plan.quote && planQuoteAmountCents(plan) !== plan.price_cents)
-              const recurring = isRecurringPlan(plan)
-              const pendingRecurring = isAutoRenewOffer(plan) && !plan.auto_renew_configured
-              const showIntroPrice = recurring && plan.intro_eligible && Boolean(plan.intro_price_text)
-              const hasExistingSubscription = ['ACTIVE', 'PENDING_ACTIVATION', 'CANCEL_AT_PERIOD_END'].includes(currentSubscriptionStatus)
-              const switchingPlan = recurring && hasExistingSubscription && currentSubscription?.plan_id !== plan.plan_id
               return (
                 <article className={`subscription-plan-card plan-${planCssId(plan.plan_id)} ${showRecommended ? 'is-recommended' : ''} ${active ? 'is-current' : ''}`} key={plan.plan_id}>
                   {showRecommended ? <span className="subscription-plan-badge">推荐</span> : null}
@@ -1090,25 +906,15 @@ export function SubscriptionPage() {
                       <strong>¥0</strong>
                     ) : (
                       <>
-                        <strong>{showIntroPrice ? plan.intro_price_text : plan.price_text}</strong>
-                        <span>{showIntroPrice ? '首月' : '/ 月'}</span>
+                        <strong>{plan.price_text}</strong>
+                        <span>/ 月</span>
                       </>
                     )}
                   </div>
-                  {showIntroPrice ? (
-                    <p className="subscription-plan-quote">次月起 {plan.price_text}/月 · 自动续费</p>
-                  ) : recurring ? (
-                    <p className="subscription-plan-quote">连续包月 · 每月 {plan.price_text} 自动续费</p>
-                  ) : pendingRecurring ? (
-                    <p className="subscription-plan-quote">
-                      连续包月筹备中{plan.intro_eligible && plan.intro_price_text ? `：首月 ${plan.intro_price_text}，次月起 ${plan.price_text}/月` : `：${plan.price_text}/月`}
-                    </p>
-                  ) : showQuote ? (
-                    <p className="subscription-plan-quote">本次支付 {quoteAmountText}</p>
-                  ) : null}
+                  {showQuote ? <p className="subscription-plan-quote">本次支付 {quoteAmountText}</p> : null}
                   <dl>
                     <div>
-                      <dt>{plan.plan_id === 'FREE' ? '新用户首月灵感' : '每月基础灵感'}</dt>
+                      <dt>每月基础灵感</dt>
                       <dd>{plan.base_lychee > 0 ? formatNumber(plan.base_lychee) : '0'}</dd>
                     </div>
                     <div>
@@ -1119,17 +925,11 @@ export function SubscriptionPage() {
                       <dt>本次发放</dt>
                       <dd>{grantLychee > 0 ? formatNumber(grantLychee) : '0'}</dd>
                     </div>
-                    <div>
-                      <dt>可发布应用数</dt>
-                      <dd>限时无限量</dd>
-                    </div>
                   </dl>
                   {plan.plan_id !== 'FREE' && plan.unavailable_reason ? <p className="subscription-plan-reason">{displayCreditText(plan.unavailable_reason)}</p> : null}
-                  {plan.purchasable || active ? (
-                    <button type="button" disabled={disabled || active} onClick={() => openPlanOrder(plan)}>
-                      {active ? '当前套餐' : changePending && currentSubscription?.next_plan_id === plan.plan_id ? '已预约下周期生效' : switchingPlan ? '预约下周期切换' : planActionText(plan)}
-                    </button>
-                  ) : null}
+                  <button type="button" disabled={disabled || active} onClick={() => openPlanOrder(plan)}>
+                    {active ? '当前套餐' : planActionText(plan)}
+                  </button>
                 </article>
               )
             }) : (
@@ -1138,30 +938,19 @@ export function SubscriptionPage() {
               </div>
             )}
           </div>
-          <div className="subscription-renewal-disclosure">
-            <div>
-              <strong>连续包月说明</strong>
-              <span>首月按优惠价支付，次月起按套餐标准月费自动续费。用户可在本页订阅管理或微信支付中关闭自动续费，关闭后当前已付周期继续有效。</span>
-            </div>
-            <a href="/legal/paid-service-agreement" target="_blank" rel="noreferrer">《付费及自动续费协议》</a>
-          </div>
         </section>
 
         <section className="subscription-custom-buy" aria-label="购买灵感">
-          <div className="subscription-custom-copy">
-            <p className="subscription-eyebrow">固定灵感包</p>
-            <h2>单独购买灵感</h2>
-            <p>购买后计入永久灵感，不随订阅到期失效。</p>
-          </div>
           <div className="subscription-custom-panel">
             <div className="subscription-custom-options">
               {fixedProducts.length ? fixedProducts.map((product) => (
                 <button
                   type="button"
                   className={[
-                    matchingFixedProduct?.product_id === product.product_id ? 'is-active' : '',
+                    !customInput && customLychee === product.lychee_amount ? 'is-active' : '',
+                    product.first_purchase_only ? 'is-newcomer' : '',
                   ].filter(Boolean).join(' ')}
-                  key={product.product_id}
+                  key={`${product.name}-${product.lychee_amount}`}
                   onClick={() => {
                     setCustomLychee(product.lychee_amount)
                     setCustomInput('')
@@ -1185,13 +974,27 @@ export function SubscriptionPage() {
                   <em>{displayCreditText(product.amount_text)}</em>
                 </button>
               )) : (
-                <span className="subscription-inline-state">
-                  {loadingData ? '正在读取灵感包' : '暂无可用灵感包，请检查后端商品配置'}
-                </span>
+                <span className="subscription-inline-state">正在读取充值档位</span>
               )}
             </div>
-            {matchingFixedProduct ? (
+            {lycheeProducts?.custom_enabled ? (
               <div className="subscription-custom-summary">
+                <label className="subscription-custom-field">
+                  <span>自定义数量</span>
+                  <div className="subscription-custom-input-wrap">
+                    <input
+                      inputMode="numeric"
+                      value={customInput}
+                      placeholder={customMax ? `输入 ${customMin}-${customMax} 的整数` : `输入不少于 ${customMin} 的整数`}
+                      onChange={(event) => {
+                        const digits = event.currentTarget.value.replace(/\D/g, '').slice(0, 8)
+                        setCustomInput(digits)
+                        if (digits) setCustomLychee(Number(digits))
+                      }}
+                    />
+                    <em>灵感</em>
+                  </div>
+                </label>
                 <div className="subscription-custom-summary-copy">
                   <span>应付金额</span>
                   <strong>{selectedLycheeAmountText}</strong>
@@ -1200,9 +1003,10 @@ export function SubscriptionPage() {
                 <button
                   type="button"
                   onClick={() => openLycheeOrder(customAmountRaw, selectedLycheeAmountText, {
+                    custom: Boolean(customInput),
                     product: matchingFixedProduct,
                   })}
-                  disabled={(!purchaseEnabled && !wechatReviewMode) || !matchingFixedProduct.purchasable || Boolean(selectedProductUnavailableReason)}
+                  disabled={!payConfigured || Boolean(selectedProductUnavailableReason)}
                 >
                   {selectedProductUnavailableReason ? '不可购买' : '购买灵感'}
                 </button>
@@ -1366,9 +1170,7 @@ export function SubscriptionPage() {
                   <em>{displayCreditText(product.amount_text)}</em>
                 </button>
               )) : (
-                <span className="subscription-inline-state">
-                  {loadingData ? '正在读取灵感包' : '暂无可用灵感包，请检查后端商品配置'}
-                </span>
+                <span className="subscription-inline-state">正在读取充值档位</span>
               )}
             </div>
             {lycheeProducts?.custom_enabled ? (
@@ -1411,7 +1213,6 @@ export function SubscriptionPage() {
       {selection ? (
         <PaymentDialog
           activeOrder={activeOrder}
-          activeSubscription={activeSubscription}
           close={closeDialog}
           creating={creatingOrder}
           errorMessage={paymentError}
@@ -1427,7 +1228,6 @@ export function SubscriptionPage() {
 
 function PaymentDialog({
   activeOrder,
-  activeSubscription,
   close,
   creating,
   errorMessage,
@@ -1437,20 +1237,19 @@ function PaymentDialog({
   step,
 }: {
   activeOrder: PaymentOrder | null
-  activeSubscription: WechatSubscription | null
   close: () => void
   creating: boolean
-  errorMessage: string
+  errorMessage: string | UserError
   qrDataUrl: string
   selection: PaymentSelection
   startPayment: () => void
   step: PaymentStep
 }) {
   const [paidAgreementAccepted, setPaidAgreementAccepted] = useState(false)
-  const title = activeSubscription?.plan_name || activeOrder?.plan_name || paymentSelectionTitle(selection)
-  const amountText = activeSubscription?.amount_text || activeOrder?.amount_text || paymentSelectionAmountText(selection)
+  const title = activeOrder?.plan_name || paymentSelectionTitle(selection)
+  const amountText = activeOrder?.amount_text || paymentSelectionAmountText(selection)
   const grantLychee = activeOrder?.grant_lychee_amount ?? paymentSelectionGrantLychee(selection)
-  const recurring = selection.kind === 'membership' && isRecurringPlan(selection.plan)
+  const normalizedPaymentError = errorMessage ? toUserError(errorMessage) : null
 
   return (
     <div className="subscription-payment-overlay" role="dialog" aria-modal="true" aria-label="微信支付">
@@ -1458,7 +1257,7 @@ function PaymentDialog({
         <header>
           <div>
             <span>微信支付</span>
-            <h2>{step === 'success' ? recurring ? '订阅设置已更新' : '购买成功' : step === 'failed' ? '支付未完成' : '确认订单'}</h2>
+            <h2>{step === 'success' ? '购买成功' : step === 'failed' ? '支付未完成' : '确认订单'}</h2>
           </div>
           <button type="button" onClick={close} aria-label="关闭支付弹窗"><X size={20} /></button>
         </header>
@@ -1470,9 +1269,7 @@ function PaymentDialog({
             <p>
               {selection.kind === 'lychee'
                 ? `已到账 ${formatNumber(grantLychee)} 永久灵感，账户余额已刷新。`
-                : recurring
-                  ? `${subscriptionStatusText(activeSubscription) || '连续包月已开通'}，订阅状态和灵感余额已刷新。`
-                  : '订单已支付成功，订阅状态和灵感余额已刷新。'}
+                : '订单已支付成功，订阅状态和灵感余额已刷新。'}
             </p>
             <button type="button" onClick={close}>完成</button>
           </div>
@@ -1490,13 +1287,6 @@ function PaymentDialog({
               <ul className="subscription-order-list">
                 <li>本次将发放 <span className="subscription-serif-number">{formatNumber(grantLychee)}</span> 灵感</li>
                 <li>订阅有效期内每日登录领取 <span className="subscription-serif-number">{formatNumber(selection.plan.daily_reward)}</span> 灵感，当日有效</li>
-                {recurring ? (
-                  <>
-                    <li>{selection.plan.intro_eligible && selection.plan.intro_price_text ? `首月 ${selection.plan.intro_price_text}，` : ''}次月起每月 {selection.plan.price_text} 自动续费</li>
-                    <li>套餐灵感在每个新计费周期重置，不结转</li>
-                    <li>可在订阅管理中关闭自动续费，当前已付周期继续有效</li>
-                  </>
-                ) : null}
               </ul>
             ) : (
               <ul className="subscription-order-list">
@@ -1506,12 +1296,10 @@ function PaymentDialog({
               </ul>
             )}
 
-            {activeSubscription || activeOrder ? (
+            {activeOrder ? (
               <p className="subscription-payment-status">
-                {activeSubscription
-                  ? `签约状态：${subscriptionStatusText(activeSubscription) || activeSubscription.status}`
-                  : `订单状态：${paymentStatusText(activeOrder?.status)}`}
-                {(activeSubscription?.message || activeOrder?.message) ? `，${activeSubscription?.message || activeOrder?.message}` : ''}
+                订单状态：{paymentStatusText(activeOrder.status)}
+                {activeOrder.message ? `，${activeOrder.message}` : ''}
               </p>
             ) : null}
 
@@ -1524,15 +1312,20 @@ function PaymentDialog({
                     <SendSpinner label="正在生成二维码" showLabel />
                   )}
                 </div>
-                <p>{recurring ? '请使用微信扫码完成首月支付并开通自动续费，完成后页面会自动刷新。' : '请使用微信扫码支付，支付完成后页面会自动刷新权益状态。'}</p>
+                <p>请使用微信扫码支付，支付完成后页面会自动刷新权益状态。</p>
               </div>
             ) : null}
 
             {step === 'redirecting' ? (
-              <p className="subscription-payment-status">正在跳转到微信{recurring ? '签约与支付' : '支付'}页面</p>
+              <p className="subscription-payment-status">正在跳转到微信支付</p>
             ) : null}
 
-            {errorMessage ? <p className="subscription-payment-error">{errorMessage}</p> : null}
+            {normalizedPaymentError ? (
+              <div className="subscription-payment-error">
+                <span>{normalizedPaymentError.message}</span>
+                <UserErrorMeta errorId={normalizedPaymentError.errorId} />
+              </div>
+            ) : null}
 
             <footer>
               <div className="subscription-payment-agreement">
@@ -1545,11 +1338,11 @@ function PaymentDialog({
                   />
                   <span>我已阅读并同意</span>
                 </label>
-                <a href="/legal/paid-service-agreement" target="_blank" rel="noreferrer">《付费及自动续费协议》</a>
+                <a href="/legal/paid-service-agreement" target="_blank" rel="noreferrer">《付费协议》</a>
               </div>
               {step === 'confirm' || step === 'failed' ? (
                 <button type="button" onClick={startPayment} disabled={!paidAgreementAccepted || creating}>
-                  {creating ? '正在创建订单' : step === 'failed' ? '重新支付' : recurring ? '确认开通连续包月' : '微信支付'}
+                  {creating ? '正在创建订单' : step === 'failed' ? '重新支付' : '微信支付'}
                   <ChevronRight size={18} />
                 </button>
               ) : (

@@ -44,6 +44,7 @@ import { takeAuthPrompt, takeAuthReturnTo } from './lib/authRedirect'
 import { AhaToast } from './AhaToast'
 import { useInfiniteSentinel } from './hooks/useInfiniteSentinel'
 import { MySnapshotsPanel } from './features/snapshots/MySnapshotsPanel'
+import { getApiErrorCode, safeUserErrorMessage, toUserError } from './lib/userError'
 
 const PROFILE_PAGE_SIZE = 30
 
@@ -155,18 +156,16 @@ async function getCaptchaEncryptedSceneId(config: CaptchaConfig, sceneId: string
 }
 
 function formatCaptchaError(error: unknown) {
-  if (error instanceof Error) return error.message
-  if (typeof error === 'string') return error
+  if (error instanceof Error) return safeUserErrorMessage(error.message, '安全验证失败，请重试')
+  if (typeof error === 'string') return safeUserErrorMessage(error, '安全验证失败，请重试')
   if (error && typeof error === 'object') {
     const record = error as Record<string, unknown>
-    const code = typeof record.code === 'string' ? record.code : ''
     const message = typeof record.msg === 'string'
       ? record.msg
       : typeof record.message === 'string'
         ? record.message
         : ''
-    const combined = [code, message].filter(Boolean).join(': ')
-    return combined || JSON.stringify(record)
+    return safeUserErrorMessage(message, '安全验证失败，请重试')
   }
   return '安全验证失败，请重试'
 }
@@ -348,7 +347,7 @@ function AliyunCaptchaBox({
             fail: (result) => {
               onToken('')
               setStatus('challenge')
-              console.info('Aliyun captcha challenge continues', result)
+              void result
             },
             getInstance: (instance) => {
               if (disposed) return
@@ -966,8 +965,11 @@ function AuthPage({ initialView }: { initialView: AuthView }) {
   }
 
   function isCaptchaRetryError(error: unknown) {
+    const code = getApiErrorCode(error)
     const message = error instanceof Error ? error.message : String(error)
-    return message.includes('CAPTCHA_REQUIRED') ||
+    return code === 'CAPTCHA_REQUIRED' ||
+      code === 'CAPTCHA_FAILED' ||
+      message.includes('CAPTCHA_REQUIRED') ||
       message.includes('CAPTCHA_FAILED') ||
       message.includes('F008') ||
       message.includes('过期') ||
@@ -977,12 +979,13 @@ function AuthPage({ initialView }: { initialView: AuthView }) {
   }
 
   function formatAuthError(error: unknown) {
+    const code = getApiErrorCode(error)
     const message = error instanceof Error ? error.message : String(error)
-    if (message.includes('F001')) return '安全验证风险校验未通过，请重新验证或稍后再试'
-    if (message.includes('F008') || message.includes('重复提交')) return '安全验证已失效，请重新验证'
-    if (message.includes('F014') || message.includes('过期')) return '安全验证已过期，请重新验证'
+    if (code === 'F001' || message.includes('F001')) return '安全验证风险校验未通过，请重新验证或稍后再试'
+    if (code === 'F008' || message.includes('F008') || message.includes('重复提交')) return '安全验证已失效，请重新验证'
+    if (code === 'F014' || message.includes('F014') || message.includes('过期')) return '安全验证已过期，请重新验证'
     if (message.includes('verifyResult') || message.includes('VerifyResult')) return '安全验证没有通过，请重试'
-    return message
+    return toUserError(error, '登录操作失败，请稍后重试').message
   }
 
   async function withCaptchaRetry<T>(operation: (token: string) => Promise<T>) {
@@ -1255,7 +1258,7 @@ function ProfilePage({
       setLikedNextPage(1)
     } catch (error) {
       if (signal && !signal.alive) return
-      setNotice(error instanceof Error ? error.message : String(error))
+      setNotice(toUserError(error, '操作失败，请稍后重试').message)
     } finally {
       if (!signal || signal.alive) setLoading(false)
     }
@@ -1273,7 +1276,7 @@ function ProfilePage({
         setPublishedHasMore(page.has_next)
         setPublishedNextPage((current) => current + 1)
       })
-      .catch((error) => setNotice(error instanceof Error ? error.message : String(error)))
+      .catch((error) => setNotice(toUserError(error, '操作失败，请稍后重试').message))
       .finally(() => setPublishedLoadingMore(false))
   }, [loading, publishedHasMore, publishedLoadingMore, publishedNextPage])
 
@@ -1289,7 +1292,7 @@ function ProfilePage({
         setLikedHasMore(page.has_next)
         setLikedNextPage((current) => current + 1)
       })
-      .catch((error) => setNotice(error instanceof Error ? error.message : String(error)))
+      .catch((error) => setNotice(toUserError(error, '操作失败，请稍后重试').message))
       .finally(() => setLikedLoadingMore(false))
   }, [likedHasMore, likedLoadingMore, likedNextPage, loading])
 
@@ -1352,7 +1355,7 @@ function ProfilePage({
       await loadProfile()
       return true
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : String(error))
+      setNotice(toUserError(error, '内容更新失败，请稍后重试').message)
       return false
     } finally {
       setPostAction(null)
@@ -1374,7 +1377,7 @@ function ProfilePage({
       setNotice('发布已删除')
       await loadProfile()
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : String(error))
+      setNotice(toUserError(error, '删除失败，请稍后重试').message)
     } finally {
       setPostAction(null)
     }
@@ -1388,7 +1391,7 @@ function ProfilePage({
       setLikedCount((current) => Math.max(0, current - 1))
       setNotice('已取消收藏')
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : String(error))
+      setNotice(toUserError(error, '取消收藏失败，请稍后重试').message)
     } finally {
       setPostAction(null)
     }
@@ -1483,7 +1486,7 @@ function AccountActions({
     try {
       await onLogout()
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : String(error))
+      setMessage(toUserError(error, '修改失败，请稍后重试').message)
     } finally {
       setWorking(false)
     }
@@ -1496,7 +1499,7 @@ function AccountActions({
       await onDeleteAccount()
       setDeleteConfirmOpen(false)
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : String(error))
+      setMessage(toUserError(error, '修改失败，请稍后重试').message)
     } finally {
       setWorking(false)
     }
@@ -1602,7 +1605,7 @@ function ProfileCard({
       setEditingName(false)
       setMessage('')
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : String(error))
+      setMessage(toUserError(error, '操作失败，请稍后重试').message)
     } finally {
       savingRef.current = false
       setSaving(false)
@@ -1633,7 +1636,7 @@ function ProfileCard({
       onUserChange(userWithFreshAvatar(userFromApi(fresh ?? next)))
       setMessage('')
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : String(error))
+      setMessage(toUserError(error, '操作失败，请稍后重试').message)
     } finally {
       savingRef.current = false
       setSaving(false)

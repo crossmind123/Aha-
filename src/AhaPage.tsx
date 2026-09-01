@@ -40,6 +40,7 @@ import {
 } from './lib/api'
 import { AhaToast, type AhaToastKind } from './AhaToast'
 import { useInfiniteSentinel } from './hooks/useInfiniteSentinel'
+import { toUserError, type UserError } from './lib/userError'
 
 const ACTIVITY_PAGE_SIZE = 24
 const ACTIVITY_PROJECT_PAGE_SIZE = 30
@@ -350,7 +351,7 @@ function ActivityWorkCard({
   )
 }
 
-export function AhaPage({ showNotice }: { showNotice?: (text: string, kind?: ActivityNoticeKind) => void }) {
+export function AhaPage({ showNotice }: { showNotice?: (notice: string | UserError, kind?: ActivityNoticeKind) => void }) {
   const [activity, setActivity] = useState<ActivityDetail | null>(null)
   const [submissions, setSubmissions] = useState<ActivitySubmission[]>([])
   const [submissionsLoadingMore, setSubmissionsLoadingMore] = useState(false)
@@ -360,7 +361,7 @@ export function AhaPage({ showNotice }: { showNotice?: (text: string, kind?: Act
   const [loading, setLoading] = useState(true)
   const [noActivity, setNoActivity] = useState(false)
   const [submitting, setSubmitting] = useState(false)
-  const [error, setError] = useState('')
+  const [error, setError] = useState<string | UserError>('')
   const [notice, setNotice] = useState('')
   const [registrationOpen, setRegistrationOpen] = useState(false)
   const [submissionOpen, setSubmissionOpen] = useState(false)
@@ -381,8 +382,8 @@ export function AhaPage({ showNotice }: { showNotice?: (text: string, kind?: Act
   const uploadInputRef = useRef<HTMLInputElement | null>(null)
   const submissionsLoadMoreRef = useRef<HTMLDivElement>(null)
   const projectLoadMoreRef = useRef<HTMLDivElement>(null)
-  const showActivityNotice = (text: string, kind: ActivityNoticeKind = 'status') => {
-    showNotice?.(text, kind)
+  const showActivityNotice = (noticeValue: string | UserError, kind: ActivityNoticeKind = 'status') => {
+    showNotice?.(noticeValue, kind)
   }
 
   useEffect(() => {
@@ -425,7 +426,7 @@ export function AhaPage({ showNotice }: { showNotice?: (text: string, kind?: Act
         }
       } catch (loadError) {
         if (!active) return
-        setError(loadError instanceof Error ? loadError.message : '活动信息加载失败')
+        setError(toUserError(loadError, '活动信息加载失败'))
       } finally {
         if (active) setLoading(false)
       }
@@ -448,7 +449,7 @@ export function AhaPage({ showNotice }: { showNotice?: (text: string, kind?: Act
         setSubmissionsHasMore(page.has_next)
         setSubmissionsNextPage((current) => current + 1)
       })
-      .catch((err) => setError(err instanceof Error ? err.message : String(err)))
+      .catch((err) => setError(toUserError(err, '活动信息加载失败')))
       .finally(() => setSubmissionsLoadingMore(false))
   }, [submissionsHasMore, submissionsLoadingMore, submissionsNextPage])
 
@@ -601,7 +602,7 @@ export function AhaPage({ showNotice }: { showNotice?: (text: string, kind?: Act
       setRegistrationOpen(false)
       setGroupOpen(true)
     } catch (submitError) {
-      setError(submitError instanceof Error ? submitError.message : '报名失败')
+      setError(toUserError(submitError, '报名失败'))
     } finally {
       setSubmitting(false)
     }
@@ -672,7 +673,7 @@ export function AhaPage({ showNotice }: { showNotice?: (text: string, kind?: Act
       setNotice('作品已提交，等待后台审核')
       setSubmissionOpen(false)
     } catch (submitError) {
-      setError(submitError instanceof Error ? submitError.message : '作品提交失败')
+      setError(toUserError(submitError, '作品提交失败'))
     } finally {
       setSubmitting(false)
     }
@@ -767,7 +768,7 @@ export function AhaPage({ showNotice }: { showNotice?: (text: string, kind?: Act
         : await likeAhaActivitySubmission(id)
       setSubmissions((current) => current.map((item) => item.id === id ? updated : item))
     } catch (likeError) {
-      showActivityNotice(likeError instanceof Error ? likeError.message : '投票失败，请稍后重试', 'error')
+      showActivityNotice(toUserError(likeError, '投票失败，请稍后重试'), 'error')
     } finally {
       setLikeBusyIds((current) => {
         const next = new Set(current)
@@ -785,7 +786,7 @@ export function AhaPage({ showNotice }: { showNotice?: (text: string, kind?: Act
       await navigator.clipboard.writeText(text)
       showActivityNotice('分享内容已复制')
     } catch (shareError) {
-      showActivityNotice(shareError instanceof Error ? shareError.message : '复制失败', 'error')
+      showActivityNotice(toUserError(shareError, '复制失败'), 'error')
     }
   }
 
@@ -816,7 +817,7 @@ export function AhaPage({ showNotice }: { showNotice?: (text: string, kind?: Act
     return (
       <section className="activity-page" aria-label="活动页">
         <section className="activity-state" aria-label="活动加载失败">
-          <span>{error || '活动信息加载失败'}</span>
+          <span>{error ? toUserError(error, '活动信息加载失败').message : '活动信息加载失败'}</span>
         </section>
       </section>
     )
@@ -859,7 +860,7 @@ export function AhaPage({ showNotice }: { showNotice?: (text: string, kind?: Act
               </div>
             ) : null}
             {notice ? <AhaToast variant="inline">{notice}</AhaToast> : null}
-            {error ? <AhaToast kind="error" variant="inline">{error}</AhaToast> : null}
+            {error ? <AhaToast kind="error" variant="inline" error={error} /> : null}
             {activity.registration ? (() => {
               const groupQrUrl = activity.registration?.groupQrUrl || activity.groupQrUrl
               return groupQrUrl ? (
@@ -910,7 +911,7 @@ export function AhaPage({ showNotice }: { showNotice?: (text: string, kind?: Act
               ) : null
             })()}
             {notice ? <AhaToast variant="inline">{notice}</AhaToast> : null}
-            {error ? <AhaToast kind="error" variant="inline">{error}</AhaToast> : null}
+            {error ? <AhaToast kind="error" variant="inline" error={error} /> : null}
             <button className="activity-primary-action" type="button" disabled={submissionButton.disabled} onClick={handleSubmissionAction}>
               {submissionButton.label}
             </button>
@@ -1102,7 +1103,7 @@ export function AhaPage({ showNotice }: { showNotice?: (text: string, kind?: Act
                 <span>作品方向</span>
                 <textarea value={registrationForm.projectIdea} onChange={(event) => setRegistrationForm({ ...registrationForm, projectIdea: event.target.value })} maxLength={240} placeholder="非必填：可以先写一个粗略想法，后续还可以继续打磨" />
               </label>
-              {error ? <AhaToast kind="error" variant="inline">{error}</AhaToast> : null}
+              {error ? <AhaToast kind="error" variant="inline" error={error} /> : null}
             </div>
             <footer className="activity-dialog-footer">
               <button className="activity-primary-action" type="submit" disabled={submitting}>
@@ -1188,7 +1189,7 @@ export function AhaPage({ showNotice }: { showNotice?: (text: string, kind?: Act
                 <span>作品简介</span>
                 <textarea value={submissionForm.excerpt} onChange={(event) => setSubmissionForm({ ...submissionForm, excerpt: event.target.value })} maxLength={280} placeholder="说明它解决了什么问题，以及你希望别人如何体验" />
               </label>
-              {error ? <AhaToast kind="error" variant="inline">{error}</AhaToast> : null}
+              {error ? <AhaToast kind="error" variant="inline" error={error} /> : null}
             </div>
             <footer className="activity-dialog-footer">
               <button className="activity-primary-action" type="submit" disabled={submitting}>

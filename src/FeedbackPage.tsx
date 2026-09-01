@@ -3,6 +3,8 @@ import { Paperclip, X } from 'lucide-react'
 import { makeClientId } from './lib/clientId'
 import { getToken, submitFeedback as submitFeedbackRequest } from './lib/api'
 import { IMAGE_UPLOAD_MAX_BYTES, IMAGE_UPLOAD_MAX_LABEL } from './lib/uploadLimits'
+import { UserErrorMeta } from './components/UserErrorMeta'
+import { toUserError, type UserError } from './lib/userError'
 
 const maxFeedbackImages = 9
 const maxFeedbackImageSize = IMAGE_UPLOAD_MAX_BYTES
@@ -22,7 +24,7 @@ export function FeedbackPage() {
   const [contact, setContact] = useState('')
   const [feedbackImages, setFeedbackImages] = useState<FeedbackImage[]>([])
   const [status, setStatus] = useState<FeedbackStatus>('idle')
-  const [message, setMessage] = useState('我们会认真阅读每一条反馈，并尽量回复。')
+  const [message, setMessage] = useState<string | UserError>('我们会认真阅读每一条反馈，并尽量回复。')
   const feedbackImagesRef = useRef<FeedbackImage[]>([])
   const remainingImageSlots = maxFeedbackImages - feedbackImages.length
 
@@ -110,9 +112,11 @@ export function FeedbackPage() {
       })
     } catch (error) {
       setStatus('error')
-      setMessage(`提交失败：${error instanceof Error ? error.message : String(error)}`)
+      setMessage(toUserError(error, '反馈提交失败，请稍后重试'))
     }
   }
+
+  const displayMessage = toUserError(message)
 
   return (
     <main className="feedback-page">
@@ -180,7 +184,8 @@ export function FeedbackPage() {
           {status === 'submitting' ? '提交中' : status === 'submitted' ? '已提交' : '提交反馈'}
         </button>
         <p className={`feedback-note ${status === 'error' ? 'is-error' : status === 'submitted' ? 'is-saved' : ''}`} role="status">
-          {message}
+          <span>{displayMessage.message}</span>
+          {status === 'error' ? <UserErrorMeta errorId={displayMessage.errorId} /> : null}
         </p>
         <section className="feedback-community" aria-label="Aha！官方社群">
           <img src="/community/wechat-group-qr.jpg" alt="Aha！官方社群微信二维码" />

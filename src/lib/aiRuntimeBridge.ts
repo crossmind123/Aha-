@@ -1,3 +1,5 @@
+import { getApiErrorCode, getApiErrorStatus, toUserError } from './userError'
+
 export type LycheeRuntimeCapability = 'chat' | 'image'
 
 export type LycheeRuntimeChatMessage = {
@@ -39,8 +41,10 @@ export type LycheeRuntimeResponseMessage = {
   error?: {
     code?: string
     message: string
+    errorId?: string | null
   }
   message?: string
+  errorId?: string | null
 }
 
 export type LycheeRuntimeInstallOptions = {
@@ -244,24 +248,27 @@ export function lycheeRuntimeRemainingBalance(result: unknown) {
 }
 
 export function isLycheeRuntimeAuthError(error: unknown) {
+  if (getApiErrorStatus(error) === 401 || getApiErrorCode(error) === 'UNAUTHORIZED') return true
   const raw = error instanceof Error ? error.message : String(error)
   return raw.includes('返回 401') || raw.includes('UNAUTHORIZED')
 }
 
 export function normalizeLycheeRuntimeError(error: unknown) {
+  const code = getApiErrorCode(error)
+  const status = getApiErrorStatus(error)
   const raw = error instanceof Error ? error.message : String(error)
-  if (raw.includes('UNAUTHORIZED') || raw.includes('返回 401')) return '请先登录后再使用 AI。'
-  if (raw.includes('LYCHEE_INSUFFICIENT') || raw.includes('返回 402')) return '余额不足'
-  if (raw.includes('AI_WORKSPACE_RUNTIME_CHAT_DISABLED') || raw.includes('AI_TOOL_RUNTIME_CHAT_DISABLED')) {
+  if (status === 401 || code === 'UNAUTHORIZED' || raw.includes('UNAUTHORIZED')) return '请先登录后再使用 AI。'
+  if (status === 402 || code === 'LYCHEE_INSUFFICIENT' || raw.includes('LYCHEE_INSUFFICIENT')) return '余额不足'
+  if (code.endsWith('RUNTIME_CHAT_DISABLED') || raw.includes('AI_WORKSPACE_RUNTIME_CHAT_DISABLED') || raw.includes('AI_TOOL_RUNTIME_CHAT_DISABLED')) {
     return '这个作品没有启用 AI 对话能力。'
   }
-  if (raw.includes('AI_WORKSPACE_RUNTIME_IMAGE_DISABLED') || raw.includes('AI_TOOL_RUNTIME_IMAGE_DISABLED')) {
+  if (code.endsWith('RUNTIME_IMAGE_DISABLED') || raw.includes('AI_WORKSPACE_RUNTIME_IMAGE_DISABLED') || raw.includes('AI_TOOL_RUNTIME_IMAGE_DISABLED')) {
     return '这个作品没有启用 AI 生图能力。'
   }
-  if (raw.includes('AI_WORKSPACE_RUNTIME_AGENT_NOT_FOUND') || raw.includes('AI_TOOL_RUNTIME_AGENT_NOT_FOUND')) {
+  if (code.endsWith('RUNTIME_AGENT_NOT_FOUND') || raw.includes('AI_WORKSPACE_RUNTIME_AGENT_NOT_FOUND') || raw.includes('AI_TOOL_RUNTIME_AGENT_NOT_FOUND')) {
     return '指定的 AI 助手不存在。'
   }
-  return raw.replace(/^.* 返回 \d+:\s*/, '') || 'AI 请求失败，请稍后重试。'
+  return toUserError(error, 'AI 请求失败，请稍后重试。').message
 }
 
 export function runtimeErrorCodeFromMessage(message: string, scope: 'workspace' | 'tool' = 'tool') {
@@ -275,6 +282,8 @@ export function runtimeErrorCodeFromMessage(message: string, scope: 'workspace' 
 }
 
 function runtimeErrorCodeFromError(error: unknown, message: string, scope: 'workspace' | 'tool') {
+  const apiCode = getApiErrorCode(error)
+  if (apiCode) return apiCode
   if (isRecord(error) && typeof error.code === 'string' && error.code.trim()) return error.code.trim()
   const raw = error instanceof Error ? error.message : String(error)
   const responseCode = raw.match(/返回\s+\d+:\s*([A-Z][A-Z0-9_]+)(?::|\s|$)/)?.[1]
@@ -321,6 +330,7 @@ export function bindLycheeAiRuntimeBridge({
     } catch (error) {
       const message = normalizeLycheeRuntimeError(error)
       const code = runtimeErrorCodeFromError(error, message, scope)
+      const userError = toUserError(error, message)
       onError?.(error, message)
       respond({
         type: 'lychee_ai_runtime_response',
@@ -330,8 +340,10 @@ export function bindLycheeAiRuntimeBridge({
         error: {
           code,
           message,
+          errorId: userError.errorId,
         },
         message,
+        errorId: userError.errorId,
       })
     } finally {
       inFlight.delete(request.requestId)

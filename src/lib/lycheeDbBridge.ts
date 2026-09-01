@@ -1,4 +1,5 @@
 import { apiFetch } from './api'
+import { toUserError } from './userError'
 
 export type DbRuntimeAction = 'create' | 'list' | 'update' | 'delete' | 'getMine' | 'upsertMine'
 
@@ -23,6 +24,7 @@ export type DbRuntimeResponse =
       ok: false
       code?: string
       message: string
+      errorId?: string
     }
 
 export type DataRuntimeMode =
@@ -82,29 +84,11 @@ function recordIdFromPayload(payload: Record<string, unknown>) {
 }
 
 function normalizeBridgeError(error: unknown) {
-  if (isRecord(error)) {
-    const code = readString(error.code)
-    const message = readString(error.message)
-    if (code || message) {
-      return {
-        code: code || 'TOOL_DATA_REQUEST_FAILED',
-        message: message || '平台数据请求失败',
-      }
-    }
-  }
-
-  const raw = error instanceof Error ? error.message : String(error || '')
-  const codeMessage = raw.match(/\b([A-Z][A-Z0-9_]{2,})\s*:\s*(.+)$/)
-  if (codeMessage) {
-    return {
-      code: codeMessage[1],
-      message: codeMessage[2].trim() || raw,
-    }
-  }
-  const codeOnly = raw.match(/\b([A-Z][A-Z0-9_]{2,})\b/)
+  const userError = toUserError(error, '平台数据请求失败')
   return {
-    code: codeOnly?.[1] || 'TOOL_DATA_REQUEST_FAILED',
-    message: raw.replace(/^.*\s\d+:\s*/, '').trim() || '平台数据请求失败',
+    code: userError.code || 'TOOL_DATA_REQUEST_FAILED',
+    message: userError.message,
+    errorId: userError.errorId || undefined,
   }
 }
 
@@ -197,6 +181,7 @@ export function bindLycheeDbBridge({ iframe, renderUrl, mode }: BridgeParams) {
         ok: false,
         code: normalized.code,
         message: normalized.message,
+        errorId: normalized.errorId,
       })
     }
   }

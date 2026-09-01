@@ -5,6 +5,7 @@
 @import './styles/account.css';
 @import './styles/create-center.css';
 @import './styles/creator-center.css';
+@import './styles/remix-prompt.css';
 
 *,
 *::before,

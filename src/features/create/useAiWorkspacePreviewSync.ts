@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { AiWorkspaceEvent, AiWorkspaceFile } from '../../lib/aiWorkspaceApi'
+import { toUserError } from '../../lib/userError'
 import { workspaceAgentStreamId, workspaceFileActivityFromEvent } from './aiWorkspaceAgentState'
 
 const incrementalDebounceMs = 300
@@ -103,7 +104,7 @@ export function useAiWorkspacePreviewSync({
   }
 
   const reportError = useCallback((reason: unknown) => {
-    const message = reason instanceof Error ? reason.message : String(reason)
+    const message = toUserError(reason, '预览更新失败，请稍后重试').message
     setError('预览更新失败')
     callbacksRef.current.onError?.(message)
   }, [])

@@ -1,6 +1,18 @@
 import { makeClientId } from './clientId'
 import { AHA_DEFAULT_CAMPUS_ID, type AhaPublishContext } from './publishContext'
 import type { PaymentMembership } from './paymentApi'
+import {
+  ApiError,
+  DEFAULT_USER_ERROR_MESSAGE,
+  NETWORK_USER_ERROR_MESSAGE,
+  getApiErrorCode,
+  getApiErrorStatus,
+  isApiError,
+  logDevelopmentError,
+  normalizeErrorCode,
+  normalizeErrorId,
+  safeUserErrorMessage,
+} from './userError'
 
 export type CampusId = string
 
@@ -479,6 +491,18 @@ export type RemixedFrom = {
   authorUserId: number
 }
 
+export type ApiPostAuthor = {
+  id: number | string
+  nickname: string | null
+  avatar_url: string | null
+  is_creator?: boolean
+  isCreator?: boolean
+  ai_treasure_engineer?: boolean
+  aiTreasureEngineer?: boolean
+  creator_status?: string | null
+  creatorStatus?: string | null
+}
+
 export type ApiPost = {
   id: string | number
   public_id?: string | null
@@ -497,7 +521,7 @@ export type ApiPost = {
   gallery_tag?: string | null
   galleryTag?: string | null
   title?: string | null
-  author?: string | { id: number | string; nickname: string | null; avatar_url: string | null }
+  author?: string | ApiPostAuthor
   excerpt?: string
   body?: string
   plain_body?: string
@@ -826,6 +850,7 @@ export type AiPostImageJobResponse = AiPostImageResponse & {
   mediaAssetId: string | number | null
   errorCode: string
   errorMessage: string
+  errorId: string | null
 }
 
 export type PostDraft = {
@@ -917,6 +942,9 @@ type ApiAiPostImageJobResponse = ApiAiPostImageResponse & {
   media_asset_id?: string | number | null
   error_code?: string | null
   error_message?: string | null
+  code?: string | null
+  errorId?: string | null
+  error_id?: string | null
 }
 
 type ApiPostDraft = {
@@ -1342,7 +1370,9 @@ function maskAuthDebugValue(value: unknown): unknown {
   if (value && typeof value === 'object') {
     return Object.fromEntries(Object.entries(value).map(([key, item]) => [
       key,
-      /password|captcha/i.test(key) ? '<redacted>' : maskAuthDebugValue(item),
+      /password|captcha|token|authorization|phone|email|request_?body|file|content/i.test(key)
+        ? '<redacted>'
+        : maskAuthDebugValue(item),
     ]))
   }
   return value
@@ -1637,6 +1667,9 @@ function mergeActivityAwards(detail: ActivityDetail, payload: ApiActivityAwardsR
 }
 
 function isActivityNotFoundError(error: unknown) {
+  const status = getApiErrorStatus(error)
+  const code = getApiErrorCode(error)
+  if (status === 404 || ['ACTIVITY_NOT_FOUND', 'ACTIVITY_DISABLED', 'NO_ACTIVITY'].includes(code)) return true
   const message = error instanceof Error ? error.message : String(error)
   return (
     message.includes('返回 404') ||
@@ -1782,8 +1815,6 @@ function normalizeApiErrorDetail(path: string, detail: string) {
     return '请求被远程后端拒绝，请刷新页面后重试'
   }
   return detail
-  return detail.replace(/email/g, 'phone')
-
 }
 
 function mapUserProfile(user: ApiUserProfile): UserMe {
@@ -1918,6 +1949,9 @@ function isAiWorkspacePreviewRequest(path: string) {
 }
 
 function isAuthApiError(error: unknown) {
+  const status = getApiErrorStatus(error)
+  const code = getApiErrorCode(error)
+  if (status === 401 || status === 403 || code === 'UNAUTHORIZED' || code === 'FORBIDDEN') return true
   const message = error instanceof Error ? error.message : String(error)
   return message.includes('返回 401') || message.includes('返回 403') || message.includes('UNAUTHORIZED')
 }
@@ -1969,7 +2003,7 @@ export async function apiRawFetch(path: string, init: ApiRequestInit = {}, retry
   try {
     res = await fetch(primaryUrl, fetchInit)
   } catch (error) {
-    const failures = [`${primaryUrl}: ${error instanceof Error ? error.message : String(error)}`]
+    const failures: Array<{ url: string; error: unknown }> = [{ url: primaryUrl, error }]
     const fallbackUrls = API_BASE_URL && path.startsWith('/api/')
       ? []
       : devProxyFallbackUrls(path, primaryUrl)
@@ -1979,12 +2013,31 @@ export async function apiRawFetch(path: string, init: ApiRequestInit = {}, retry
         res = await fetch(fallbackUrl, fetchInit)
         break
       } catch (fallbackError) {
-        failures.push(`${fallbackUrl}: ${fallbackError instanceof Error ? fallbackError.message : String(fallbackError)}`)
+        failures.push({ url: fallbackUrl, error: fallbackError })
       }
     }
-    if (!res) throw new Error(`无法连接后端：${failures.join('；')}`)
+    if (!res) {
+      if (timeoutId) clearTimeout(timeoutId)
+      clearExternalAbort?.()
+      logDevelopmentError('[api] request failed', error, { path, failures })
+      const timedOut = timeoutController?.signal.aborted && !externalSignal?.aborted
+      throw new ApiError({
+        code: timedOut ? 'REQUEST_TIMEOUT' : 'NETWORK_ERROR',
+        message: timedOut ? '请求超时，请稍后重试' : NETWORK_USER_ERROR_MESSAGE,
+        errorId: null,
+        status: null,
+        cause: error,
+      })
+    }
   }
-  if (!res) throw new Error(`无法连接后端：${primaryUrl}`)
+  if (!res) {
+    throw new ApiError({
+      code: 'NETWORK_ERROR',
+      message: NETWORK_USER_ERROR_MESSAGE,
+      errorId: null,
+      status: null,
+    })
+  }
   if (timeoutId) clearTimeout(timeoutId)
   clearExternalAbort?.()
   if (shouldTraceAuthRequest(path)) {
@@ -2010,38 +2063,79 @@ export async function apiRawFetch(path: string, init: ApiRequestInit = {}, retry
     return apiRawFetch(path, { ...init, auth: false }, false)
   }
   if (!res.ok) {
-    let detail = res.statusText
+    let code = ''
+    let message = ''
+    let detail = ''
+    let bodyErrorId: string | null = null
+    let debugPayload: unknown = null
     if (res.status === 413) {
-      detail = '上传内容超过服务器入口限制，请确认 nginx 的 client_max_body_size 已同步调整到 20M'
+      code = 'PAYLOAD_TOO_LARGE'
+      message = '上传内容过大，请缩小文件后重试'
     } else {
       try {
         const contentType = res.headers.get('content-type') ?? ''
         if (contentType.includes('application/json')) {
-          const payload = (await res.json()) as { code?: unknown; detail?: unknown; message?: unknown }
-          const code = typeof payload.code === 'string' ? payload.code : ''
-          const message = typeof payload.message === 'string' ? payload.message : ''
-          if (code && message) detail = `${code}: ${message}`
-          else if (typeof payload.detail === 'string') detail = payload.detail
-          else if (message) detail = message
-          else if (code) detail = code
-          else if (payload.detail) detail = JSON.stringify(payload.detail)
+          const payload = (await res.json()) as {
+            code?: unknown
+            detail?: unknown
+            message?: unknown
+            errorId?: unknown
+            error_id?: unknown
+          }
+          debugPayload = payload
+          code = normalizeErrorCode(payload.code, '')
+          message = typeof payload.message === 'string' ? payload.message : ''
+          detail = typeof payload.detail === 'string' ? payload.detail : ''
+          bodyErrorId = normalizeErrorId(payload.errorId ?? payload.error_id)
         } else {
           const text = (await res.text()).trim()
-          if (text) detail = text
+          debugPayload = text
+          detail = text
         }
       } catch {
-        /* keep status text */
+        /* Use the response status fallback below. */
       }
     }
-    const endpoint = typeof res.url === 'string' && res.url ? res.url : primaryUrl
-    const normalizedDetail = normalizeApiErrorDetail(path, detail || `HTTP ${res.status}`)
-    if (retry && auth === 'optional' && token && isAuthErrorResponse(res.status, normalizedDetail)) {
+    const normalizedDetail = normalizeApiErrorDetail(path, detail)
+    const legacyCode = normalizeErrorCode(
+      code || normalizedDetail.match(/(?:^|\s)([A-Z][A-Z0-9_]{2,79})(?::|\s|$)/)?.[1],
+      '',
+    )
+    const responseCode = legacyCode || `HTTP_${res.status}`
+    const mappedLegacyMessage = normalizedDetail !== detail ? normalizedDetail : ''
+    const safeMessage = safeUserErrorMessage(
+      message || mappedLegacyMessage,
+      res.status === 401
+        ? '登录状态已失效，请重新登录'
+        : res.status === 403
+          ? '当前操作没有权限'
+          : res.status === 404
+            ? '请求的内容不存在'
+            : res.status === 409
+              ? '数据状态已变化，请刷新后重试'
+              : res.status === 429
+                ? '操作过于频繁，请稍后重试'
+                : DEFAULT_USER_ERROR_MESSAGE,
+    )
+    const errorId = bodyErrorId || normalizeErrorId(res.headers.get('X-Error-Id'))
+    if (retry && auth === 'optional' && token && isAuthErrorResponse(res.status, responseCode)) {
       return apiRawFetch(path, { ...init, auth: false }, false)
     }
-    if (!suppressAuthClear && auth !== false && token && !isAiWorkspacePreviewRequest(path) && isAuthExpiredResponse(res.status, normalizedDetail)) {
+    if (!suppressAuthClear && auth !== false && token && !isAiWorkspacePreviewRequest(path) && isAuthExpiredResponse(res.status, responseCode)) {
       clearAuthSession({ notify: true })
     }
-    throw new Error(`${endpoint} 返回 ${res.status}: ${normalizedDetail}`)
+    logDevelopmentError('[api] error response', debugPayload, {
+      path,
+      status: res.status,
+      code: responseCode,
+      errorId,
+    })
+    throw new ApiError({
+      code: responseCode,
+      message: safeMessage,
+      errorId,
+      status: res.status,
+    })
   }
   return res
 }
@@ -2461,12 +2555,18 @@ async function fetchMeFromApi() {
     try {
       return mapUserProfile((await apiFetch('/api/auth/me', options)) as ApiUserProfile)
     } catch (fallbackError) {
-      const primaryMessage = primaryError instanceof Error ? primaryError.message : String(primaryError)
-      const fallbackMessage = fallbackError instanceof Error ? fallbackError.message : String(fallbackError)
       if (getToken() && (isAuthApiError(primaryError) || isAuthApiError(fallbackError))) {
         clearAuthSession({ notify: true })
       }
-      throw new Error(`${primaryMessage}; ${fallbackMessage}`)
+      if (isApiError(fallbackError)) throw fallbackError
+      if (isApiError(primaryError)) throw primaryError
+      throw new ApiError({
+        code: 'USER_PROFILE_LOAD_FAILED',
+        message: '用户信息读取失败，请稍后重试',
+        errorId: null,
+        status: null,
+        cause: fallbackError,
+      })
     }
   }
 }
@@ -2524,6 +2624,9 @@ async function submitUpdateMe(input: UpdateMeInput) {
 }
 
 function isUserDataConflict(error: unknown) {
+  const status = getApiErrorStatus(error)
+  const code = getApiErrorCode(error)
+  if (status === 409 && (code === 'DATA_CONFLICT' || code === 'HTTP_409')) return true
   if (!(error instanceof Error)) return false
   return error.message.includes('返回 409') && (
     error.message.includes('DATA_CONFLICT') ||
@@ -2766,6 +2869,7 @@ function mapAiPostImageResponse(payload: ApiAiPostImageResponse): AiPostImageRes
 }
 
 function mapAiPostImageJobResponse(payload: ApiAiPostImageJobResponse): AiPostImageJobResponse {
+  const failed = payload.status === 'FAILED'
   return {
     ...mapAiPostImageResponse(payload),
     jobId: payload.job_id ?? '',
@@ -2774,8 +2878,11 @@ function mapAiPostImageJobResponse(payload: ApiAiPostImageJobResponse): AiPostIm
     stage: payload.stage ?? '',
     progress: Math.max(0, Math.min(100, Number(payload.progress ?? 0))),
     mediaAssetId: payload.media_asset_id ?? null,
-    errorCode: payload.error_code ?? '',
-    errorMessage: payload.error_message ?? '',
+    errorCode: failed ? normalizeErrorCode(payload.code ?? payload.error_code, 'AI_IMAGE_TASK_FAILED') : '',
+    errorMessage: failed
+      ? safeUserErrorMessage(payload.message, DEFAULT_USER_ERROR_MESSAGE)
+      : '',
+    errorId: failed ? normalizeErrorId(payload.errorId ?? payload.error_id) : null,
   }
 }
 

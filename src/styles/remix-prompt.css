@@ -1,0 +1,226 @@
+.aha-remix-prompt-shell {
+  --ai-panel: var(--aha-panel);
+  --ai-control-bg: #fff;
+  --ai-hover-bg: rgba(25, 26, 31, .08);
+  --ai-line: var(--aha-line);
+  --ai-ink: var(--aha-ink);
+  --ai-muted: var(--aha-muted);
+  --ai-subtle: var(--aha-subtle);
+  position: relative;
+  z-index: 2;
+  isolation: isolate;
+  width: 100%;
+  padding: 3px;
+  overflow: visible;
+  border-radius: 20px;
+  background: transparent;
+  box-shadow: none;
+}
+
+.aha-work-sticky-controls > .aha-remix-prompt-shell {
+  width: auto;
+  flex: 0 0 auto;
+  order: 1;
+  margin: 26px 20px 14px;
+}
+
+.aha-remix-prompt-shell::before {
+  content: '';
+  position: absolute;
+  z-index: -2;
+  inset: -12px;
+  overflow: hidden;
+  border-radius: 28px;
+  background-image: radial-gradient(circle, rgba(103, 89, 206, .28) 0 1px, transparent 1.6px);
+  background-position: 0 0;
+  background-size: 14px 14px;
+  opacity: .32;
+  -webkit-mask-image: radial-gradient(ellipse at center, #000 0 58%, rgba(0, 0, 0, .72) 72%, transparent 100%);
+  mask-image: radial-gradient(ellipse at center, #000 0 58%, rgba(0, 0, 0, .72) 72%, transparent 100%);
+  animation: aha-remix-prompt-dots 13s linear infinite;
+}
+
+.aha-remix-prompt-shell::after {
+  content: '';
+  position: absolute;
+  z-index: 3;
+  right: 13%;
+  bottom: 1px;
+  left: 13%;
+  height: 2px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent 0%, rgba(74, 172, 255, .12) 34%, rgba(146, 103, 245, .72) 50%, rgba(244, 116, 201, .2) 66%, transparent 100%);
+  filter: blur(.35px);
+  opacity: .16;
+  pointer-events: none;
+  transform: translate3d(-34%, 0, 0) scaleX(.58);
+  transform-origin: center;
+  animation: aha-remix-prompt-edge-response 10.8s cubic-bezier(.45, .05, .55, .95) -3.7s infinite;
+}
+
+.aha-remix-prompt-ambient {
+  position: absolute;
+  z-index: -1;
+  inset: -14px;
+  overflow: hidden;
+  border-radius: 30px;
+  -webkit-mask-image: radial-gradient(ellipse at center, #000 0 54%, rgba(0, 0, 0, .82) 68%, transparent 100%);
+  mask-image: radial-gradient(ellipse at center, #000 0 54%, rgba(0, 0, 0, .82) 68%, transparent 100%);
+  pointer-events: none;
+}
+
+.aha-remix-prompt-ambient i {
+  position: absolute;
+  width: 46%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  filter: blur(18px);
+  opacity: .52;
+  will-change: transform;
+}
+
+.aha-remix-prompt-ambient i:nth-child(1) {
+  top: -46%;
+  left: -12%;
+  background: rgba(80, 166, 255, .62);
+  animation: aha-remix-prompt-drift-one 8.6s cubic-bezier(.45, .05, .55, .95) -2.1s infinite alternate;
+}
+
+.aha-remix-prompt-ambient i:nth-child(2) {
+  top: -34%;
+  right: -10%;
+  background: rgba(137, 91, 242, .58);
+  animation: aha-remix-prompt-drift-two 11.4s cubic-bezier(.37, 0, .63, 1) -6.4s infinite alternate;
+}
+
+.aha-remix-prompt-ambient i:nth-child(3) {
+  bottom: -64%;
+  left: 31%;
+  background: rgba(245, 105, 202, .48);
+  animation: aha-remix-prompt-drift-three 9.7s cubic-bezier(.4, 0, .2, 1) -4.2s infinite alternate;
+}
+
+.aha-remix-prompt-ambient i:nth-child(4) {
+  bottom: -58%;
+  left: -18%;
+  background: rgba(75, 215, 231, .46);
+  animation: aha-remix-prompt-drift-four 10.8s cubic-bezier(.45, .05, .55, .95) -3.7s infinite;
+}
+
+@keyframes aha-remix-prompt-dots {
+  to {
+    background-position: 42px 28px;
+  }
+}
+
+@keyframes aha-remix-prompt-drift-one {
+  0% {
+    transform: translate3d(-8%, -2%, 0) scale(.82);
+  }
+
+  48% {
+    transform: translate3d(76%, 31%, 0) scale(1.16);
+  }
+
+  100% {
+    transform: translate3d(128%, 66%, 0) scale(.94);
+  }
+}
+
+@keyframes aha-remix-prompt-drift-two {
+  0% {
+    transform: translate3d(4%, 8%, 0) scale(1.08);
+  }
+
+  43% {
+    transform: translate3d(-88%, 62%, 0) scale(.86);
+  }
+
+  100% {
+    transform: translate3d(-142%, 24%, 0) scale(1.2);
+  }
+}
+
+@keyframes aha-remix-prompt-drift-three {
+  0% {
+    transform: translate3d(-32%, 10%, 0) scale(.92);
+  }
+
+  56% {
+    transform: translate3d(34%, -72%, 0) scale(1.22);
+  }
+
+  100% {
+    transform: translate3d(92%, -26%, 0) scale(.8);
+  }
+}
+
+@keyframes aha-remix-prompt-drift-four {
+  0% {
+    transform: translate3d(-18%, 8%, 0) scale(.74);
+    opacity: .24;
+  }
+
+  42% {
+    transform: translate3d(108%, -18%, 0) scale(1.08);
+    opacity: .58;
+  }
+
+  76% {
+    transform: translate3d(214%, -6%, 0) scale(.9);
+    opacity: .46;
+  }
+
+  100% {
+    transform: translate3d(286%, 14%, 0) scale(.68);
+    opacity: .18;
+  }
+}
+
+@keyframes aha-remix-prompt-edge-response {
+  0%,
+  100% {
+    opacity: .08;
+    transform: translate3d(-42%, 0, 0) scaleX(.42);
+  }
+
+  44% {
+    opacity: .7;
+    transform: translate3d(-7%, 0, 0) scaleX(.82);
+  }
+
+  76% {
+    opacity: .48;
+    transform: translate3d(34%, 0, 0) scaleX(.64);
+  }
+}
+
+:root[data-theme='night'] .aha-remix-prompt-shell {
+  --ai-panel: #181a1f;
+  --ai-control-bg: #181a1f;
+  --ai-hover-bg: rgba(245, 242, 236, .12);
+  --ai-line: rgba(245, 242, 236, .12);
+  --ai-ink: #f5f2ec;
+  --ai-muted: rgba(245, 242, 236, .66);
+  --ai-subtle: rgba(245, 242, 236, .42);
+  background: transparent;
+  box-shadow: none;
+}
+
+@media (max-width: 560px) {
+  .aha-remix-prompt-shell {
+    border-radius: 18px;
+  }
+
+  .aha-work-sticky-controls > .aha-remix-prompt-shell {
+    margin: 22px 18px 12px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .aha-remix-prompt-shell::before,
+  .aha-remix-prompt-shell::after,
+  .aha-remix-prompt-ambient i {
+    animation: none;
+  }
+}

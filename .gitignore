@@ -19,3 +19,4 @@ BOOT-INF/
 tmp-jarclasses/
 
 .env.local
+.api-docs.local.env

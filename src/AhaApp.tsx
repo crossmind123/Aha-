@@ -8,12 +8,12 @@ import {
   Code2,
   Compass,
   CreditCard,
+  ExternalLink,
   GitFork,
   ImagePlus,
   Lightbulb,
   Loader2,
   LogIn,
-  Maximize2,
   MessageCircle,
   MessageSquareText,
   Monitor,
@@ -64,9 +64,12 @@ import {
   remixAiTool,
   runAiToolRuntimeChat,
   runAiToolRuntimeImage,
+  sendAiWorkspaceMessage,
+  uploadAiWorkspaceFiles,
   useAiSkill,
   type AiToolGalleryTag,
   type AiToolSummary,
+  type AiWorkspaceReasoningEffort,
 } from './lib/aiWorkspaceApi'
 import {
   bindLycheeAiRuntimeBridge,
@@ -77,8 +80,14 @@ import {
 import { bindLycheeDbBridge } from './lib/lycheeDbBridge'
 import { prepareAuthRedirect } from './lib/authRedirect'
 import { AHA_DEFAULT_CAMPUS_ID, AHA_DEFAULT_PLACE_ID, AHA_PUBLISH_CONTEXT } from './lib/publishContext'
+import { getApiErrorCode, getApiErrorStatus, logDevelopmentError, toUserError, type UserError } from './lib/userError'
 import { AhaToast, type AhaToastKind } from './AhaToast'
-import { DraggableFullscreenExit } from './components/DraggableFullscreenExit'
+import { RemixAvailabilityBadge } from './components/RemixAvailabilityBadge'
+import { CreatorCertificationBadge } from './components/CreatorCertificationBadge'
+import { RemixPromptComposer } from './components/RemixPromptComposer'
+import { WorkPreviewViewportControls, type WorkPreviewViewport } from './components/WorkPreviewViewportControls'
+import { ResizableWorkPreviewFrame } from './components/ResizableWorkPreviewFrame'
+import { UserErrorMeta } from './components/UserErrorMeta'
 import {
   createAiToolAccessSession,
   isToolAccessSessionExpired,
@@ -104,7 +113,10 @@ type RouteState = {
 type NoticeState = {
   text: string
   kind: AhaToastKind
+  errorId: string | null
 }
+
+type ShowNotice = (notice: string | UserError, kind?: NoticeState['kind']) => void
 
 type AhaUser = {
   id: string
@@ -156,7 +168,7 @@ type GalleryLoadState = {
   hasMore: boolean
   nextPage: number
   loaded: boolean
-  error: string
+  error: string | UserError
 }
 
 const galleryChannels: GalleryChannel[] = ['推荐', 'AI工具', '个人主页', '网页游戏', '艺术作品', '实验项目']
@@ -340,6 +352,16 @@ function postAuthor(post: ApiPost) {
 function postAuthorAvatar(post: ApiPost) {
   if (typeof post.author === 'string') return null
   return normalizeBackendDocumentUrl(post.author?.avatar_url ?? null) ?? post.author?.avatar_url ?? null
+}
+
+function postAuthorIsCertifiedCreator(post: ApiPost) {
+  if (!post.author || typeof post.author === 'string') return false
+  const creatorFlag = sourceBooleanField(post.author, 'is_creator', 'isCreator')
+  const engineerFlag = sourceBooleanField(post.author, 'ai_treasure_engineer', 'aiTreasureEngineer')
+  const directFlag = creatorFlag ?? engineerFlag
+  if (directFlag !== null) return directFlag
+  const status = sourceStringField(post.author, 'creator_status', 'creatorStatus').toUpperCase()
+  return status === 'ACTIVE' || status === 'APPROVED'
 }
 
 function dateLabel(value: string | null | undefined) {
@@ -538,14 +560,6 @@ function postRemixAvailable(post: ApiPost) {
   return false
 }
 
-function postRemixCount(post: ApiPost) {
-  for (const source of [post, postAiTool(post), postAiSkill(post)]) {
-    const value = sourceNumberField(source, 'remix_count', 'remixCount')
-    if (value !== null) return Math.floor(value)
-  }
-  return 0
-}
-
 function postRemixedFrom(post: ApiPost) {
   for (const source of [post, postAiTool(post), postAiSkill(post)]) {
     const value = sourceRemixedFrom(source)
@@ -630,7 +644,7 @@ function WorkPreviewFrame({
   contentType: string
   toolId: string
   canUseRuntime: boolean
-  showNotice: (text: string, kind?: NoticeState['kind']) => void
+  showNotice: ShowNotice
   refreshCurrentUser: () => void
   onIframeChange?: (iframe: HTMLIFrameElement | null) => void
   className?: string
@@ -658,8 +672,12 @@ function WorkPreviewFrame({
       },
       onBalanceUpdate: () => window.setTimeout(refreshCurrentUser, 0),
       onError: (error, message) => {
-        if (isLycheeRuntimeAuthError(error)) showNotice('请先登录后再使用 AI。')
-        else if (message === '余额不足') showNotice('余额不足', 'error')
+        const userError = toUserError(error, 'AI 请求失败，请稍后重试')
+        if (isLycheeRuntimeAuthError(error)) {
+          showNotice({ ...userError, message: '请先登录后再使用 AI。' }, 'error')
+        } else if (message === '余额不足') {
+          showNotice({ ...userError, message: '余额不足' }, 'error')
+        }
       },
     })
   }, [canUseRuntime, frameSrc, refreshCurrentUser, showNotice, toolId])
@@ -745,36 +763,13 @@ function appendUniquePosts(current: ApiPost[], incoming: ApiPost[]) {
   return next
 }
 
-type WorkGridColumnItem =
-  | {
-      kind: 'work'
-      post: ApiPost
-      index: number
-    }
-  | {
-      kind: 'community'
-      afterWorkCount: number
-    }
+type WorkGridColumnItem = {
+  post: ApiPost
+  index: number
+}
 
-const communityQrImagePath = '/community/wechat-group-qr.jpg'
-const communityCardLogoPath = '/favicon.svg'
-const communityCardTitle = '内测群 / 技术支持'
-const communityCardAuthor = 'Aha！官方社群'
-const communityCardAfterWorkCounts = new Set([5, 28])
-
-function buildWorkGridItems(posts: ApiPost[], includeCommunityCards: boolean) {
-  const items: WorkGridColumnItem[] = []
-
-  posts.forEach((post, index) => {
-    const workCount = index + 1
-    items.push({ kind: 'work', post, index })
-
-    if (includeCommunityCards && communityCardAfterWorkCounts.has(workCount)) {
-      items.push({ kind: 'community', afterWorkCount: workCount })
-    }
-  })
-
-  return items
+function buildWorkGridItems(posts: ApiPost[]) {
+  return posts.map((post, index) => ({ post, index }))
 }
 
 function splitWorkColumns(items: WorkGridColumnItem[], columnCount: number) {
@@ -787,10 +782,10 @@ function splitWorkColumns(items: WorkGridColumnItem[], columnCount: number) {
 }
 
 function resolveGalleryColumnCount() {
-  if (typeof window === 'undefined') return 3
-  if (window.matchMedia('(max-width: 560px)').matches) return 2
-  if (window.matchMedia('(max-width: 1180px)').matches) return 2
-  return 3
+  if (typeof window === 'undefined') return 4
+  if (window.matchMedia('(max-width: 1240px)').matches) return 2
+  if (window.matchMedia('(max-width: 1500px)').matches) return 3
+  return 4
 }
 
 function useGalleryColumnCount() {
@@ -799,8 +794,8 @@ function useGalleryColumnCount() {
   useEffect(() => {
     if (typeof window === 'undefined') return undefined
     const mediaQueries = [
-      window.matchMedia('(max-width: 1180px)'),
-      window.matchMedia('(max-width: 560px)'),
+      window.matchMedia('(max-width: 1500px)'),
+      window.matchMedia('(max-width: 1240px)'),
     ]
     const update = () => setColumnCount(resolveGalleryColumnCount())
     update()
@@ -1297,12 +1292,14 @@ function EmptyState({
   )
 }
 
-function ErrorState({ text, retry }: { text: string; retry?: () => void }) {
+function ErrorState({ error, retry }: { error: string | UserError; retry?: () => void }) {
+  const normalized = toUserError(error)
   return (
     <section className="aha-empty aha-error-state">
       <div><AlertCircle size={24} /></div>
       <h2>页面没有加载成功</h2>
-      <p>{text}</p>
+      <p>{normalized.message}</p>
+      <UserErrorMeta errorId={normalized.errorId} />
       {retry ? <button type="button" onClick={retry}>重试</button> : null}
     </section>
   )
@@ -1397,7 +1394,7 @@ function AhaAppShell({
               <Avatar src={currentUser.avatarUrl} name={currentUser.name} />
               <span>
                 <strong>{currentUser.name}</strong>
-                <em>{currentUser.lycheeCount} 灵感</em>
+                <em><span className="aha-user-balance-number">{currentUser.lycheeCount}</span> 灵感</em>
               </span>
               <button
                 className="aha-user-refresh"
@@ -1423,7 +1420,7 @@ function AhaAppShell({
         </div>
       </aside>
       <section className="aha-main-surface">
-        {notice ? <AhaToast kind={notice.kind}>{notice.text}</AhaToast> : null}
+        {notice ? <AhaToast kind={notice.kind} errorId={notice.errorId}>{notice.text}</AhaToast> : null}
         {children}
       </section>
     </main>
@@ -1444,7 +1441,7 @@ function NotificationPanel({
   const [hasMore, setHasMore] = useState(false)
   const [nextPage, setNextPage] = useState(1)
   const [items, setItems] = useState<ApiNotification[]>([])
-  const [error, setError] = useState('')
+  const [error, setError] = useState<string | UserError>('')
   const [markingAll, setMarkingAll] = useState(false)
   const [clearing, setClearing] = useState(false)
   const unreadCount = items.filter((item) => !item.read).length
@@ -1466,7 +1463,7 @@ function NotificationPanel({
         setNextPage(1)
       })
       .catch((err) => {
-        if (alive) setError(err instanceof Error ? err.message : String(err))
+        if (alive) setError(toUserError(err, '通知读取失败，请稍后重试'))
       })
       .finally(() => {
         if (alive) setLoading(false)
@@ -1485,7 +1482,7 @@ function NotificationPanel({
         setHasMore(page.has_next)
         setNextPage((current) => current + 1)
       })
-      .catch((err) => setError(err instanceof Error ? err.message : String(err)))
+      .catch((err) => setError(toUserError(err, '通知读取失败，请稍后重试')))
       .finally(() => setLoadingMore(false))
   }, [hasMore, loading, loadingMore, nextPage])
 
@@ -1503,7 +1500,7 @@ function NotificationPanel({
       setItems((current) => current.map((item) => ({ ...item, read: true })))
       await refreshUnread()
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
+      setError(toUserError(err, '通知更新失败，请稍后重试'))
     } finally {
       setMarkingAll(false)
     }
@@ -1521,7 +1518,7 @@ function NotificationPanel({
       setItems([])
       setHasMore(false)
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
+      setError(toUserError(err, '通知更新失败，请稍后重试'))
     } finally {
       setClearing(false)
     }
@@ -1542,7 +1539,7 @@ function NotificationPanel({
         setItems((current) => current.map((candidate) => (
           String(candidate.id) === String(item.id) ? { ...candidate, read: false } : candidate
         )))
-        setError(err instanceof Error ? err.message : String(err))
+        setError(toUserError(err, '通知更新失败，请稍后重试'))
         await refreshUnread()
       }
     }
@@ -1581,7 +1578,15 @@ function NotificationPanel({
         </header>
         <div className="aha-notification-body">
           {loading ? <LoadingState label="正在读取通知" /> : null}
-          {error ? <p className="aha-panel-error">{error}</p> : null}
+          {error ? (() => {
+            const normalized = toUserError(error)
+            return (
+              <div className="aha-panel-error">
+                <span>{normalized.message}</span>
+                <UserErrorMeta errorId={normalized.errorId} />
+              </div>
+            )
+          })() : null}
           {!loading && !error && !hasItems ? <p className="aha-panel-empty">暂时没有通知。</p> : null}
           {!loading && hasItems ? (
             <div className="aha-notification-list" onScroll={handleNotificationScroll}>
@@ -1652,10 +1657,9 @@ function GalleryPage({
     () => activeState.posts.filter((post) => channelMatches(post, activeChannel, activeState.publicWorkIndex)),
     [activeChannel, activeState.posts, activeState.publicWorkIndex],
   )
-  const showCommunityCards = mode === 'home' && activeChannel === '推荐' && !query.trim()
   const workGridItems = useMemo(
-    () => buildWorkGridItems(visiblePosts, showCommunityCards),
-    [showCommunityCards, visiblePosts],
+    () => buildWorkGridItems(visiblePosts),
+    [visiblePosts],
   )
   const workColumns = useMemo(() => splitWorkColumns(workGridItems, columnCount), [columnCount, workGridItems])
 
@@ -1699,7 +1703,7 @@ function GalleryPage({
         const publishedWorkPage = await fetchAiTools({ page: 0, size: 50 })
         publicWorkIndex = indexPublicPublishedWorks(publishedWorkPage.items)
       } catch (error) {
-        console.warn('Failed to load public AI work index', error)
+        logDevelopmentError('[gallery] public AI work index failed', error)
       }
       return {
         posts: postPage.items.filter((post) => isBrainstormPost(post) || isVisibleWorkPost(post, publicWorkIndex)),
@@ -1772,7 +1776,7 @@ function GalleryPage({
       .catch((err) => {
         setChannelStates((current) => setGalleryLoadState(current, channel, (state) => ({
           ...state,
-          error: err instanceof Error ? err.message : String(err),
+          error: toUserError(err, '作品读取失败，请稍后重试'),
           loaded: true,
         })))
       })
@@ -1862,7 +1866,7 @@ function GalleryPage({
             {currentUser ? (
               <span className="aha-mobile-profile-balance" aria-label={`灵感余额 ${currentUser.lycheeCount}`}>
                 <img src="/inspiration.svg" alt="" aria-hidden="true" />
-                <span>{currentUser.lycheeCount.toLocaleString('zh-CN')}</span>
+                <span className="aha-user-balance-number">{currentUser.lycheeCount.toLocaleString('zh-CN')}</span>
               </span>
             ) : null}
           </span>
@@ -1899,47 +1903,46 @@ function GalleryPage({
               event.preventDefault()
               closeMobileSearch()
             }}
-            placeholder="搜索作品、作者、工具、需求方向"
+            placeholder="搜索作品"
           />
           <button
-            className="aha-mobile-search-close"
-            type="button"
+            className="aha-mobile-search-submit"
+            type="submit"
             tabIndex={mobileSearchOpen ? 0 : -1}
-            aria-label="收起搜索"
-            onClick={closeMobileSearch}
+            aria-label="搜索作品"
           >
-            <X size={18} />
+            <Search size={18} />
           </button>
         </form>
       </div>
-      <form
-        className="aha-search aha-desktop-gallery-search"
-        onSubmit={(event) => {
-          event.preventDefault()
-          loadPosts(activeChannel, 0, false)
-        }}
-      >
-        <Search size={20} />
-        <input value={query} onChange={(event) => setQuery(event.currentTarget.value)} placeholder="搜索作品、作者、工具、需求方向" />
-        <button type="submit">搜索</button>
-      </form>
-
-      <nav className="aha-channel-row" aria-label="作品频道">
-        {availableChannels.map((channel) => (
-          <button
-            className={activeChannel === channel ? 'is-active' : ''}
-            type="button"
-            aria-pressed={activeChannel === channel}
-            onClick={() => handleChannelClick(channel)}
-            key={channel}
-          >
-            {channel}
-          </button>
-        ))}
-      </nav>
+      <div className="aha-gallery-toolbar">
+        <nav className="aha-channel-row" aria-label="作品频道">
+          {availableChannels.map((channel) => (
+            <button
+              className={activeChannel === channel ? 'is-active' : ''}
+              type="button"
+              aria-pressed={activeChannel === channel}
+              onClick={() => handleChannelClick(channel)}
+              key={channel}
+            >
+              {channel}
+            </button>
+          ))}
+        </nav>
+        <form
+          className="aha-search aha-desktop-gallery-search"
+          onSubmit={(event) => {
+            event.preventDefault()
+            loadPosts(activeChannel, 0, false)
+          }}
+        >
+          <input value={query} onChange={(event) => setQuery(event.currentTarget.value)} placeholder="搜索作品" />
+          <button type="submit" aria-label="搜索作品"><Search size={17} /></button>
+        </form>
+      </div>
 
       {activeState.loading ? <LoadingState label="正在加载作品" /> : null}
-      {activeState.error ? <ErrorState text={activeState.error} retry={retryActiveChannel} /> : null}
+      {activeState.error ? <ErrorState error={activeState.error} retry={retryActiveChannel} /> : null}
       {!activeState.loading && !activeState.error && visiblePosts.length === 0 && !activeState.hasMore && !activeState.loadingMore ? (
         <EmptyState
           className={isFeatured ? 'aha-featured-empty' : undefined}
@@ -1953,42 +1956,19 @@ function GalleryPage({
         {workColumns.map((column, columnIndex) => (
           <div className="aha-work-column" aria-label={`作品列表第 ${columnIndex + 1} 列`} key={columnIndex}>
             {column.map((item) => (
-              item.kind === 'community' ? (
-                <CommunityCard key={`community-${item.afterWorkCount}`} />
-              ) : (
-                <WorkCard
-                  currentUser={currentUser}
-                  post={item.post}
-                  index={item.index}
-                  key={postId(item.post)}
-                  openDetailInCurrentPage={openDetailInCurrentPage}
-                />
-              )
+              <WorkCard
+                currentUser={currentUser}
+                post={item.post}
+                index={item.index}
+                key={postId(item.post)}
+                openDetailInCurrentPage={openDetailInCurrentPage}
+              />
             ))}
           </div>
         ))}
       </section>
       {activeState.loadingMore ? <p className="aha-load-more">正在加载更多...</p> : null}
     </section>
-  )
-}
-
-function CommunityCard() {
-  return (
-    <article className="aha-work-card aha-community-card" aria-label={`${communityCardAuthor}：${communityCardTitle}`}>
-      <div className="aha-work-cover aha-community-card-qr">
-        <img src={communityQrImagePath} alt="Aha！官方社群微信二维码" loading="lazy" />
-      </div>
-      <div className="aha-work-card-content">
-        <h2>{communityCardTitle}</h2>
-        <footer>
-          <span className="aha-work-author">
-            <Avatar src={communityCardLogoPath} name="Aha" className="aha-mini-avatar aha-community-avatar" />
-            <em>{communityCardAuthor}</em>
-          </span>
-        </footer>
-      </div>
-    </article>
   )
 }
 
@@ -2004,10 +1984,9 @@ function WorkCard({
   openDetailInCurrentPage?: boolean
 }) {
   const cover = postCover(post)
-  const [landscapeCover, setLandscapeCover] = useState(false)
-  const description = postDescription(post)
   const isDemand = isBrainstormPost(post)
   const totalConsumedLychee = postTotalConsumedLychee(post)
+  const canRemix = !isDemand && postAllowRemix(post) && postRemixAvailable(post)
   const href = isDemand
     ? `/brainstorm/${encodeURIComponent(postId(post))}`
     : `/works/${encodeURIComponent(postDetailRouteId(post))}`
@@ -2023,19 +2002,12 @@ function WorkCard({
         if (requiresLogin) prepareAuthRedirect(href, '请先登录')
       }}
     >
-      <div className={`aha-work-cover${landscapeCover ? ' is-landscape-cover' : ''}`}>
-        <span className="aha-work-kind-overlay">
-          <PostKindBadge post={post} />
-        </span>
+      <div className="aha-work-cover">
         {cover ? (
           <img
             src={cover}
             alt=""
             loading="lazy"
-            onLoad={(event) => {
-              const image = event.currentTarget
-              setLandscapeCover(image.naturalWidth > image.naturalHeight)
-            }}
           />
         ) : (
           <div className="aha-work-cover-fallback">
@@ -2046,18 +2018,16 @@ function WorkCard({
       </div>
       <div className="aha-work-card-content">
         <h2>{postTitle(post)}</h2>
-        {description ? <p className="aha-work-card-description">{description}</p> : null}
         <footer>
-          <span className="aha-work-byline">
-            <span className="aha-work-author">
-              <Avatar src={postAuthorAvatar(post)} name={postAuthor(post)} className="aha-mini-avatar" />
-              <em>{postAuthor(post)}</em>
-            </span>
-            <PostKindBadge post={post} />
+          <span className="aha-work-author">
+            <Avatar src={postAuthorAvatar(post)} name={postAuthor(post)} className="aha-mini-avatar" />
+            <em>{postAuthor(post)}</em>
+            {canRemix ? <RemixAvailabilityBadge /> : null}
           </span>
-          {isDemand ? <span title="收藏数"><Bookmark size={15} /> {numberLabel(post.like_count)}</span> : null}
-          {!isDemand && totalConsumedLychee !== null ? <LycheeMetric value={totalConsumedLychee} /> : null}
-          <span><MessageCircle size={15} /> {numberLabel(post.comment_count)}</span>
+          <span className="aha-work-card-metrics">
+            <LycheeMetric value={totalConsumedLychee ?? 0} />
+            <span title="评论数"><MessageCircle size={15} /> {numberLabel(post.comment_count)}</span>
+          </span>
         </footer>
       </div>
     </AhaLink>
@@ -2081,7 +2051,7 @@ function WorkDetailPage({
   currentUser: AhaUser | null
   authReady: boolean
   requireAuth: (message?: string) => boolean
-  showNotice: (text: string, kind?: NoticeState['kind']) => void
+  showNotice: ShowNotice
   refreshCurrentUser: () => void
   scrollContainerSelector?: string
 }) {
@@ -2092,14 +2062,13 @@ function WorkDetailPage({
   const [commentsLoadingMore, setCommentsLoadingMore] = useState(false)
   const [commentsHasMore, setCommentsHasMore] = useState(false)
   const [commentsNextPage, setCommentsNextPage] = useState(1)
-  const [error, setError] = useState('')
+  const [error, setError] = useState<string | UserError>('')
   const [liked, setLiked] = useState(false)
   const [likeBusy, setLikeBusy] = useState(false)
   const [commentLikeBusyIds, setCommentLikeBusyIds] = useState<Set<string>>(() => new Set())
   const [activeReplyId, setActiveReplyId] = useState('')
   const [replySubmittingId, setReplySubmittingId] = useState('')
   const [activeHighlightCommentId, setActiveHighlightCommentId] = useState(highlightedCommentId ?? '')
-  const [workFullscreen, setWorkFullscreen] = useState(false)
   const [skillUsing, setSkillUsing] = useState(false)
   const [remixCreating, setRemixCreating] = useState(false)
   const [usageSession, setUsageSession] = useState<AiToolAccessSession | null>(null)
@@ -2107,7 +2076,9 @@ function WorkDetailPage({
   const [usageSessionError, setUsageSessionError] = useState('')
   const [usageSessionRetry, setUsageSessionRetry] = useState(0)
   const [usageIframe, setUsageIframe] = useState<HTMLIFrameElement | null>(null)
+  const [previewViewport, setPreviewViewport] = useState<WorkPreviewViewport>('desktop')
   const remixRequestIdRef = useRef('')
+  const remixWorkspaceIdRef = useRef('')
   const usageSessionRequestRef = useRef<{ toolId: string; promise: Promise<AiToolAccessSession> } | null>(null)
   const mobileWorkspace = useMobileWorkspaceViewport()
   const pendingContentType = post ? postContentType(post) : ''
@@ -2123,13 +2094,14 @@ function WorkDetailPage({
   const loadDetail = useCallback(() => {
     setLoading(true)
     setError('')
+    setPreviewViewport('desktop')
     fetchPostDetail(postIdValue)
       .then((detail) => {
         setPost(detail)
         setLiked(Boolean(detail.liked_by_me))
         document.title = `${postTitle(detail)} - Aha！灵光一现`
       })
-      .catch((err) => setError(err instanceof Error ? err.message : String(err)))
+      .catch((err) => setError(toUserError(err, '作品读取失败，请稍后重试')))
       .finally(() => setLoading(false))
   }, [postIdValue])
 
@@ -2186,8 +2158,11 @@ function WorkDetailPage({
       })
       .catch((reason) => {
         if (!alive) return
-        const raw = reason instanceof Error ? reason.message : String(reason)
-        setUsageSessionError(raw.includes('401') ? '登录状态已失效，请重新登录。' : '体验会话创建失败，请稍后重试。')
+        const status = getApiErrorStatus(reason)
+        const code = getApiErrorCode(reason)
+        setUsageSessionError(status === 401 || code === 'UNAUTHORIZED'
+          ? '登录状态已失效，请重新登录。'
+          : '体验会话创建失败，请稍后重试。')
       })
       .finally(() => {
         if (usageSessionRequestRef.current === request) usageSessionRequestRef.current = null
@@ -2226,29 +2201,8 @@ function WorkDetailPage({
     return () => window.clearTimeout(timer)
   }, [activeHighlightCommentId, comments, commentsLoading])
 
-  useEffect(() => {
-    if (!workFullscreen) return undefined
-    const originalOverflow = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape') setWorkFullscreen(false)
-    }
-    window.addEventListener('keydown', handleKeyDown)
-
-    return () => {
-      document.body.style.overflow = originalOverflow
-      window.removeEventListener('keydown', handleKeyDown)
-    }
-  }, [workFullscreen])
-
-  useEffect(() => {
-    const className = 'aha-work-fullscreen-active'
-    document.documentElement.classList.toggle(className, workFullscreen)
-    return () => document.documentElement.classList.remove(className)
-  }, [workFullscreen])
-
   if (loading) return <LoadingState label="正在打开作品" />
-  if (error) return <ErrorState text={error} retry={loadDetail} />
+  if (error) return <ErrorState error={error} retry={loadDetail} />
   if (!post) return <EmptyState icon={<Code2 size={26} />} title="作品不存在" body="这个作品可能已经被删除或还在审核中。" />
 
   const activePost = post
@@ -2264,7 +2218,6 @@ function WorkDetailPage({
   const totalConsumedLychee = postTotalConsumedLychee(activePost)
   const allowRemix = postAllowRemix(activePost)
   const remixAvailable = postRemixAvailable(activePost)
-  const remixCount = postRemixCount(activePost)
   const canRemix = Boolean(allowRemix && remixAvailable && remixIdentity)
   const canShareUsageSnapshot = Boolean(
     postUsageSnapshotAvailable(activePost)
@@ -2275,6 +2228,7 @@ function WorkDetailPage({
   const remixedFrom = postRemixedFrom(activePost)
   const author = postAuthor(activePost)
   const authorAvatar = postAuthorAvatar(activePost)
+  const authorIsCertifiedCreator = postAuthorIsCertifiedCreator(activePost)
   const description = postDescription(activePost)
   const workLocked = authReady && !currentUser
 
@@ -2298,7 +2252,7 @@ function WorkDetailPage({
         setPost({ ...activePost, like_count: (activePost.like_count ?? 0) + 1, liked_by_me: true })
       }
     } catch (err) {
-      showNotice(err instanceof Error ? err.message : '收藏失败', 'error')
+      showNotice(toUserError(err, '收藏失败'), 'error')
     } finally {
       setLikeBusy(false)
     }
@@ -2313,7 +2267,7 @@ function WorkDetailPage({
       showNotice('评论已发布')
       return true
     } catch (err) {
-      showNotice(err instanceof Error ? err.message : '评论失败', 'error')
+      showNotice(toUserError(err, '评论失败'), 'error')
       return false
     }
   }
@@ -2342,7 +2296,7 @@ function WorkDetailPage({
         likedByMe: comment.likedByMe,
         likes: comment.likes,
       })))
-      showNotice(err instanceof Error ? err.message : '评论点赞失败', 'error')
+      showNotice(toUserError(err, '评论点赞失败'), 'error')
     } finally {
       setCommentLikeBusyIds((current) => {
         const next = new Set(current)
@@ -2382,7 +2336,7 @@ function WorkDetailPage({
       showNotice('回复已发布')
       return true
     } catch (err) {
-      showNotice(err instanceof Error ? err.message : '回复失败', 'error')
+      showNotice(toUserError(err, '回复失败'), 'error')
       return false
     } finally {
       setReplySubmittingId('')
@@ -2395,16 +2349,8 @@ function WorkDetailPage({
       await navigator.clipboard.writeText(buildPostShareText(postTitle(activePost), url))
       showNotice('分享内容已复制')
     } catch (err) {
-      showNotice(err instanceof Error ? err.message : '复制失败', 'error')
+      showNotice(toUserError(err, '复制失败'), 'error')
     }
-  }
-
-  function toggleWorkFullscreen() {
-    if (!experienceRenderUrl) {
-      showNotice('作品暂时无法打开', 'error')
-      return
-    }
-    setWorkFullscreen((current) => !current)
   }
 
   async function startSkillUsage() {
@@ -2440,44 +2386,86 @@ function WorkDetailPage({
       workspaceWindow.location.replace(workspaceUrl.href)
     } catch (error) {
       workspaceWindow.close()
-      showNotice(error instanceof Error ? error.message : '使用 Skill 失败', 'error')
+      showNotice(toUserError(error, '使用 Skill 失败'), 'error')
     } finally {
       setSkillUsing(false)
     }
   }
 
-  async function createRemixWorkspace() {
+  function showRemixError(err: unknown) {
+    const code = getApiErrorCode(err)
+    const status = getApiErrorStatus(err)
+    const raw = err instanceof Error ? err.message : String(err)
+    const userError = toUserError(err, '创建自己的版本失败')
+    const showMappedError = (message: string) => showNotice({ ...userError, message }, 'error')
+    if (status === 401 || code === 'UNAUTHORIZED' || raw.includes('UNAUTHORIZED')) {
+      openWorkLogin()
+    } else if (code === 'REMIX_SOURCE_NOT_AVAILABLE' || raw.includes('REMIX_SOURCE_NOT_AVAILABLE')) {
+      showMappedError('这个作品暂无可用源码，请作者重新发布后再试')
+    } else if (code === 'REMIX_NOT_ALLOWED' || raw.includes('REMIX_NOT_ALLOWED')) {
+      showMappedError('作者暂未允许基于这个作品创建自己的版本')
+    } else if (code === 'REMIX_REQUEST_ID_CONFLICT' || raw.includes('REMIX_REQUEST_ID_CONFLICT')) {
+      showMappedError('本次创建请求已使用，请重新发送')
+    } else if (code === 'AI_TOOL_REMIX_SOURCE_UNSAFE' || raw.includes('AI_TOOL_REMIX_SOURCE_UNSAFE')) {
+      showMappedError('作品源码没有通过安全检查，暂时无法创建自己的版本')
+    } else if (status === 404 || ['AI_TOOL_NOT_FOUND', 'AI_SKILL_NOT_FOUND'].includes(code)) {
+      showMappedError('作品不存在或已被删除')
+    } else if (status === 403) {
+      showMappedError('请先解锁作品，或确认当前账号具有使用权限')
+    } else {
+      showNotice(userError, 'error')
+    }
+  }
+
+  async function createRemixWorkspace(
+    prompt: string,
+    options: { reasoningEffort?: AiWorkspaceReasoningEffort; images: File[]; files: File[] },
+  ) {
     if (!requireAuth('登录后才能创建自己的版本')) return
     if (!remixIdentity || remixCreating || remixRequestIdRef.current) return
+    const normalizedPrompt = prompt.trim()
+    if (!normalizedPrompt) {
+      showNotice('先说说你希望如何修改这个作品')
+      return
+    }
     const requestId = typeof crypto?.randomUUID === 'function'
       ? crypto.randomUUID()
       : `${Date.now()}-${Math.random().toString(16).slice(2)}`
     remixRequestIdRef.current = requestId
     setRemixCreating(true)
     try {
-      const result = remixIdentity.workType === 'AI_SKILL'
-        ? await remixAiSkill(remixIdentity.workId, requestId)
-        : await remixAiTool(remixIdentity.workId, requestId)
-      window.location.href = `/create/projects/${encodeURIComponent(result.workspaceId)}/editor`
-    } catch (err) {
-      const raw = err instanceof Error ? err.message : String(err)
-      if (raw.includes('401') || raw.includes('UNAUTHORIZED')) {
-        openWorkLogin()
-      } else if (raw.includes('REMIX_SOURCE_NOT_AVAILABLE')) {
-        showNotice('这个作品暂无可用源码，请作者重新发布后再试', 'error')
-      } else if (raw.includes('REMIX_NOT_ALLOWED')) {
-        showNotice('作者暂未允许基于这个作品创建自己的版本', 'error')
-      } else if (raw.includes('REMIX_REQUEST_ID_CONFLICT')) {
-        showNotice('本次创建请求已使用，请重新点击“创建自己的版本”', 'error')
-      } else if (raw.includes('AI_TOOL_REMIX_SOURCE_UNSAFE')) {
-        showNotice('作品源码没有通过安全检查，暂时无法创建自己的版本', 'error')
-      } else if (raw.includes('AI_TOOL_NOT_FOUND') || raw.includes('AI_SKILL_NOT_FOUND') || raw.includes('404')) {
-        showNotice('作品不存在或已被删除', 'error')
-      } else if (raw.includes('403')) {
-        showNotice('请先解锁作品，或确认当前账号具有使用权限', 'error')
-      } else {
-        showNotice(raw.replace(/^.* 返回 \d+:\s*/, '') || '创建自己的版本失败', 'error')
+      let workspaceId = remixWorkspaceIdRef.current
+      if (!workspaceId) {
+        const result = remixIdentity.workType === 'AI_SKILL'
+          ? await remixAiSkill(remixIdentity.workId, requestId)
+          : await remixAiTool(remixIdentity.workId, requestId)
+        workspaceId = result.workspaceId
+        remixWorkspaceIdRef.current = workspaceId
       }
+      let imageContextPaths: Array<{ path: string; type: 'file' }> = []
+      if (options.images.length) {
+        const imageUpload = await uploadAiWorkspaceFiles(workspaceId, {
+          files: options.images,
+          extract_zip: false,
+        })
+        imageContextPaths = imageUpload.files
+          .filter((file) => file.type === 'file' && file.path)
+          .map((file) => ({ path: file.path, type: 'file' as const }))
+      }
+      if (options.files.length) {
+        await uploadAiWorkspaceFiles(workspaceId, {
+          files: options.files,
+          extract_zip: true,
+        })
+      }
+      await sendAiWorkspaceMessage(workspaceId, {
+        prompt: normalizedPrompt,
+        reasoning_effort: options.reasoningEffort,
+        context_paths: imageContextPaths.length ? imageContextPaths : undefined,
+      })
+      window.location.href = `/create/projects/${encodeURIComponent(workspaceId)}/editor`
+    } catch (err) {
+      showRemixError(err)
     } finally {
       if (remixRequestIdRef.current === requestId) remixRequestIdRef.current = ''
       setRemixCreating(false)
@@ -2489,24 +2477,19 @@ function WorkDetailPage({
       <div className="aha-work-detail-layout">
         <article className={`aha-work-watch${isSkillPost ? ' is-skill-detail' : ''}`}>
           <header className="aha-work-titlebar">
-            <AhaLink href={returnHref} className="aha-detail-return">
-              <ArrowLeft size={17} />
-              <span>返回</span>
-            </AhaLink>
+            <div className="aha-work-detail-topline">
+              <AhaLink href={returnHref} className="aha-detail-return">
+                <ArrowLeft size={17} />
+                <span>返回</span>
+              </AhaLink>
+              {!isSkillPost ? (
+                <WorkPreviewViewportControls value={previewViewport} onChange={setPreviewViewport} />
+              ) : null}
+            </div>
             <div className="aha-work-heading-row">
               <div className="aha-work-title-row">
                 <h1>{postTitle(post)}</h1>
                 {totalConsumedLychee !== null ? <LycheeMetric value={totalConsumedLychee} /> : null}
-              </div>
-              <div className="aha-work-author-line">
-                <div className="aha-author-compact">
-                  <Avatar src={authorAvatar} name={author} />
-                  <span>
-                    <strong>{author}</strong>
-                    <em>Aha 创作者</em>
-                  </span>
-                </div>
-                <time className="aha-work-author-date" dateTime={post.created_at}>{dateLabel(post.created_at)}</time>
               </div>
             </div>
           </header>
@@ -2526,8 +2509,11 @@ function WorkDetailPage({
               )}
             </section>
           ) : (
-            <div className="aha-work-preview-section">
-              <div className={`aha-work-frame-wrap${workFullscreen ? ' is-window-fullscreen' : ''}${workLocked ? ' is-auth-locked' : ''}`}>
+            <div className={`aha-work-preview-section is-${previewViewport}`}>
+              <ResizableWorkPreviewFrame
+                viewport={previewViewport}
+                className={`aha-work-frame-wrap${workLocked ? ' is-auth-locked' : ''}`}
+              >
                 {workLocked ? (
                   <WorkAuthLock onLogin={openWorkLogin} />
                 ) : activeContentType === 'AI_TOOL' && usageSessionLoading ? (
@@ -2552,105 +2538,129 @@ function WorkDetailPage({
                 ) : (
                   <div className="aha-work-auth-pending">正在确认登录状态</div>
                 )}
-              </div>
-              {workFullscreen ? <DraggableFullscreenExit onExit={toggleWorkFullscreen} /> : null}
+              </ResizableWorkPreviewFrame>
             </div>
           )}
           <div className="aha-work-info-scroll">
-          <section className="aha-work-actions" aria-label="作品互动">
-            <button
-              className={liked ? 'is-active' : ''}
-              type="button"
-              title={liked ? '取消收藏' : '收藏'}
-              aria-label={liked ? '取消收藏' : '收藏'}
-              disabled={likeBusy}
-              onClick={() => void toggleLike()}
-            >
-              <Bookmark size={20} fill={liked ? 'currentColor' : 'none'} />
-              <span>{numberLabel(post.like_count)}</span>
-            </button>
-            <a className="aha-work-comments-jump" href="#comments">
-              <MessageCircle size={20} />
-              <span>{numberLabel(post.comment_count)}</span>
-            </a>
-            <button type="button" onClick={() => void copyShareLink()}>
-              <Share2 size={20} />
-              <span>分享</span>
-            </button>
-            {canShareUsageSnapshot ? (
-              <PageSnapshotShareControl
-                iframe={usageIframe}
-                session={usageSession}
-                title={postTitle(activePost)}
-                enabled
-              />
-            ) : null}
-            <button
-              className={`aha-experience-button${!isSkillPost && canRemix ? ' is-secondary-action' : ''}`}
-              type="button"
-              disabled={isSkillPost && skillUsing}
-              onClick={!currentUser ? openWorkLogin : isSkillPost ? () => void startSkillUsage() : toggleWorkFullscreen}
-            >
-              {!currentUser ? <LogIn size={19} /> : isSkillPost && mobileWorkspace ? <Monitor size={19} /> : isSkillPost ? <Sparkles size={19} /> : <Maximize2 size={19} />}
-              <span>{!currentUser ? '登录 / 注册' : isSkillPost ? mobileWorkspace ? '请在电脑端使用' : skillUsing ? '创建中' : '使用这个 Skill' : '全屏体验'}</span>
-            </button>
-            {canRemix && remixIdentity ? (
-              <button
-                className={`aha-remix-button${!isSkillPost ? ' is-primary-action' : ''}`}
-                type="button"
-                title="以此基础创建自己的版本"
-                aria-label="以此为基础创建自己的版本"
-                disabled={remixCreating}
-                onClick={() => void createRemixWorkspace()}
-              >
-                {remixCreating ? <Loader2 size={19} /> : <GitFork size={19} />}
-                <span>{remixCreating ? '创建中' : remixCount > 0 ? `创建自己的版本 ${numberLabel(remixCount)}` : '创建自己的版本'}</span>
-              </button>
-            ) : null}
-          </section>
-          {description ? (
-            <div className="aha-work-description">
-              <strong className="aha-work-description-label">作品简介</strong>
-              <span>{description}</span>
+            <div className="aha-work-detail-metadata">
+              {description ? (
+                <div className="aha-work-header-description">
+                  <p>{description}</p>
+                </div>
+              ) : null}
+              {remixedFrom ? (
+                <div className="aha-work-header-source">
+                  <GitFork size={14} aria-hidden="true" />
+                  <span>基于</span>
+                  <AhaLink href={`/works/${encodeURIComponent(remixedFrom.workId)}`}>《{remixedFrom.title}》</AhaLink>
+                  <span>创建</span>
+                </div>
+              ) : null}
+              <div className="aha-work-author-line">
+                <div className="aha-author-compact">
+                  <Avatar src={authorAvatar} name={author} />
+                  <span className="aha-author-identity">
+                    <span className="aha-author-name-line">
+                      <strong>{author}</strong>
+                      {authorIsCertifiedCreator ? <CreatorCertificationBadge /> : null}
+                    </span>
+                  </span>
+                </div>
+                <time className="aha-work-author-date" dateTime={post.created_at}>{dateLabel(post.created_at)}</time>
+              </div>
             </div>
-          ) : null}
-          {remixedFrom ? (
-            <div className="aha-remix-source">
-              <GitFork size={17} aria-hidden="true" />
-              <span>基于</span>
-              <AhaLink href={`/works/${encodeURIComponent(remixedFrom.workId)}`}>《{remixedFrom.title}》</AhaLink>
-              <span>创建自己的版本</span>
-            </div>
-          ) : null}
-          <section className="aha-comments" id="comments">
-            <header>
-              <h2>评论</h2>
-              <span>{numberLabel(comments.length)} 条讨论</span>
-            </header>
-            <CommentComposer
-              currentUser={currentUser}
-              placeholder="说说你看到的亮点..."
-              onEmpty={() => showNotice('先写一点评论内容')}
-              onSubmit={submitComment}
-            />
-            {commentsLoading ? <p className="aha-comments-hint">正在加载评论...</p> : null}
-            {comments.map((comment) => (
-              <CommentItem
-                activeReplyId={activeReplyId}
-                comment={comment}
-                commentLikeBusyIds={commentLikeBusyIds}
+            <div className="aha-work-sticky-controls">
+              <section className="aha-work-actions" aria-label="作品互动">
+                <div className="aha-work-primary-actions">
+                  <button
+                    className={liked ? 'is-active' : ''}
+                    type="button"
+                    title={liked ? '取消收藏' : '收藏'}
+                    aria-label={liked ? '取消收藏' : '收藏'}
+                    disabled={likeBusy}
+                    onClick={() => void toggleLike()}
+                  >
+                    <Bookmark size={19} fill={liked ? 'currentColor' : 'none'} />
+                    <span>{liked ? '已收藏' : '收藏'}</span>
+                  </button>
+                  <button type="button" onClick={() => void copyShareLink()}>
+                    <Share2 size={19} />
+                    <span>分享</span>
+                  </button>
+                  {isSkillPost ? (
+                    <button
+                      className="aha-experience-button"
+                      type="button"
+                      disabled={skillUsing}
+                      onClick={!currentUser ? openWorkLogin : () => void startSkillUsage()}
+                    >
+                      {!currentUser ? <LogIn size={18} /> : mobileWorkspace ? <Monitor size={18} /> : <Sparkles size={18} />}
+                      <span>{!currentUser ? '登录 / 注册' : mobileWorkspace ? '电脑端使用' : skillUsing ? '创建中' : '使用 Skill'}</span>
+                    </button>
+                  ) : (
+                    <a
+                      className="aha-visit-button"
+                      href={renderUrl || undefined}
+                      target={renderUrl ? '_blank' : undefined}
+                      rel={renderUrl ? 'noreferrer' : undefined}
+                      aria-disabled={!renderUrl}
+                      onClick={(event) => {
+                        if (renderUrl) return
+                        event.preventDefault()
+                        showNotice('作品暂时无法访问', 'error')
+                      }}
+                    >
+                      <ExternalLink size={18} />
+                      <span>访问</span>
+                    </a>
+                  )}
+                </div>
+                {canShareUsageSnapshot ? (
+                  <PageSnapshotShareControl
+                    iframe={usageIframe}
+                    session={usageSession}
+                    title={postTitle(activePost)}
+                    enabled
+                  />
+                ) : null}
+              </section>
+              {canRemix && remixIdentity ? (
+                <RemixPromptComposer
+                  submitting={remixCreating}
+                  onSubmit={createRemixWorkspace}
+                  onNotice={showNotice}
+                  onError={showRemixError}
+                />
+              ) : null}
+              <CommentComposer
                 currentUser={currentUser}
-                highlightedCommentId={activeHighlightCommentId}
-                key={comment.id}
-                replySubmittingId={replySubmittingId}
-                onOpenReply={openReplyComposer}
-                onSubmitReply={submitReply}
-                onToggleLike={toggleCommentLike}
+                placeholder="说说你的想法"
+                onEmpty={() => showNotice('先写一点评论内容')}
+                onSubmit={submitComment}
               />
-            ))}
-            {commentsLoadingMore ? <p className="aha-comments-hint">正在加载更多评论...</p> : null}
-            {!commentsLoading && comments.length === 0 ? <p className="aha-comments-hint">还没有评论，留下一句反馈。</p> : null}
-          </section>
+            </div>
+            <section className="aha-comments" id="comments">
+              <header>
+                <span>{numberLabel(comments.length)} 条讨论</span>
+              </header>
+              {commentsLoading ? <p className="aha-comments-hint">正在加载评论...</p> : null}
+              {comments.map((comment) => (
+                <CommentItem
+                  activeReplyId={activeReplyId}
+                  comment={comment}
+                  commentLikeBusyIds={commentLikeBusyIds}
+                  currentUser={currentUser}
+                  highlightedCommentId={activeHighlightCommentId}
+                  key={comment.id}
+                  replySubmittingId={replySubmittingId}
+                  onOpenReply={openReplyComposer}
+                  onSubmitReply={submitReply}
+                  onToggleLike={toggleCommentLike}
+                />
+              ))}
+              {commentsLoadingMore ? <p className="aha-comments-hint">正在加载更多评论...</p> : null}
+              {!commentsLoading && comments.length === 0 ? <p className="aha-comments-hint">还没有评论，留下一句反馈。</p> : null}
+            </section>
           </div>
           </div>
         </article>
@@ -2795,7 +2805,7 @@ function BrainstormPage({
   highlightedCommentId?: string | null
   refreshKey?: string
   requireAuth: (message?: string) => boolean
-  showNotice: (text: string, kind?: NoticeState['kind']) => void
+  showNotice: ShowNotice
 }) {
   const [query, setQuery] = useState('')
   const [posts, setPosts] = useState<ApiPost[]>([])
@@ -2803,7 +2813,7 @@ function BrainstormPage({
   const [loadingMore, setLoadingMore] = useState(false)
   const [hasMore, setHasMore] = useState(false)
   const [nextPage, setNextPage] = useState(1)
-  const [error, setError] = useState('')
+  const [error, setError] = useState<string | UserError>('')
 
   const loadIdeas = useCallback((page = 0, append = false) => {
     if (append) {
@@ -2819,7 +2829,7 @@ function BrainstormPage({
         setHasMore(result.has_next)
         setNextPage(page + 1)
       })
-      .catch((err) => setError(err instanceof Error ? err.message : String(err)))
+      .catch((err) => setError(toUserError(err, '内容读取失败，请稍后重试')))
       .finally(() => {
         if (append) {
           setLoadingMore(false)
@@ -2883,7 +2893,7 @@ function BrainstormPage({
         <button type="submit">搜索</button>
       </form>
       {loading ? <LoadingState label="正在加载需求" /> : null}
-      {error ? <ErrorState text={error} retry={loadIdeas} /> : null}
+      {error ? <ErrorState error={error} retry={loadIdeas} /> : null}
       {!loading && !error && !visiblePosts.length && !hasMore && !loadingMore ? (
         <EmptyState icon={<Lightbulb size={26} />} title="还没有需求" body="你可以先发布一个需求，让同频的人看见。" />
       ) : null}
@@ -2918,6 +2928,7 @@ function brainstormEditableDraftBody(draft: { body: string; title: string }) {
 }
 
 function isPostImageAlreadyAttachedError(error: unknown) {
+  if (getApiErrorCode(error) === 'POST_IMAGE_ALREADY_ATTACHED') return true
   const message = error instanceof Error ? error.message : String(error)
   return message.includes('POST_IMAGE_ALREADY_ATTACHED')
 }
@@ -2946,7 +2957,7 @@ function BrainstormComposePage({
 }: {
   currentUser: AhaUser | null
   requireAuth: (message?: string) => boolean
-  showNotice: (text: string, kind?: NoticeState['kind']) => void
+  showNotice: ShowNotice
 }) {
   const imageInputRef = useRef<HTMLInputElement | null>(null)
   const pendingImagesRef = useRef<BrainstormPendingImage[]>([])
@@ -2957,7 +2968,7 @@ function BrainstormComposePage({
   const [uploading, setUploading] = useState(false)
   const [publishing, setPublishing] = useState(false)
   const [dragActive, setDragActive] = useState(false)
-  const [error, setError] = useState('')
+  const [error, setError] = useState<string | UserError>('')
   const totalImageCount = imageUrls.length + pendingImages.length
   const composeImages = useMemo<BrainstormComposeImage[]>(() => [
     ...imageUrls.map((url) => ({ kind: 'remote' as const, id: `remote-${url}`, src: url, url })),
@@ -3004,7 +3015,7 @@ function BrainstormComposePage({
         setPendingImages([])
       })
       .catch((err) => {
-        if (alive) setError(err instanceof Error ? err.message : String(err))
+        if (alive) setError(toUserError(err, '草稿读取失败，请稍后重试'))
       })
       .finally(() => {
         if (alive) setLoading(false)
@@ -3117,7 +3128,7 @@ function BrainstormComposePage({
     try {
       await persistDraft(body, nextImageUrls)
     } catch (err) {
-      showNotice(err instanceof Error ? err.message : '草稿保存失败', 'error')
+      showNotice(toUserError(err, '草稿保存失败'), 'error')
     }
   }
 
@@ -3158,7 +3169,7 @@ function BrainstormComposePage({
       showNotice('已提交审核')
       navigate('/')
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err)
+      const userError = toUserError(err, '发布失败')
       if (isPostImageAlreadyAttachedError(err)) {
         const hint = '这张图片链接已被旧帖子占用，请重新选择图片后发布。'
         setImageUrls([])
@@ -3168,11 +3179,11 @@ function BrainstormComposePage({
         } catch {
           /* keep original image ownership hint */
         }
-        showNotice(hint, 'error')
+        showNotice({ ...userError, message: hint }, 'error')
         return
       }
-      setError(message)
-      showNotice(message || '发布失败', 'error')
+      setError(userError.message)
+      showNotice(userError, 'error')
     } finally {
       setUploading(false)
       setPublishing(false)
@@ -3218,7 +3229,15 @@ function BrainstormComposePage({
             ))}
           </div>
         ) : null}
-        {error ? <p className="aha-compose-error">{error}</p> : null}
+        {error ? (() => {
+          const normalized = toUserError(error)
+          return (
+            <div className="aha-compose-error">
+              <span>{normalized.message}</span>
+              <UserErrorMeta errorId={normalized.errorId} />
+            </div>
+          )
+        })() : null}
         <footer className="aha-compose-actions">
           <button
             className="aha-compose-image-button"
@@ -3278,7 +3297,7 @@ function BrainstormDetail({
   highlightedCommentId?: string | null
   returnHref: string
   requireAuth: (message?: string) => boolean
-  showNotice: (text: string, kind?: NoticeState['kind']) => void
+  showNotice: ShowNotice
   scrollContainerSelector?: string
 }) {
   const [post, setPost] = useState<ApiPost | null>(null)
@@ -3290,7 +3309,7 @@ function BrainstormDetail({
   const [commentsHasMore, setCommentsHasMore] = useState(false)
   const [commentsNextPage, setCommentsNextPage] = useState(1)
   const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
+  const [error, setError] = useState<string | UserError>('')
   const [liked, setLiked] = useState(false)
   const [likeBusy, setLikeBusy] = useState(false)
   const [activeHighlightCommentId, setActiveHighlightCommentId] = useState(highlightedCommentId ?? '')
@@ -3343,7 +3362,7 @@ function BrainstormDetail({
         document.title = `${postTitle(detail)} - 需求发布 - Aha！灵光一现`
       })
       .catch((err) => {
-        if (alive) setError(err instanceof Error ? err.message : String(err))
+        if (alive) setError(toUserError(err, '内容读取失败，请稍后重试'))
       })
       .finally(() => {
         if (alive) setLoading(false)
@@ -3383,7 +3402,7 @@ function BrainstormDetail({
   useAhaSurfaceInfiniteScroll(!loading && !commentsLoadingMore && commentsHasMore, loadMoreComments, scrollContainerSelector)
 
   if (loading) return <LoadingState label="正在打开需求" />
-  if (error) return <ErrorState text={error} />
+  if (error) return <ErrorState error={error} />
   if (!post) return <EmptyState icon={<Lightbulb size={26} />} title="需求不存在" body="这个需求可能已经被删除。" />
 
   const activePost = post
@@ -3425,7 +3444,7 @@ function BrainstormDetail({
         setPost({ ...activePost, like_count: (activePost.like_count ?? 0) + 1, liked_by_me: true })
       }
     } catch (err) {
-      showNotice(err instanceof Error ? err.message : '收藏失败', 'error')
+      showNotice(toUserError(err, '收藏失败'), 'error')
     } finally {
       setLikeBusy(false)
     }
@@ -3440,7 +3459,7 @@ function BrainstormDetail({
       showNotice('讨论已发布')
       return true
     } catch (err) {
-      showNotice(err instanceof Error ? err.message : '发布失败', 'error')
+      showNotice(toUserError(err, '发布失败'), 'error')
       return false
     }
   }
@@ -3469,7 +3488,7 @@ function BrainstormDetail({
         likedByMe: comment.likedByMe,
         likes: comment.likes,
       })))
-      showNotice(err instanceof Error ? err.message : '评论点赞失败', 'error')
+      showNotice(toUserError(err, '评论点赞失败'), 'error')
     } finally {
       setCommentLikeBusyIds((current) => {
         const next = new Set(current)
@@ -3505,7 +3524,7 @@ function BrainstormDetail({
       showNotice('回复已发布')
       return true
     } catch (err) {
-      showNotice(err instanceof Error ? err.message : '回复失败', 'error')
+      showNotice(toUserError(err, '回复失败'), 'error')
       return false
     } finally {
       setReplySubmittingId('')
@@ -3518,7 +3537,7 @@ function BrainstormDetail({
       await navigator.clipboard.writeText(buildPostShareText(postTitle(activePost), url))
       showNotice('分享内容已复制')
     } catch (err) {
-      showNotice(err instanceof Error ? err.message : '复制失败', 'error')
+      showNotice(toUserError(err, '复制失败'), 'error')
     }
   }
 
@@ -3682,9 +3701,12 @@ export function AhaApp() {
   const refreshingUserRef = useRef(false)
   const unreadRequestIdRef = useRef(0)
 
-  const showNotice = useCallback((text: string, kind: NoticeState['kind'] = 'status') => {
-    setNotice({ text, kind })
-    window.setTimeout(() => setNotice(null), 2600)
+  const showNotice = useCallback((input: string | UserError, kind: NoticeState['kind'] = 'status') => {
+    const normalized = typeof input === 'string'
+      ? { message: input, errorId: null }
+      : input
+    setNotice({ text: normalized.message, kind, errorId: normalized.errorId })
+    window.setTimeout(() => setNotice(null), normalized.errorId ? 7000 : 2600)
   }, [])
 
   const refreshUnread = useCallback(async () => {
@@ -3706,7 +3728,7 @@ export function AhaApp() {
       const user = await fetchMe({ force: true })
       setCurrentUser(userFromApi(user))
     } catch (error) {
-      showNotice(error instanceof Error ? error.message : '刷新失败', 'error')
+      showNotice(toUserError(error, '刷新失败'), 'error')
     } finally {
       refreshingUserRef.current = false
       setRefreshingUser(false)
@@ -3888,6 +3910,7 @@ export function AhaApp() {
   } else content = <NotFoundPage />
 
   const fullBleed = Boolean(aiProjectEditorMatch)
+    || Boolean(workMatch || legacyWorkMatch)
     || route.pathname === '/login'
     || route.pathname === '/register'
     || route.pathname === '/feedback'
@@ -3898,7 +3921,7 @@ export function AhaApp() {
   if (fullBleed) {
     return (
       <>
-        {notice ? <AhaToast kind={notice.kind}>{notice.text}</AhaToast> : null}
+        {notice ? <AhaToast kind={notice.kind} errorId={notice.errorId}>{notice.text}</AhaToast> : null}
         <Suspense fallback={<RouteLoadingFallback />}>
           {content}
         </Suspense>

@@ -1,4 +1,10 @@
 import { apiFetch, apiRawFetch, invalidateCreatorWorksCache, type PageResponse, type RemixedFrom } from './api'
+import {
+  DEFAULT_USER_ERROR_MESSAGE,
+  normalizeErrorCode,
+  normalizeErrorId,
+  safeUserErrorMessage,
+} from './userError'
 
 export type AiWorkspaceStatus =
   | 'IDLE'
@@ -58,6 +64,8 @@ export type AiWorkspaceEvent = {
   text: string | null
   raw_type: string | null
   payload: unknown
+  code?: string | null
+  errorId?: string | null
 }
 
 export type AiWorkspaceStreamStatus = 'connected' | 'disconnected'
@@ -380,6 +388,8 @@ export type AiToolSummary = {
 }
 
 export type AiToolDetail = AiToolSummary & {
+  workspace_id?: string | null
+  workspaceId?: string | null
   versions?: Array<{
     version_id: string
     version_no: number
@@ -726,6 +736,20 @@ function readContentDispositionFilename(header: string | null, fallback: string)
 function normalizeWorkspaceEvent(value: unknown, typeHint = 'message'): AiWorkspaceEvent | null {
   if (!isRecord(value)) return null
   const type = typeof value.type === 'string' && value.type ? value.type : typeHint
+  const failureEvent = type === 'error' || type === 'run_failed' || type === 'image_failed'
+  const payload = isRecord(value.payload) ? value.payload : null
+  const code = failureEvent
+    ? normalizeErrorCode(payload?.code ?? value.code, 'AI_WORKSPACE_RUN_FAILED')
+    : ''
+  const errorId = failureEvent
+    ? normalizeErrorId(payload?.errorId ?? payload?.error_id ?? value.errorId ?? value.error_id)
+    : null
+  const failureMessage = failureEvent
+    ? safeUserErrorMessage(
+        payload?.message ?? value.message,
+        DEFAULT_USER_ERROR_MESSAGE,
+      )
+    : ''
   return {
     id: typeof value.id === 'string' && value.id ? value.id : null,
     workspace_id: typeof value.workspace_id === 'string' ? value.workspace_id : '',
@@ -733,9 +757,11 @@ function normalizeWorkspaceEvent(value: unknown, typeHint = 'message'): AiWorksp
     startedAt: readNullableStringField(value, 'startedAt', 'started_at'),
     type,
     label: typeof value.label === 'string' ? value.label : null,
-    text: typeof value.text === 'string' ? value.text : null,
+    text: failureEvent ? failureMessage : typeof value.text === 'string' ? value.text : null,
     raw_type: typeof value.raw_type === 'string' ? value.raw_type : null,
-    payload: value.payload ?? null,
+    payload: failureEvent ? { code, message: failureMessage, errorId } : value.payload ?? null,
+    code: code || null,
+    errorId,
   }
 }
 
@@ -1073,6 +1099,8 @@ export async function fetchAiSkillDetail(skillId: string): Promise<AiSkillDetail
     ...(payload as AiSkillDetail),
     skill_id: readStringField(payload, 'skill_id', 'skillId', 'id'),
     skillId: readStringField(payload, 'skillId', 'skill_id', 'id') || undefined,
+    workspace_id: readNullableStringField(payload, 'workspace_id', 'workspaceId'),
+    workspaceId: readNullableStringField(payload, 'workspaceId', 'workspace_id'),
     title: readStringField(payload, 'title') || '',
     description: readNullableStringField(payload, 'description'),
     cover_url: readNullableStringField(payload, 'cover_url', 'coverUrl'),
@@ -1207,7 +1235,14 @@ export async function fetchAiTools(params: AiToolListParams = {}): Promise<PageR
 }
 
 export async function fetchAiToolDetail(toolId: string): Promise<AiToolDetail> {
-  return (await apiFetch(`/api/ai-tools/${encodeURIComponent(toolId)}`, { auth: 'optional' })) as AiToolDetail
+  const payload = await apiFetch(`/api/ai-tools/${encodeURIComponent(toolId)}`, { auth: 'optional' })
+  if (!isRecord(payload)) throw new Error('AI_TOOL_DETAIL_INVALID')
+  return {
+    ...(payload as AiToolDetail),
+    tool_id: readStringField(payload, 'tool_id', 'toolId', 'id'),
+    workspace_id: readNullableStringField(payload, 'workspace_id', 'workspaceId'),
+    workspaceId: readNullableStringField(payload, 'workspaceId', 'workspace_id'),
+  }
 }
 
 export async function deleteAiTool(toolId: string): Promise<void> {

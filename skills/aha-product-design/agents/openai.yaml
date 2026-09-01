@@ -1,4 +1,0 @@
-interface:
-  display_name: "Aha Product Design"
-  short_description: "Explore or redesign polished product interfaces"
-  default_prompt: "Use $aha-product-design to explore a product interface or independently redesign my existing app."

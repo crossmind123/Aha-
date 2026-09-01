@@ -90,6 +90,8 @@ import {
 } from '../../lib/aiRuntimeBridge'
 import { bindLycheeDbBridge, type DataRuntimeMode } from '../../lib/lycheeDbBridge'
 import { DraggableFullscreenExit } from '../../components/DraggableFullscreenExit'
+import { UserErrorMeta } from '../../components/UserErrorMeta'
+import { getApiErrorCode, getApiErrorStatus, toUserError, type UserError } from '../../lib/userError'
 import { AiImageGenerationStatus, type AiImageGenerationStatusState } from './AiImageGenerationStatus'
 import { MobileWorkspaceActivityBubbles, type MobileWorkspaceActivityBubble } from './MobileWorkspaceActivityBubbles'
 import {
@@ -192,6 +194,7 @@ type MessageThreadItem = {
   eventType?: string
   completed?: boolean
   attachments?: ImageResultDisplay[]
+  errorId?: string | null
 }
 
 type CommandThreadItem = {
@@ -1881,6 +1884,10 @@ function isExitCodeOnly(value: string) {
 }
 
 function failureReasonFromEvents(events: AiWorkspaceEvent[], index: number) {
+  const terminalEvent = events[index]
+  if (terminalEvent?.type === 'run_failed') {
+    return cleanErrorReason(terminalEvent.text || terminalEvent.label) || '任务运行失败，请稍后重试。'
+  }
   for (let cursor = index - 1; cursor >= 0; cursor -= 1) {
     const event = events[cursor]
     if (!['stderr', 'command_failed', 'error'].includes(event.type)) continue
@@ -1940,6 +1947,7 @@ function messageItemFromEvent(event: AiWorkspaceEvent, events: AiWorkspaceEvent[
     eventType: event.type,
     completed: event.type === 'reasoning_complete',
     attachments,
+    errorId: event.errorId ?? null,
   }
 }
 
@@ -2812,6 +2820,7 @@ function ThreadMessage({
       {hasBody ? (
         item.role === 'assistant' ? <MarkdownMessage text={item.body} onOpenFile={onOpenFile} /> : <p>{item.body}</p>
       ) : null}
+      <UserErrorMeta errorId={item.errorId} className="ai-editor-message-error-meta" />
       {item.eventType === 'codex_delta' ? <span className="ai-editor-stream-caret" aria-hidden="true" /> : null}
       {showActions ? (
         <footer className="ai-editor-message-actions" aria-label="回答操作">
@@ -3440,24 +3449,25 @@ function ThreadItemView({
 }
 
 function friendlyError(error: unknown) {
+  const code = getApiErrorCode(error)
+  const status = getApiErrorStatus(error)
   const raw = error instanceof Error ? error.message : String(error)
-  if (raw.includes('AI_WORKSPACE_DISABLED')) return 'AI 工作区暂未开放，后端开关打开后才能使用。'
-  if (raw.includes('AI_WORKSPACE_RUNNING')) return '当前工作区已经有任务在运行。'
-  if (raw.includes('AI_WORKSPACE_RUNNING_LIMIT')) return '当前账号已经有工作区任务在运行。'
-  if (raw.includes('AI_WORKSPACE_MODEL_INVALID')) return '模型选项已更新，请重新选择后发送。'
-  if (raw.includes('AI_WORKSPACE_REASONING_EFFORT_INVALID')) return '推理强度选项已更新，请重新选择后发送。'
-  if (raw.includes('AI_WORKSPACE_FILE_CONFLICT') || raw.includes('EXPECTED_UPDATED_AT') || raw.includes('DATA_CONFLICT')) return '文件已被其他操作更新，请重新打开后再保存。'
-  if (raw.includes('AI_WORKSPACE_PROTECTED_PATH')) return '系统目录或平台配置文件不能直接编辑。'
-  if (raw.includes('AI_WORKSPACE_FILE_NOT_FOUND')) return '文件不存在，请刷新文件树后重试。'
-  if (raw.includes('AI_WORKSPACE_BINARY_FILE')) return '这个文件不是文本文件，可以下载后查看。'
-  if (raw.includes('AI_WORKSPACE_FILE_TOO_LARGE')) return '这个文件太大，不能直接预览。'
-  if (raw.includes('AI_WORKSPACE_PREVIEW_TOKEN_INVALID')) return '预览链接已过期，请刷新预览。'
-  if (raw.includes('AI_WORKSPACE_CONTEXT_PATH_NOT_FOUND')) return '引用的文件已不存在，请刷新文件树后重选。'
-  if (raw.includes('AI_WORKSPACE_CONTEXT_PATH_INVALID')) return '不能引用系统目录或平台配置文件。'
-  if (raw.includes('AI_WORKSPACE_CONTEXT_PATH_TYPE_MISMATCH')) return '引用文件类型已变化，请刷新文件树后重选。'
-  if (raw.includes('STATIC_TOOL_POLICY_VIOLATION')) return raw.replace(/^.*STATIC_TOOL_POLICY_VIOLATION:\s*/, '')
-  if (raw.includes('UNAUTHORIZED')) return '登录状态已失效，请重新登录。'
-  return raw.replace(/^.* 返回 \d+:\s*/, '')
+  if (code === 'AI_WORKSPACE_DISABLED' || raw.includes('AI_WORKSPACE_DISABLED')) return 'AI 工作区暂未开放，后端开关打开后才能使用。'
+  if (code === 'AI_WORKSPACE_RUNNING' || raw.includes('AI_WORKSPACE_RUNNING')) return '当前工作区已经有任务在运行。'
+  if (code === 'AI_WORKSPACE_RUNNING_LIMIT' || raw.includes('AI_WORKSPACE_RUNNING_LIMIT')) return '当前账号已经有工作区任务在运行。'
+  if (code === 'AI_WORKSPACE_MODEL_INVALID') return '模型选项已更新，请重新选择后发送。'
+  if (code === 'AI_WORKSPACE_REASONING_EFFORT_INVALID') return '推理强度选项已更新，请重新选择后发送。'
+  if (['AI_WORKSPACE_FILE_CONFLICT', 'EXPECTED_UPDATED_AT', 'DATA_CONFLICT'].includes(code)) return '文件已被其他操作更新，请重新打开后再保存。'
+  if (code === 'AI_WORKSPACE_PROTECTED_PATH') return '系统目录或平台配置文件不能直接编辑。'
+  if (code === 'AI_WORKSPACE_FILE_NOT_FOUND') return '文件不存在，请刷新文件树后重试。'
+  if (code === 'AI_WORKSPACE_BINARY_FILE') return '这个文件不是文本文件，可以下载后查看。'
+  if (code === 'AI_WORKSPACE_FILE_TOO_LARGE') return '这个文件太大，不能直接预览。'
+  if (code === 'AI_WORKSPACE_PREVIEW_TOKEN_INVALID') return '预览链接已过期，请刷新预览。'
+  if (code === 'AI_WORKSPACE_CONTEXT_PATH_NOT_FOUND') return '引用的文件已不存在，请刷新文件树后重选。'
+  if (code === 'AI_WORKSPACE_CONTEXT_PATH_INVALID') return '不能引用系统目录或平台配置文件。'
+  if (code === 'AI_WORKSPACE_CONTEXT_PATH_TYPE_MISMATCH') return '引用文件类型已变化，请刷新文件树后重选。'
+  if (status === 401 || code === 'UNAUTHORIZED') return '登录状态已失效，请重新登录。'
+  return toUserError(error, '操作失败，请稍后重试').message
 }
 
 function promptOptimizeValidationMessage(error: unknown) {
@@ -3548,7 +3558,7 @@ export function AiProjectEditorPage({
   authReady: boolean
   canUseWorkspace: boolean
   requireAuth: (message?: string) => boolean
-  showNotice?: (text: string, kind?: 'status' | 'error') => void
+  showNotice?: (notice: string | UserError, kind?: 'status' | 'error') => void
 }) {
   const [workspaceId, setWorkspaceId] = useState(projectId === 'new' ? '' : projectId)
   const [project, setProject] = useState<AiWorkspaceProject | null>(null)
@@ -3647,7 +3657,6 @@ export function AiProjectEditorPage({
   const publishLockRef = useRef(false)
   const lastPublishedSignatureRef = useRef('')
   const workspaceFileInputRef = useRef<HTMLInputElement | null>(null)
-  const workspaceFolderInputRef = useRef<HTMLInputElement | null>(null)
   const imageInputRef = useRef<HTMLInputElement | null>(null)
   const imageToolsRef = useRef<HTMLDivElement | null>(null)
   const coverInputRef = useRef<HTMLInputElement | null>(null)
@@ -4320,10 +4329,10 @@ export function AiProjectEditorPage({
     return event.id
   }
 
-  function notifyError(text: string) {
+  function notifyError(text: string, sourceError?: unknown) {
     const cleanText = compact(text, 180)
     if (!cleanText) return
-    showNotice?.(cleanText, 'error')
+    showNotice?.(sourceError ? { ...toUserError(sourceError), message: cleanText } : cleanText, 'error')
     appendLocalLog(cleanText)
   }
 
@@ -4354,26 +4363,30 @@ export function AiProjectEditorPage({
         textarea.setSelectionRange(textarea.value.length, textarea.value.length)
       })
     } catch (error) {
+      const code = getApiErrorCode(error)
+      const status = getApiErrorStatus(error)
+      const userError = toUserError(error, '优化输入失败，请稍后重试')
       const raw = error instanceof Error ? error.message : String(error)
-      const isNetworkFailure = /failed to fetch|networkerror|network request failed|err_network|load failed/i.test(raw)
+      const isNetworkFailure = code === 'NETWORK_ERROR' || code === 'REQUEST_TIMEOUT'
+        || /failed to fetch|networkerror|network request failed|err_network|load failed/i.test(raw)
       if (!isNetworkFailure) promptOptimizeRetryRef.current = null
-      if (raw.includes('INSUFFICIENT') || raw.includes('BALANCE') || raw.includes('402')) {
-        showNotice?.('灵感余额不足，暂时无法优化提示词', 'error')
+      if (status === 402 || code.includes('INSUFFICIENT') || code.includes('BALANCE')) {
+        showNotice?.({ ...userError, message: '灵感余额不足，暂时无法优化输入' }, 'error')
         openSubscriptionWindow()
-      } else if (raw.includes('UNAUTHORIZED') || raw.includes('401')) {
-        showNotice?.('登录状态已失效，请重新登录后再试', 'error')
-      } else if (raw.includes('AI_WORKSPACE_NOT_FOUND') || raw.includes('404')) {
-        showNotice?.('工作区不存在，或当前账号无权访问', 'error')
-      } else if (raw.includes('429')) {
-        showNotice?.('操作太频繁，请稍后再试', 'error')
-      } else if (raw.includes('AI_REQUEST_ID_USED') || raw.includes('409')) {
-        showNotice?.('这次完善请求已处理，请重新点击', 'error')
-      } else if (raw.includes('502')) {
-        showNotice?.('AI 服务暂时不可用，本次预扣会由后端自动退回', 'error')
-      } else if (raw.includes('400') || raw.includes('VALIDATION_ERROR')) {
-        showNotice?.(promptOptimizeValidationMessage(error), 'error')
+      } else if (status === 401 || code === 'UNAUTHORIZED') {
+        showNotice?.({ ...userError, message: '登录状态已失效，请重新登录后再试' }, 'error')
+      } else if (status === 404 || code === 'AI_WORKSPACE_NOT_FOUND') {
+        showNotice?.({ ...userError, message: '工作区不存在，或当前账号无权访问' }, 'error')
+      } else if (status === 429) {
+        showNotice?.({ ...userError, message: '操作太频繁，请稍后再试' }, 'error')
+      } else if (status === 409 || code === 'AI_REQUEST_ID_USED') {
+        showNotice?.({ ...userError, message: '这次完善请求已处理，请重新点击' }, 'error')
+      } else if (status === 502) {
+        showNotice?.({ ...userError, message: 'AI 服务暂时不可用，本次预扣会由后端自动退回' }, 'error')
+      } else if (status === 400 || code === 'VALIDATION_ERROR') {
+        showNotice?.({ ...userError, message: promptOptimizeValidationMessage(error) }, 'error')
       } else {
-        showNotice?.(`优化失败：${friendlyError(error)}`, 'error')
+        showNotice?.(userError, 'error')
       }
     } finally {
       promptOptimizeInFlightRef.current = false
@@ -4693,7 +4706,7 @@ export function AiProjectEditorPage({
       else clearPreviewState('')
       return previewAvailable
     } catch (error) {
-      notifyError(`文件树读取失败：${friendlyError(error)}`)
+      notifyError(`文件树读取失败：${friendlyError(error)}`, error)
       return false
     }
   }, [applyWorkspaceFiles, refreshPreview, reloadPreviewWithCurrentToken])
@@ -4727,7 +4740,7 @@ export function AiProjectEditorPage({
       const detail = await fetchAiWorkspace(nextWorkspaceId)
       applyWorkspaceDetail(detail, { refreshPreview: true })
     } catch (error) {
-      notifyError(`工作区读取失败：${friendlyError(error)}`)
+      notifyError(`工作区读取失败：${friendlyError(error)}`, error)
     } finally {
       setLoadingProject(false)
     }
@@ -4837,7 +4850,7 @@ export function AiProjectEditorPage({
           window.history.replaceState({}, '', projectEditorHref(workspace.workspace_id))
           void loadWorkspace(workspace.workspace_id)
         })
-        .catch((error) => notifyError(friendlyError(error)))
+        .catch((error) => notifyError(friendlyError(error), error))
         .finally(() => setLoadingProject(false))
       return
     }
@@ -4890,9 +4903,10 @@ export function AiProjectEditorPage({
       return result
     } catch (error) {
       const message = normalizeLycheeRuntimeError(error)
-      if (isLycheeRuntimeAuthError(error)) showNotice?.('请先登录后再使用 AI。')
-      else showNotice?.(message, message === '余额不足' ? 'error' : 'status')
-      throw new Error(message)
+      const userError = { ...toUserError(error), message }
+      if (isLycheeRuntimeAuthError(error)) showNotice?.(userError)
+      else showNotice?.(userError, message === '余额不足' ? 'error' : 'status')
+      throw userError
     }
   }, [canUseWorkspace, showNotice, workspaceId])
 
@@ -5140,7 +5154,7 @@ export function AiProjectEditorPage({
       appendLocalLog(`图片已上传到 ${defaultImageUploadTargetPath}`)
       await refreshFiles(workspaceId, firstPath, 'queued')
     } catch (error) {
-      notifyError(`图片上传失败：${friendlyError(error)}`)
+      notifyError(`图片上传失败：${friendlyError(error)}`, error)
     } finally {
       setImageUploading(false)
       if (imageInputRef.current) imageInputRef.current.value = ''
@@ -5334,15 +5348,6 @@ export function AiProjectEditorPage({
     return parentPathFromPath(selectedFile.path)
   }
 
-  function workspaceUploadRelativePaths(files: File[]) {
-    const relativePaths = files.map((file) => cleanProjectPath((file as File & { webkitRelativePath?: string }).webkitRelativePath || ''))
-    if (!relativePaths.some(Boolean)) return undefined
-    return files.map((file, index) => {
-      const relativePath = relativePaths[index] || cleanProjectPath(file.name)
-      return cleanProjectPath(relativePath)
-    })
-  }
-
   async function uploadWorkspaceFileList(files: File[]) {
     if (!workspaceId || fileUploading) return false
     const selected = files.filter((file) => !isIgnoredWorkspaceUploadFile(file))
@@ -5351,17 +5356,12 @@ export function AiProjectEditorPage({
       return false
     }
     const targetPath = workspaceUploadTargetPath()
-    const paths = workspaceUploadRelativePaths(selected)
-    const isRootSkillImport = isSkillAuthoringWorkspace && !targetPath.trim() && Boolean(paths?.length)
-    const effectiveTargetPath = isSkillAuthoringWorkspace && isRootSkillImport
-      ? undefined
-      : targetPath?.trim() || undefined
+    const effectiveTargetPath = targetPath.trim() || undefined
     setFileUploading(true)
     setImageMenuOpen(false)
     try {
       const result = await uploadAiWorkspaceFiles(workspaceId, {
         files: selected,
-        paths,
         target_path: effectiveTargetPath,
         extract_zip: true,
       })
@@ -5376,18 +5376,17 @@ export function AiProjectEditorPage({
         statusCounts.renamed ? `重命名 ${statusCounts.renamed}` : '',
         statusCounts.skipped ? `跳过 ${statusCounts.skipped}` : '',
       ].filter(Boolean).join('，')
-      const uploadTargetLabel = isRootSkillImport ? 'uploads' : effectiveTargetPath || '根目录'
+      const uploadTargetLabel = effectiveTargetPath || '根目录'
       showNotice?.(`文件已上传到 ${uploadTargetLabel}${statusNote ? `，${statusNote}` : ''}`)
       appendLocalLog(`文件已上传到 ${uploadTargetLabel}`)
       await refreshFiles(workspaceId, firstPath, 'queued')
       return true
     } catch (error) {
-      notifyError(`文件上传失败：${friendlyError(error)}`)
+      notifyError(`文件上传失败：${friendlyError(error)}`, error)
       return false
     } finally {
       setFileUploading(false)
       if (workspaceFileInputRef.current) workspaceFileInputRef.current.value = ''
-      if (workspaceFolderInputRef.current) workspaceFolderInputRef.current.value = ''
     }
   }
 
@@ -5397,10 +5396,6 @@ export function AiProjectEditorPage({
 
   function openWorkspaceFilePicker() {
     workspaceFileInputRef.current?.click()
-  }
-
-  function openWorkspaceFolderPicker() {
-    workspaceFolderInputRef.current?.click()
   }
 
   async function saveSelectedFile() {
@@ -5433,7 +5428,7 @@ export function AiProjectEditorPage({
     } catch (error) {
       const message = friendlyError(error)
       setSelectedFileSaveError(message)
-      showNotice?.(message, 'error')
+      showNotice?.({ ...toUserError(error), message }, 'error')
     } finally {
       setSelectedFileSaving(false)
     }
@@ -5475,7 +5470,7 @@ export function AiProjectEditorPage({
       if (result.files.length) applyFileSnapshot(result.files)
       else await refreshFiles(workspaceId, undefined, 'queued')
     } catch (error) {
-      notifyError(`删除失败：${friendlyError(error)}`)
+      notifyError(`删除失败：${friendlyError(error)}`, error)
     } finally {
       setFileDeletingPath('')
     }
@@ -5517,7 +5512,7 @@ export function AiProjectEditorPage({
       if (result.files.length) applyFileSnapshot(result.files, result.to_path)
       else await refreshFiles(workspaceId, result.to_path, 'queued')
     } catch (error) {
-      notifyError(`${operation === 'rename' ? '重命名' : '移动'}失败：${friendlyError(error)}`)
+      notifyError(`${operation === 'rename' ? '重命名' : '移动'}失败：${friendlyError(error)}`, error)
     } finally {
       setFileMovingPath('')
     }
@@ -5589,7 +5584,7 @@ export function AiProjectEditorPage({
       })
       await refreshFiles(workspaceId, result.file.path, 'queued')
     } catch (error) {
-      notifyError(`图片生成失败：${friendlyError(error)}`)
+      notifyError(`图片生成失败：${friendlyError(error)}`, error)
     } finally {
       setImageGenerating(false)
     }
@@ -6075,7 +6070,7 @@ export function AiProjectEditorPage({
           setReasoningOptionsError(friendlyError(refreshError))
         }
       }
-      notifyError(`发送失败：${friendlyError(error)}`)
+      notifyError(`发送失败：${friendlyError(error)}`, error)
     }
   }
 
@@ -6088,7 +6083,7 @@ export function AiProjectEditorPage({
       void loadWorkspace(workspaceId)
       void refreshLycheeBalance()
     } catch (error) {
-      notifyError(`停止失败：${friendlyError(error)}`)
+      notifyError(`停止失败：${friendlyError(error)}`, error)
     }
   }
 
@@ -6247,7 +6242,7 @@ export function AiProjectEditorPage({
       }
       void loadWorkspace(workspaceId)
     } catch (error) {
-      notifyError(`发布失败：${friendlyError(error)}`)
+      notifyError(`发布失败：${friendlyError(error)}`, error)
     } finally {
       publishLockRef.current = false
       setPublishing(false)
@@ -6268,7 +6263,7 @@ export function AiProjectEditorPage({
       }
       triggerBlobDownload(download.blob, download.filename)
     } catch (error) {
-      notifyError(`下载失败：${friendlyError(error)}`)
+      notifyError(`下载失败：${friendlyError(error)}`, error)
     }
   }
 
@@ -6279,7 +6274,7 @@ export function AiProjectEditorPage({
       const download = await fetchAiWorkspaceArchive(workspaceId)
       triggerBlobDownload(download.blob, download.filename)
     } catch (error) {
-      notifyError(`打包下载失败：${friendlyError(error)}`)
+      notifyError(`打包下载失败：${friendlyError(error)}`, error)
     }
   }
 
@@ -6290,8 +6285,8 @@ export function AiProjectEditorPage({
     try {
       await navigator.clipboard.writeText(href)
       showNotice?.('链接已复制')
-    } catch {
-      notifyError(`复制失败：${href}`)
+    } catch (error) {
+      notifyError('复制链接失败，请重试', error)
     }
   }
 
@@ -6300,7 +6295,7 @@ export function AiProjectEditorPage({
       await navigator.clipboard.writeText(text)
       showNotice?.('回答已复制')
     } catch (error) {
-      notifyError(`复制失败：${friendlyError(error)}`)
+      notifyError(`复制失败：${friendlyError(error)}`, error)
     }
   }
 
@@ -6640,7 +6635,7 @@ export function AiProjectEditorPage({
                           }}
                         >
                           {promptOptimizing ? <Loader2 className="ai-editor-spinner" size={15} aria-hidden="true" /> : <Sparkles size={15} aria-hidden="true" />}
-                          <span>{promptOptimizing ? '优化中' : '优化提示词'}</span>
+                          <span>{promptOptimizing ? '优化中' : '优化输入'}</span>
                         </button>
                         {promptOptimizeUndo !== null ? (
                           <button
@@ -6670,25 +6665,12 @@ export function AiProjectEditorPage({
                     </label>
                     <button type="button" role="menuitem" onClick={openWorkspaceFilePicker}>
                       <FileText size={15} aria-hidden="true" />
-                      <span>上传文件</span>
+                      <span>上传文件，ZIP</span>
                     </button>
-                    {!mobileChrome.mobileViewport ? (
-                      <button type="button" role="menuitem" onClick={openWorkspaceFolderPicker}>
-                        <FolderOpen size={15} aria-hidden="true" />
-                        <span>上传文件夹</span>
-                      </button>
-                    ) : null}
                     <input
                       ref={workspaceFileInputRef}
                       type="file"
                       multiple
-                      onChange={(event) => void uploadWorkspaceFiles(event.currentTarget.files)}
-                    />
-                    <input
-                      ref={workspaceFolderInputRef}
-                      type="file"
-                      multiple
-                      {...{ webkitdirectory: '', directory: '' }}
                       onChange={(event) => void uploadWorkspaceFiles(event.currentTarget.files)}
                     />
                     {!mobileChrome.mobileViewport ? (
@@ -6751,7 +6733,7 @@ export function AiProjectEditorPage({
                 onClick={() => void optimizePrompt()}
               >
                 {promptOptimizing ? <Loader2 className="ai-editor-spinner" size={15} aria-hidden="true" /> : <Sparkles size={15} aria-hidden="true" />}
-                <span>{promptOptimizing ? '优化中' : '优化提示词'}</span>
+                <span>{promptOptimizing ? '优化中' : '优化输入'}</span>
               </button>
               {promptOptimizeUndo !== null ? (
                 <button type="button" className="ai-editor-prompt-undo" onClick={undoPromptOptimize}>撤销</button>

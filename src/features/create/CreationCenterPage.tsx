@@ -6,11 +6,10 @@ import {
   FileText,
   FolderOpen,
   Loader2,
-  Pencil,
+  Ellipsis,
   Plus,
   Search,
   Sparkles,
-  Trash2,
   X,
 } from 'lucide-react'
 import {
@@ -24,8 +23,10 @@ import {
   type AiWorkspaceStatus,
 } from '../../lib/aiWorkspaceApi'
 import { normalizeBackendDocumentUrl } from '../../lib/api'
+import { takeWorkspacePublicationOffline } from '../../lib/workspacePublicationApi'
 import { CreatorCenterPage } from '../creator/CreatorCenterPage'
 import { useInfiniteSentinel } from '../../hooks/useInfiniteSentinel'
+import { getApiErrorCode, getApiErrorStatus, toUserError } from '../../lib/userError'
 
 type CreateCenterUser = {
   name: string
@@ -120,10 +121,13 @@ function workspaceListCacheKey(filter: WorkspaceKindFilter, keyword: string, pag
 }
 
 function friendlyError(error: unknown) {
+  const code = getApiErrorCode(error)
+  const status = getApiErrorStatus(error)
   const raw = error instanceof Error ? error.message : String(error)
-  if (raw.includes('AI_WORKSPACE_DISABLED')) return 'AI 工作区暂未开放，后端开关打开后才能使用。'
-  if (raw.includes('UNAUTHORIZED')) return '登录状态已失效，请重新登录。'
-  return raw.replace(/^.* 返回 \d+:\s*/, '')
+  if (code === 'AI_WORKSPACE_DISABLED' || raw.includes('AI_WORKSPACE_DISABLED')) return 'AI 工作区暂未开放，后端开关打开后才能使用。'
+  if (status === 401 || code === 'UNAUTHORIZED') return '登录状态已失效，请重新登录。'
+  if (code === 'AI_WORKSPACE_PUBLICATION_NOT_FOUND' || raw.includes('AI_WORKSPACE_PUBLICATION_NOT_FOUND')) return '这个工作区没有可下线的已发布作品。'
+  return toUserError(error, '操作失败，请稍后重试').message
 }
 
 function redirectToLogin() {
@@ -178,6 +182,7 @@ function WorkspaceCard({
   currentUser,
   opening,
   onOpen,
+  onTakeOffline,
   onRename,
   onDelete,
 }: {
@@ -185,16 +190,43 @@ function WorkspaceCard({
   currentUser: CreateCenterUser
   opening: boolean
   onOpen: (project: AiWorkspaceProject) => void
+  onTakeOffline: (project: AiWorkspaceProject) => void
   onRename: (project: AiWorkspaceProject) => void
   onDelete: (project: AiWorkspaceProject) => void
 }) {
+  const [menuOpen, setMenuOpen] = useState(false)
+  const menuRef = useRef<HTMLDivElement>(null)
   const group = statusGroup(project.status)
   const excerpt = compact(project.description || project.last_message, 100)
   const coverUrl = normalizeBackendDocumentUrl(project.cover_url) ?? project.cover_url
+  const menuId = `workspace-actions-${project.workspace_id}`
   const handleOpenKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (opening || (event.key !== 'Enter' && event.key !== ' ')) return
     event.preventDefault()
     onOpen(project)
+  }
+
+  useEffect(() => {
+    if (!menuOpen) return undefined
+    function closeOnOutsidePointer(event: PointerEvent) {
+      const target = event.target
+      if (target instanceof Node && menuRef.current?.contains(target)) return
+      setMenuOpen(false)
+    }
+    function closeOnEscape(event: globalThis.KeyboardEvent) {
+      if (event.key === 'Escape') setMenuOpen(false)
+    }
+    document.addEventListener('pointerdown', closeOnOutsidePointer)
+    document.addEventListener('keydown', closeOnEscape)
+    return () => {
+      document.removeEventListener('pointerdown', closeOnOutsidePointer)
+      document.removeEventListener('keydown', closeOnEscape)
+    }
+  }, [menuOpen])
+
+  function runMenuAction(action: (item: AiWorkspaceProject) => void) {
+    setMenuOpen(false)
+    action(project)
   }
 
   return (
@@ -219,21 +251,7 @@ function WorkspaceCard({
             </div>
           )}
         </div>
-        <h2>
-          <span>{compact(project.title, 34) || '未命名工作区'}</span>
-          <button
-            className="create-work-title-edit"
-            type="button"
-            aria-label="重命名工作区"
-            title="重命名"
-            onClick={(event) => {
-              event.stopPropagation()
-              onRename(project)
-            }}
-          >
-            <Pencil size={15} />
-          </button>
-        </h2>
+        <h2>{compact(project.title, 34) || '未命名工作区'}</h2>
         {excerpt ? <p>{excerpt}</p> : <p>进入工作区后，可以向 AI 发送第一条需求。</p>}
       </div>
 
@@ -247,9 +265,27 @@ function WorkspaceCard({
         <span className="create-work-right">
           <small className="create-work-kind">{workspaceKindLabel(project)}</small>
           <time dateTime={project.updated_at}>{dateLabel(project.updated_at)}</time>
-          <button type="button" aria-label="删除工作区" title="删除" onClick={() => onDelete(project)}>
-            <Trash2 size={15} />
-          </button>
+          <span className="create-work-menu" ref={menuRef}>
+            <button
+              className="create-work-menu-trigger"
+              type="button"
+              aria-label="工作区操作"
+              aria-haspopup="menu"
+              aria-expanded={menuOpen}
+              aria-controls={menuId}
+              title="更多操作"
+              onClick={() => setMenuOpen((current) => !current)}
+            >
+              <Ellipsis size={18} />
+            </button>
+            {menuOpen ? (
+              <span className="create-work-menu-popover" id={menuId} role="menu" aria-label={`${project.title || '工作区'}操作`}>
+                <button type="button" role="menuitem" onClick={() => runMenuAction(onTakeOffline)}>下线</button>
+                <button className="is-danger" type="button" role="menuitem" onClick={() => runMenuAction(onDelete)}>删除</button>
+                <button type="button" role="menuitem" onClick={() => runMenuAction(onRename)}>重命名</button>
+              </span>
+            ) : null}
+          </span>
         </span>
       </footer>
     </article>
@@ -282,11 +318,14 @@ export function CreationCenterPage({
   const [createTitle, setCreateTitle] = useState('新建 AI 工作区')
   const [creating, setCreating] = useState(false)
   const [openingWorkspaceId, setOpeningWorkspaceId] = useState('')
+  const [offlineTarget, setOfflineTarget] = useState<AiWorkspaceProject | null>(null)
+  const [offlining, setOfflining] = useState(false)
   const [renameTarget, setRenameTarget] = useState<AiWorkspaceProject | null>(null)
   const [renameTitle, setRenameTitle] = useState('')
   const [renaming, setRenaming] = useState(false)
   const [deleteTarget, setDeleteTarget] = useState<AiWorkspaceProject | null>(null)
   const [deleting, setDeleting] = useState(false)
+  const [notice, setNotice] = useState('')
   const workspaceDetailCacheRef = useRef(new Map<string, AiWorkspaceProject>())
   const workspaceListCacheRef = useRef(new Map<string, WorkspaceListCacheEntry>())
   const loadRequestRef = useRef(0)
@@ -494,6 +533,29 @@ export function CreationCenterPage({
     setError('')
   }
 
+  function openOfflineDialog(project: AiWorkspaceProject) {
+    setOfflineTarget(project)
+    setError('')
+    setNotice('')
+  }
+
+  async function submitOffline() {
+    const target = offlineTarget
+    if (!target || offlining) return
+    setOfflining(true)
+    setError('')
+    try {
+      await takeWorkspacePublicationOffline(target.workspace_id)
+      setOfflineTarget(null)
+      setNotice('作品已下线，工作区仍会保留。')
+    } catch (err) {
+      setOfflineTarget(null)
+      setError(friendlyError(err))
+    } finally {
+      setOfflining(false)
+    }
+  }
+
   async function submitRename() {
     const target = renameTarget
     const title = renameTitle.trim()
@@ -542,6 +604,12 @@ export function CreationCenterPage({
   useEffect(() => {
     if (!showCreatorView && activeView === 'earnings') setActiveView('workspace')
   }, [activeView, showCreatorView])
+
+  useEffect(() => {
+    if (!notice) return undefined
+    const timer = window.setTimeout(() => setNotice(''), 2600)
+    return () => window.clearTimeout(timer)
+  }, [notice])
 
   useEffect(() => {
     if (showCreatorView) setActiveView(initialView)
@@ -665,6 +733,8 @@ export function CreationCenterPage({
         </section>
       ) : null}
 
+      {notice ? <div className="aha-toast is-fixed" role="status">{notice}</div> : null}
+
       <div className="create-project-grid" aria-label="工作区列表">
         <NewWorkspaceCard disabled={!authReady} creating={creating} onCreate={openCreateDialog} />
         {visibleProjects.map((project) => (
@@ -673,6 +743,7 @@ export function CreationCenterPage({
             currentUser={currentUser}
             opening={openingWorkspaceId === project.workspace_id}
             onOpen={(item) => void openWorkspace(item)}
+            onTakeOffline={openOfflineDialog}
             onRename={openRenameDialog}
             onDelete={openDeleteDialog}
             key={project.workspace_id}
@@ -801,6 +872,30 @@ export function CreationCenterPage({
               <button type="button" onClick={() => setRenameTarget(null)} disabled={renaming}>取消</button>
               <button type="button" onClick={() => void submitRename()} disabled={renaming || !renameTitle.trim()}>
                 {renaming ? '保存中' : '保存'}
+              </button>
+            </footer>
+          </section>
+        </div>
+      ) : null}
+
+      {offlineTarget ? (
+        <div className="create-delete-overlay" role="presentation" onMouseDown={() => !offlining && setOfflineTarget(null)}>
+          <section
+            className="create-delete-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="create-offline-title"
+            onMouseDown={(event) => event.stopPropagation()}
+          >
+            <button type="button" aria-label="关闭" onClick={() => setOfflineTarget(null)} disabled={offlining}>
+              <X size={18} />
+            </button>
+            <h2 id="create-offline-title">下线作品</h2>
+            <p>作品会从广场撤下，工作区内容仍会保留，之后可以重新发布。</p>
+            <footer>
+              <button type="button" onClick={() => setOfflineTarget(null)} disabled={offlining}>取消</button>
+              <button type="button" onClick={() => void submitOffline()} disabled={offlining}>
+                {offlining ? '下线中' : '确认下线'}
               </button>
             </footer>
           </section>

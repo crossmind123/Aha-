@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type MouseEvent } from 'react'
 import { ArrowLeft } from 'lucide-react'
 import { SendSpinner } from './SendSpinner'
+import { toUserError } from './lib/userError'
 
 type LegalDoc = {
   slug: string
@@ -121,7 +122,7 @@ export function LegalPage() {
         if (alive) setContent(text)
       })
       .catch((err) => {
-        if (alive && !cached) setError(err instanceof Error ? err.message : String(err))
+        if (alive && !cached) setError(toUserError(err, '协议内容加载失败，请稍后重试').message)
       })
       .finally(() => {
         if (alive) setLoading(false)

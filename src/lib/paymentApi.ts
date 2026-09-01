@@ -245,9 +245,9 @@ function mapPaymentPlan(value: unknown): PaymentPlan | null {
 function mapLycheeProduct(value: unknown): LycheeProduct | null {
   if (!isRecord(value)) return null
   const lycheeAmount = paymentNumber(value, 'lycheeAmount', 'lychee_amount')
-  const inferredProductId = [3000, 15000, 30000].includes(lycheeAmount) ? `LYCHEE_${lycheeAmount}` : ''
+  if (lycheeAmount <= 0) return null
+  const inferredProductId = `LYCHEE_${lycheeAmount}`
   const productId = paymentText(value, 'productId', 'product_id', inferredProductId)
-  if (!['LYCHEE_3000', 'LYCHEE_15000', 'LYCHEE_30000'].includes(productId)) return null
   return {
     product_id: productId,
     name: paymentText(value, 'name', 'name', `${lycheeAmount} 灵感`),
@@ -350,11 +350,11 @@ export async function createMembershipPaymentOrder(planId: string, payChannel: P
   return mapPaymentOrder(value)
 }
 
-export async function createLycheePaymentOrder(productId: string, payChannel: PayChannel): Promise<PaymentOrder> {
+export async function createLycheePaymentOrder(lycheeAmount: number, payChannel: PayChannel): Promise<PaymentOrder> {
   const value = await apiFetch('/api/pay/lychee-orders', {
     method: 'POST',
     cache: 'no-store',
-    body: JSON.stringify({ productId, payChannel }),
+    body: JSON.stringify({ lychee_amount: lycheeAmount, pay_channel: payChannel }),
   })
   return mapPaymentOrder(value)
 }

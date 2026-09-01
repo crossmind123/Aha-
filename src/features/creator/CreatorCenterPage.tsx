@@ -31,7 +31,9 @@ import {
 } from '../../lib/creatorApplicationApi'
 import { updateAiToolSnapshotSetting } from '../../lib/toolSnapshotApi'
 import { AhaToast, type AhaToastKind } from '../../AhaToast'
+import { UserErrorMeta } from '../../components/UserErrorMeta'
 import { useInfiniteSentinel } from '../../hooks/useInfiniteSentinel'
+import { getApiErrorCode, getApiErrorStatus, toUserError, type UserError } from '../../lib/userError'
 
 type CreatorCenterUser = {
   name: string
@@ -159,20 +161,28 @@ function CreatorWorkCard({
 }
 
 function creatorErrorText(error: unknown) {
+  const code = getApiErrorCode(error)
+  const status = getApiErrorStatus(error)
   const raw = error instanceof Error ? error.message : String(error)
-  if (raw.includes('CREATOR_CENTER_FORBIDDEN') || raw.includes('返回 403')) return '当前账号还不是 AI 宝藏工程师。'
-  if (raw.includes('UNAUTHORIZED') || raw.includes('返回 401')) return '登录状态已失效，请重新登录。'
-  if (raw.includes('ALREADY_CREATOR')) return '当前账号已经是平台认证创作者。'
-  if (raw.includes('CREATOR_APPLICATION_PENDING')) return '你的申请已经提交，正在等待审核。'
-  if (raw.includes('NAME_REQUIRED') || raw.includes('NAME_INVALID')) return '请填写昵称，最多 80 个字。'
-  if (raw.includes('OCCUPATION_REQUIRED') || raw.includes('OCCUPATION_INVALID')) return '请填写职业或创作方向，最多 120 个字。'
-  if (raw.includes('EMAIL_REQUIRED') || raw.includes('EMAIL_INVALID')) return '请填写有效的联系邮箱。'
-  if (raw.includes('REPRESENTATIVE_WORK')) return '请选择一项代表作品，或填写公开作品链接。'
-  if (raw.includes('EXTERNAL_URL')) return '请填写无需登录即可访问的 HTTP 或 HTTPS 作品链接。'
-  if (raw.includes('WECHAT') || raw.includes('wechat_id')) return '请填写微信号。'
-  if (raw.includes('REASON') || raw.includes('reason')) return '请填写申请原因。'
-  const message = raw.replace(/^.* 返回 \d+:\s*/, '').trim()
-  return message.replace(/^[A-Z0-9_]+:\s*/, '') || '创作者中心加载失败'
+  if (status === 403 || code === 'CREATOR_CENTER_FORBIDDEN') return '当前账号还不是 AI 宝藏工程师。'
+  if (status === 401 || code === 'UNAUTHORIZED') return '登录状态已失效，请重新登录。'
+  if (code === 'ALREADY_CREATOR' || raw.includes('ALREADY_CREATOR')) return '当前账号已经是平台认证创作者。'
+  if (code === 'CREATOR_APPLICATION_PENDING' || raw.includes('CREATOR_APPLICATION_PENDING')) return '你的申请已经提交，正在等待审核。'
+  if (code === 'NAME_REQUIRED' || code === 'NAME_INVALID') return '请填写昵称，最多 80 个字。'
+  if (code === 'OCCUPATION_REQUIRED' || code === 'OCCUPATION_INVALID') return '请填写职业或创作方向，最多 120 个字。'
+  if (code === 'EMAIL_REQUIRED' || code === 'EMAIL_INVALID') return '请填写有效的联系邮箱。'
+  if (code.includes('REPRESENTATIVE_WORK')) return '请选择一项代表作品，或填写公开作品链接。'
+  if (code.includes('EXTERNAL_URL')) return '请填写无需登录即可访问的 HTTP 或 HTTPS 作品链接。'
+  if (code.includes('WECHAT')) return '请填写微信号。'
+  if (code.includes('REASON')) return '请填写申请原因。'
+  return toUserError(error, '创作者中心加载失败').message
+}
+
+function creatorUserError(error: unknown) {
+  return {
+    ...toUserError(error, '创作者中心加载失败'),
+    message: creatorErrorText(error),
+  }
 }
 
 export function CreatorCenterPage({
@@ -196,14 +206,14 @@ export function CreatorCenterPage({
   const [earningsLoading, setEarningsLoading] = useState(false)
   const [payoutDialogOpen, setPayoutDialogOpen] = useState(false)
   const [payoutSubmitted, setPayoutSubmitted] = useState(false)
-  const [payoutMessage, setPayoutMessage] = useState<{ text: string; kind: AhaToastKind } | null>(null)
+  const [payoutMessage, setPayoutMessage] = useState<{ error: string | UserError; kind: AhaToastKind } | null>(null)
   const [works, setWorks] = useState<CreatorWorkResponse[]>([])
   const [loading, setLoading] = useState(false)
   const [worksLoadingMore, setWorksLoadingMore] = useState(false)
   const [worksHasMore, setWorksHasMore] = useState(false)
   const [worksNextPage, setWorksNextPage] = useState(1)
   const [forbidden, setForbidden] = useState(false)
-  const [error, setError] = useState('')
+  const [error, setError] = useState<string | UserError>('')
   const [applicationOpen, setApplicationOpen] = useState(false)
   const [applicationForm, setApplicationForm] = useState({
     name: '',
@@ -214,7 +224,7 @@ export function CreatorCenterPage({
     externalUrl: '',
   })
   const [applicationSaving, setApplicationSaving] = useState(false)
-  const [applicationMessage, setApplicationMessage] = useState('')
+  const [applicationMessage, setApplicationMessage] = useState<string | UserError>('')
   const [representativeWorks, setRepresentativeWorks] = useState<CreatorRepresentativeWorkOption[]>([])
   const [representativeWorksLoading, setRepresentativeWorksLoading] = useState(false)
   const [representativeWorksLoaded, setRepresentativeWorksLoaded] = useState(false)
@@ -317,8 +327,8 @@ export function CreatorCenterPage({
         setEarnings([])
         setEarningsHasMore(false)
         setEarningsNextPage(1)
-        setError(creatorErrorText(err))
-        setForbidden(String(err instanceof Error ? err.message : err).includes('CREATOR_CENTER_FORBIDDEN'))
+        setError(creatorUserError(err))
+        setForbidden(getApiErrorStatus(err) === 403 || getApiErrorCode(err) === 'CREATOR_CENTER_FORBIDDEN')
       })
       .finally(() => {
         if (alive) setLoading(false)
@@ -340,7 +350,7 @@ export function CreatorCenterPage({
         setWorksHasMore(page.has_next)
         setWorksNextPage((current) => current + 1)
       })
-      .catch((err) => setError(creatorErrorText(err)))
+      .catch((err) => setError(creatorUserError(err)))
       .finally(() => setWorksLoadingMore(false))
   }, [loading, worksHasMore, worksLoadingMore, worksNextPage])
 
@@ -363,7 +373,7 @@ export function CreatorCenterPage({
         : item))
       invalidatePostDetailCache(work.postPublicId ?? work.postId)
     } catch (err) {
-      setError(creatorErrorText(err))
+      setError(creatorUserError(err))
     } finally {
       setSnapshotSettingBusyId('')
     }
@@ -397,15 +407,15 @@ export function CreatorCenterPage({
       const message = maxWithdrawYuan < 1
         ? '当前可提现金额不足 1 元，请继续累计后再申请。'
         : `请输入 1 至 ${maxWithdrawYuan} 的整数金额。`
-      setPayoutMessage({ text: message, kind: 'error' })
+      setPayoutMessage({ error: message, kind: 'error' })
       return
     }
     if (!payoutForm.alipayAccount.trim()) {
-      setPayoutMessage({ text: '支付宝账号不能为空', kind: 'error' })
+      setPayoutMessage({ error: '支付宝账号不能为空', kind: 'error' })
       return
     }
     if (!payoutForm.alipayRealName.trim()) {
-      setPayoutMessage({ text: '姓名不能为空', kind: 'error' })
+      setPayoutMessage({ error: '姓名不能为空', kind: 'error' })
       return
     }
     setPayoutSaving(true)
@@ -431,7 +441,7 @@ export function CreatorCenterPage({
       }
       setPayoutSubmitted(true)
     } catch (err) {
-      setPayoutMessage({ text: creatorErrorText(err), kind: 'error' })
+      setPayoutMessage({ error: creatorUserError(err), kind: 'error' })
     } finally {
       setPayoutSaving(false)
     }
@@ -449,7 +459,7 @@ export function CreatorCenterPage({
       setEarningsHasMore(page.has_next)
       setEarningsNextPage(1)
     } catch (err) {
-      setError(creatorErrorText(err))
+      setError(creatorUserError(err))
     } finally {
       setEarningsLoading(false)
     }
@@ -467,7 +477,7 @@ export function CreatorCenterPage({
         setEarningsHasMore(page.has_next)
         setEarningsNextPage((current) => current + 1)
       })
-      .catch((err) => setError(creatorErrorText(err)))
+      .catch((err) => setError(creatorUserError(err)))
       .finally(() => setEarningsLoading(false))
   }, [earningsHasMore, earningsLoading, earningsNextPage, earningsOpen])
 
@@ -495,7 +505,7 @@ export function CreatorCenterPage({
         if (!alive) return
         setRepresentativeWorksLoaded(true)
         setApplicationForm((current) => ({ ...current, representativeWorkSource: 'EXTERNAL_LINK' }))
-        setApplicationMessage(creatorErrorText(err))
+        setApplicationMessage(creatorUserError(err))
       })
       .finally(() => {
         if (alive) setRepresentativeWorksLoading(false)
@@ -614,7 +624,7 @@ export function CreatorCenterPage({
       })
       setApplicationMessage('申请已提交，我们会尽快审核。')
     } catch (err) {
-      setApplicationMessage(creatorErrorText(err))
+      setApplicationMessage(creatorUserError(err))
     } finally {
       setApplicationSaving(false)
     }
@@ -793,7 +803,15 @@ export function CreatorCenterPage({
                   />
                 </label>
               )}
-              {applicationMessage ? <p>{applicationMessage}</p> : null}
+              {applicationMessage ? (() => {
+                const normalized = toUserError(applicationMessage)
+                return (
+                  <p>
+                    <span>{normalized.message}</span>
+                    <UserErrorMeta errorId={normalized.errorId} />
+                  </p>
+                )
+              })() : null}
               <footer>
                 <button type="button" onClick={closeApplicationDialog} disabled={applicationSaving}>取消</button>
                 <button
@@ -851,7 +869,7 @@ export function CreatorCenterPage({
         />
       </section>
 
-      {error ? <AhaToast kind="error" variant="inline">{error}</AhaToast> : null}
+      {error ? <AhaToast kind="error" variant="inline" error={error} /> : null}
 
       <section className="creator-ledger-panel" aria-label="收益明细">
         <button type="button" onClick={() => void toggleEarnings()}>
@@ -968,7 +986,7 @@ export function CreatorCenterPage({
                   />
                 </label>
                 {payoutAccount?.alipayUpdatedAt ? <p>上次更新于 {formatDateTime(payoutAccount.alipayUpdatedAt)}</p> : null}
-                {payoutMessage ? <AhaToast kind={payoutMessage.kind} variant="inline">{payoutMessage.text}</AhaToast> : null}
+                {payoutMessage ? <AhaToast kind={payoutMessage.kind} variant="inline" error={payoutMessage.error} /> : null}
                 <footer>
                   <button type="button" onClick={closePayoutDialog} disabled={payoutSaving}>取消</button>
                   <button type="button" disabled={payoutSaving || !payoutAmountValid || !payoutForm.alipayAccount.trim() || !payoutForm.alipayRealName.trim()} onClick={() => void submitPayoutRequest()}>

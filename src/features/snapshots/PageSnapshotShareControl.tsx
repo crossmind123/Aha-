@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Check, Copy, ExternalLink, Loader2, Share2, X } from 'lucide-react'
 import { createCache, rebuild } from 'rrweb-snapshot'
 import type { serializedNodeWithId } from 'rrweb-snapshot'
+import { UserErrorMeta } from '../../components/UserErrorMeta'
 import {
   isToolAccessSessionExpired,
   uploadAiToolPageSnapshot,
@@ -9,6 +10,7 @@ import {
   type ToolSnapshot,
   type ToolSnapshotCaptureResult,
 } from '../../lib/toolSnapshotApi'
+import { safeUserErrorMessage, toUserError, type UserError } from '../../lib/userError'
 import './snapshots.css'
 
 type PageSnapshotShareControlProps = {
@@ -91,6 +93,20 @@ function snapshotLink(snapshot: ToolSnapshot) {
   return new URL(shareUrl, window.location.origin).toString()
 }
 
+function localSnapshotError(reason: unknown, fallback: string) {
+  return safeUserErrorMessage(reason instanceof Error ? reason.message : '', fallback)
+}
+
+function SnapshotError({ error, className }: { error: string | UserError; className: string }) {
+  const normalized = toUserError(error)
+  return (
+    <div className={className}>
+      <span>{normalized.message}</span>
+      <UserErrorMeta errorId={normalized.errorId} />
+    </div>
+  )
+}
+
 export function PageSnapshotShareControl({ iframe, session, title, enabled }: PageSnapshotShareControlProps) {
   const [capture, setCapture] = useState<ToolSnapshotCaptureResult | null>(null)
   const [previewNode, setPreviewNode] = useState<serializedNodeWithId | null>(null)
@@ -100,8 +116,8 @@ export function PageSnapshotShareControl({ iframe, session, title, enabled }: Pa
   const [saving, setSaving] = useState(false)
   const [shareTitle, setShareTitle] = useState(title)
   const [publicConfirmed, setPublicConfirmed] = useState(false)
-  const [error, setError] = useState('')
-  const [uploadError, setUploadError] = useState('')
+  const [error, setError] = useState<string | UserError | null>(null)
+  const [uploadError, setUploadError] = useState<UserError | null>(null)
   const [created, setCreated] = useState<ToolSnapshot | null>(null)
   const [copied, setCopied] = useState(false)
   const [uploadRequestId, setUploadRequestId] = useState('')
@@ -113,7 +129,7 @@ export function PageSnapshotShareControl({ iframe, session, title, enabled }: Pa
     let alive = true
     setPreviewLoading(true)
     setPreviewNode(null)
-    setError('')
+    setError(null)
     assetUrlsRef.current.forEach((url) => URL.revokeObjectURL(url))
     assetUrlsRef.current = []
     const buildPreview = async () => {
@@ -134,7 +150,7 @@ export function PageSnapshotShareControl({ iframe, session, title, enabled }: Pa
     }
     void buildPreview()
       .catch((reason) => {
-        if (alive) setError(reason instanceof Error ? reason.message : '本地预览生成失败。')
+        if (alive) setError(localSnapshotError(reason, '本地预览生成失败。'))
       })
       .finally(() => {
         if (alive) setPreviewLoading(false)
@@ -194,7 +210,7 @@ export function PageSnapshotShareControl({ iframe, session, title, enabled }: Pa
       doc.addEventListener('submit', preventInteraction, true)
       window.requestAnimationFrame(() => frame.contentWindow?.scrollTo(capture?.scrollX ?? 0, capture?.scrollY ?? 0))
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : '本地预览重建失败。')
+      setError(localSnapshotError(reason, '本地预览重建失败。'))
     }
   }, [capture, dialogOpen, previewNode])
 
@@ -209,8 +225,8 @@ export function PageSnapshotShareControl({ iframe, session, title, enabled }: Pa
     setCapture(null)
     setPreviewNode(null)
     setCreated(null)
-    setError('')
-    setUploadError('')
+    setError(null)
+    setUploadError(null)
     setPublicConfirmed(false)
     setUploadRequestId('')
     assetUrlsRef.current.forEach((url) => URL.revokeObjectURL(url))
@@ -220,7 +236,7 @@ export function PageSnapshotShareControl({ iframe, session, title, enabled }: Pa
   async function requestCapture() {
     if (!enabled || !iframe || !session || isToolAccessSessionExpired(session)) return
     setCapturing(true)
-    setError('')
+    setError(null)
     const requestId = randomRequestId()
     try {
       const trustedOrigin = new URL(session.renderUrl).origin
@@ -249,11 +265,11 @@ export function PageSnapshotShareControl({ iframe, session, title, enabled }: Pa
       setShareTitle(title.slice(0, 120))
       setUploadRequestId(randomRequestId())
       setCreated(null)
-      setUploadError('')
+      setUploadError(null)
       setPublicConfirmed(false)
       setDialogOpen(true)
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : '页面捕获失败。')
+      setError(localSnapshotError(reason, '页面捕获失败。'))
       setDialogOpen(true)
     } finally {
       setCapturing(false)
@@ -267,7 +283,7 @@ export function PageSnapshotShareControl({ iframe, session, title, enabled }: Pa
       return
     }
     setSaving(true)
-    setUploadError('')
+    setUploadError(null)
     try {
       const snapshot = await uploadAiToolPageSnapshot(session.toolId, {
         requestId: uploadRequestId,
@@ -278,7 +294,7 @@ export function PageSnapshotShareControl({ iframe, session, title, enabled }: Pa
       })
       setCreated(snapshot)
     } catch (reason) {
-      setUploadError(reason instanceof Error ? reason.message : '快照上传失败，请重试。')
+      setUploadError(toUserError(reason, '快照上传失败，请重试。'))
     } finally {
       setSaving(false)
     }
@@ -330,7 +346,7 @@ export function PageSnapshotShareControl({ iframe, session, title, enabled }: Pa
                   {!previewLoading && previewNode ? (
                     <iframe ref={previewFrameRef} title="页面快照只读预览" sandbox="allow-same-origin" allow="autoplay; fullscreen" />
                   ) : null}
-                  {!previewLoading && !previewNode && error ? <div className="snapshot-preview-state is-error">{error}</div> : null}
+                  {!previewLoading && !previewNode && error ? <SnapshotError error={error} className="snapshot-preview-state is-error" /> : null}
                 </div>
                 {capture?.warnings.length ? (
                   <div className="snapshot-warning-list">
@@ -338,8 +354,8 @@ export function PageSnapshotShareControl({ iframe, session, title, enabled }: Pa
                     <ul>{capture.warnings.map((warning, index) => <li key={`${warning}-${index}`}>{warning}</li>)}</ul>
                   </div>
                 ) : null}
-                {error && previewNode ? <p className="snapshot-inline-error">{error}</p> : null}
-                {uploadError ? <p className="snapshot-inline-error">{uploadError}</p> : null}
+                {error && previewNode ? <SnapshotError error={error} className="snapshot-inline-error" /> : null}
+                {uploadError ? <SnapshotError error={uploadError} className="snapshot-inline-error" /> : null}
                 <label className="snapshot-title-field">
                   <span>分享标题</span>
                   <input value={shareTitle} maxLength={120} onChange={(event) => setShareTitle(event.currentTarget.value)} />

@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { AlertCircle, ArrowLeft, Copy, ExternalLink, Flag, Loader2, Trash2 } from 'lucide-react'
+import { UserErrorMeta } from '../../components/UserErrorMeta'
 import { prepareAuthRedirect } from '../../lib/authRedirect'
+import { getApiErrorCode, getApiErrorStatus, toUserError, type UserError } from '../../lib/userError'
 import {
   createAiToolAccessSession,
   deleteToolSnapshot,
@@ -19,8 +21,8 @@ function displayDate(value: string | null) {
 export function ToolSnapshotPage({ snapshotId }: { snapshotId: string }) {
   const [snapshot, setSnapshot] = useState<ToolSnapshot | null>(null)
   const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
-  const [actionError, setActionError] = useState('')
+  const [error, setError] = useState<UserError | null>(null)
+  const [actionError, setActionError] = useState<string | UserError | null>(null)
   const [openingOriginal, setOpeningOriginal] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [copied, setCopied] = useState(false)
@@ -43,15 +45,15 @@ export function ToolSnapshotPage({ snapshotId }: { snapshotId: string }) {
   useEffect(() => {
     let alive = true
     setLoading(true)
-    setError('')
+    setError(null)
     fetchToolSnapshot(snapshotId)
       .then((value) => {
         if (!alive) return
         setSnapshot(value)
         document.title = `${value.title} - Aha！分享`
       })
-      .catch(() => {
-        if (alive) setError('这份页面快照已失效或不存在。')
+      .catch((reason) => {
+        if (alive) setError({ ...toUserError(reason), message: '这份页面快照已失效或不存在。' })
       })
       .finally(() => {
         if (alive) setLoading(false)
@@ -64,9 +66,14 @@ export function ToolSnapshotPage({ snapshotId }: { snapshotId: string }) {
   const active = snapshot?.status === 'ACTIVE'
 
   async function copyLink() {
-    await navigator.clipboard.writeText(window.location.href)
-    setCopied(true)
-    window.setTimeout(() => setCopied(false), 1500)
+    try {
+      await navigator.clipboard.writeText(window.location.href)
+      setCopied(true)
+      setActionError(null)
+      window.setTimeout(() => setCopied(false), 1500)
+    } catch (reason) {
+      setActionError({ ...toUserError(reason, '复制链接失败，请重试。'), message: '复制链接失败，请重试。' })
+    }
   }
 
   async function openOriginal() {
@@ -78,18 +85,17 @@ export function ToolSnapshotPage({ snapshotId }: { snapshotId: string }) {
     }
     targetWindow.opener = null
     setOpeningOriginal(true)
-    setActionError('')
+    setActionError(null)
     try {
       const session = await createAiToolAccessSession(snapshot.toolId)
       targetWindow.location.replace(session.renderUrl)
     } catch (reason) {
       targetWindow.close()
-      const raw = reason instanceof Error ? reason.message : String(reason)
-      if (raw.includes('401') || raw.includes('UNAUTHORIZED')) {
+      if (getApiErrorStatus(reason) === 401 || getApiErrorCode(reason) === 'UNAUTHORIZED') {
         prepareAuthRedirect(window.location.pathname, '登录后才能查看原应用')
         window.location.href = '/login'
       } else {
-        setActionError('原应用暂时无法打开，请稍后重试。')
+        setActionError({ ...toUserError(reason), message: '原应用暂时无法打开，请稍后重试。' })
       }
     } finally {
       setOpeningOriginal(false)
@@ -99,24 +105,27 @@ export function ToolSnapshotPage({ snapshotId }: { snapshotId: string }) {
   async function removeSnapshot() {
     if (!snapshot || deleting || !window.confirm('删除后分享链接会立即失效，确定删除吗？')) return
     setDeleting(true)
-    setActionError('')
+    setActionError(null)
     try {
       await deleteToolSnapshot(snapshot.snapshotId)
       setSnapshot({ ...snapshot, status: 'DELETED' })
-    } catch {
-      setActionError('删除失败，请稍后重试。')
+    } catch (reason) {
+      setActionError({ ...toUserError(reason), message: '删除失败，请稍后重试。' })
     } finally {
       setDeleting(false)
     }
   }
 
   if (loading) return <main className="snapshot-page-state"><Loader2 className="snapshot-spin" /><span>正在打开分享页面</span></main>
+  const displayError = error ? toUserError(error) : null
+  const displayActionError = actionError ? toUserError(actionError) : null
   if (error || !snapshot || !active) {
     return (
       <main className="snapshot-page-state is-invalid">
         <AlertCircle size={34} />
         <h1>分享内容已失效</h1>
-        <p>{error || '这份内容可能已过期、停用或被创建者删除。'}</p>
+        <p>{displayError?.message || '这份内容可能已过期、停用或被创建者删除。'}</p>
+        <UserErrorMeta errorId={displayError?.errorId} />
         <a href="/"><ArrowLeft size={16} />返回广场</a>
       </main>
     )
@@ -148,7 +157,12 @@ export function ToolSnapshotPage({ snapshotId }: { snapshotId: string }) {
           ) : null}
         </nav>
       </header>
-      {actionError ? <p className="tool-snapshot-error">{actionError}</p> : null}
+      {displayActionError ? (
+        <div className="tool-snapshot-error">
+          <span>{displayActionError.message}</span>
+          <UserErrorMeta errorId={displayActionError.errorId} />
+        </div>
+      ) : null}
       <section className="tool-snapshot-frame-shell">
         <iframe
           src={toolSnapshotRenderUrl(snapshot.snapshotId)}
