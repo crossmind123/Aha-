@@ -516,8 +516,7 @@ body:has(.aha-app-shell),
   top: 0;
   z-index: 12;
   padding: 18px 0;
-  background: rgba(250, 250, 250, .94);
-  backdrop-filter: blur(14px);
+  background: #fafafa;
 }
 
 .aha-gallery-toolbar .aha-channel-row {
@@ -6943,7 +6942,7 @@ body:has(.aha-app-shell),
 }
 
 :root[data-theme="night"] .aha-gallery-page:not(.is-my-apps) .aha-gallery-toolbar {
-  background: rgba(16, 17, 20, .92);
+  background: #101114;
 }
 
 :root[data-theme="night"] .aha-gallery-page .aha-work-card .aha-lychee-metric > span {
@@ -8927,7 +8926,7 @@ body:has(.aha-app-shell),
     top: 46px;
     z-index: 11;
     padding: 0;
-    background: rgba(246, 246, 247, .95);
+    background: #f6f6f7;
   }
 
   .aha-mobile-gallery-topbar {
@@ -8941,8 +8940,7 @@ body:has(.aha-app-shell),
     position: sticky;
     top: 0;
     z-index: 12;
-    background: rgba(246, 246, 247, .95);
-    backdrop-filter: blur(14px);
+    background: #f6f6f7;
   }
 
   .aha-mobile-search-trigger {
@@ -9307,7 +9305,7 @@ body:has(.aha-app-shell),
 
   :root[data-theme="night"] .aha-gallery-page:not(.is-my-apps) .aha-gallery-toolbar,
   :root[data-theme="night"] .aha-gallery-page:not(.is-my-apps) .aha-mobile-gallery-topbar {
-    background: rgba(16, 17, 20, .94);
+    background: #101114;
   }
 
   :root[data-theme="night"] .aha-gallery-page .aha-work-card {

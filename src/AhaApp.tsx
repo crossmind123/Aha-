@@ -89,6 +89,8 @@ import { ResizableWorkPreviewFrame } from './components/ResizableWorkPreviewFram
 import { UserErrorMeta } from './components/UserErrorMeta'
 import { useAiToolCategories } from './hooks/useAiToolCategories'
 import { HomeRecommendationLayout, type HomeGalleryCardVariant } from './features/gallery/HomeRecommendationLayout'
+import { AnimatedCategoryTabs } from './features/gallery/AnimatedCategoryTabs'
+import { GallerySearch } from './features/gallery/GallerySearch'
 import {
   WorkCommentComposer,
   type WorkCommentSubmitInput,
@@ -2036,29 +2038,16 @@ function GalleryPage({
   ) : null
   const galleryToolbar = (
     <div className="aha-gallery-toolbar">
-      <nav className="aha-channel-row" aria-label="作品频道">
-        {availableChannels.map((channel) => (
-          <button
-            className={activeChannel === channel ? 'is-active' : ''}
-            type="button"
-            aria-pressed={activeChannel === channel}
-            onClick={() => handleChannelClick(channel)}
-            key={channel}
-          >
-            {channel}
-          </button>
-        ))}
-      </nav>
-      <form
-        className="aha-search aha-desktop-gallery-search"
-        onSubmit={(event) => {
-          event.preventDefault()
-          loadPosts(activeChannel, 0, false)
-        }}
-      >
-        <input value={query} onChange={(event) => setQuery(event.currentTarget.value)} placeholder="搜索作品" />
-        <button type="submit" aria-label="搜索作品"><Search size={17} /></button>
-      </form>
+      <AnimatedCategoryTabs
+        channels={availableChannels}
+        activeChannel={activeChannel}
+        onChange={handleChannelClick}
+      />
+      <GallerySearch
+        value={query}
+        onValueChange={setQuery}
+        onSearch={() => loadPosts(activeChannel, 0, false)}
+      />
     </div>
   )
 

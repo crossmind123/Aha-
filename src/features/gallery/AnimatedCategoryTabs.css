@@ -1,0 +1,690 @@
+.aha-category-tabs {
+  position: relative;
+  isolation: isolate;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.aha-category-tabs .aha-category-selection {
+  position: absolute;
+  z-index: 0;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  border: 1px solid rgba(112, 91, 220, 0.13);
+  border-radius: 10px;
+  background:
+    radial-gradient(circle at 22% 18%, rgba(255, 255, 255, 0.88), transparent 38%),
+    linear-gradient(135deg, rgba(126, 104, 232, 0.17), rgba(181, 135, 245, 0.09));
+  box-shadow: 0 7px 18px rgba(93, 67, 184, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.72);
+  opacity: 0;
+  pointer-events: none;
+  transform-origin: center;
+  will-change: transform, width, height;
+}
+
+.aha-channel-row.aha-category-tabs button {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  transition: color 180ms ease, opacity 180ms ease;
+}
+
+.aha-channel-row.aha-category-tabs button:hover {
+  background: transparent;
+  color: #6553cf;
+}
+
+.aha-channel-row.aha-category-tabs button.is-active,
+.aha-channel-row.aha-category-tabs button.is-active:hover {
+  background: transparent;
+  color: #5e4bc9;
+}
+
+.aha-category-tabs button [data-category-label] {
+  position: relative;
+  z-index: 2;
+  transform-origin: center;
+}
+
+.aha-category-tabs button.is-game-category,
+.aha-category-tabs button.is-recommendation-category {
+  width: 58px;
+  min-width: 58px;
+  padding-inline: 7px;
+  overflow: hidden;
+}
+
+.aha-category-tabs button.is-design-category {
+  width: 78px;
+  min-width: 78px;
+  padding-inline: 8px;
+  overflow: hidden;
+}
+
+.aha-category-tabs button.is-ai-category {
+  width: 68px;
+  min-width: 68px;
+  padding-inline: 6px;
+  overflow: hidden;
+}
+
+.aha-category-tabs button.is-profile-category,
+.aha-category-tabs button.is-art-category,
+.aha-category-tabs button.is-experiment-category {
+  width: 78px;
+  min-width: 78px;
+  padding-inline: 8px;
+  overflow: hidden;
+}
+
+.aha-category-tabs.is-illustrated-mode .aha-category-selection {
+  opacity: 0 !important;
+}
+
+.aha-pixel-gamepad-stage {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.aha-pixel-gamepad {
+  display: block;
+  width: 48px;
+  height: 32px;
+  will-change: transform, opacity;
+}
+
+.aha-category-tabs button.is-game-category.is-active .aha-pixel-gamepad-stage {
+  opacity: 1;
+  visibility: visible;
+}
+
+.aha-category-tabs button.is-game-category.is-active [data-category-label] {
+  opacity: 0;
+  visibility: hidden;
+}
+
+.aha-pixel-recommendation-stage {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.aha-pixel-recommendation {
+  display: block;
+  width: 48px;
+  height: 32px;
+  will-change: transform, opacity;
+}
+
+.aha-category-tabs button.is-recommendation-category.is-active .aha-pixel-recommendation-stage {
+  opacity: 1;
+  visibility: visible;
+}
+
+.aha-category-tabs button.is-recommendation-category.is-active [data-category-label] {
+  opacity: 0;
+  visibility: hidden;
+}
+
+.aha-pixel-recommendation-outline {
+  fill: #17324a;
+}
+
+.aha-pixel-recommendation-star {
+  fill: #ffd35a;
+}
+
+.aha-pixel-recommendation-core {
+  fill: #ff7a65;
+}
+
+.aha-pixel-recommendation-trail.is-trail-blue {
+  fill: #5a83f2;
+}
+
+.aha-pixel-recommendation-trail.is-trail-teal {
+  fill: #42d5c5;
+}
+
+.aha-pixel-recommendation-trail.is-trail-coral {
+  fill: #ff7a65;
+}
+
+.aha-pixel-recommendation-spark {
+  fill: #ffd35a;
+  will-change: transform, opacity;
+}
+
+.aha-pixel-recommendation-spark.is-spark-two {
+  fill: #42d5c5;
+}
+
+.aha-pixel-recommendation-spark.is-spark-three {
+  fill: #ff7a65;
+}
+
+.aha-pixel-recommendation [data-recommendation-star],
+.aha-pixel-recommendation [data-recommendation-trails] {
+  will-change: transform, opacity;
+}
+
+.aha-pixel-design-stage {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.aha-pixel-design {
+  display: block;
+  width: 58px;
+  height: 32px;
+  will-change: transform, opacity;
+}
+
+.aha-category-tabs button.is-design-category.is-active .aha-pixel-design-stage {
+  opacity: 1;
+  visibility: visible;
+}
+
+.aha-category-tabs button.is-design-category.is-active [data-category-label] {
+  opacity: 0;
+  visibility: hidden;
+}
+
+.aha-pixel-design-outline {
+  fill: #17324a;
+}
+
+.aha-pixel-design-surface {
+  fill: #fff7e8;
+}
+
+.aha-pixel-design-grid {
+  fill: none;
+  stroke: #d9d2c4;
+  stroke-width: 0.65;
+}
+
+.aha-pixel-design-circle {
+  fill: #ff6f61;
+}
+
+.aha-pixel-design-square {
+  fill: #39bfc1;
+}
+
+.aha-pixel-design-triangle {
+  fill: #5a83f2;
+}
+
+.aha-pixel-design-bar {
+  fill: #ffd35a;
+}
+
+.aha-pixel-design-cursor {
+  fill: #ff6f61;
+}
+
+.aha-pixel-design [data-design-frame],
+.aha-pixel-design [data-design-circle],
+.aha-pixel-design [data-design-square],
+.aha-pixel-design [data-design-triangle],
+.aha-pixel-design [data-design-bar],
+.aha-pixel-design [data-design-cursor] {
+  will-change: transform, opacity;
+}
+
+.aha-pixel-ai-stage {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.aha-pixel-ai {
+  display: block;
+  width: 58px;
+  height: 32px;
+  will-change: transform, opacity;
+}
+
+.aha-category-tabs button.is-ai-category.is-active .aha-pixel-ai-stage {
+  opacity: 1;
+  visibility: visible;
+}
+
+.aha-category-tabs button.is-ai-category.is-active [data-category-label] {
+  opacity: 0;
+  visibility: hidden;
+}
+
+.aha-pixel-ai-outline {
+  fill: #17324a;
+}
+
+.aha-pixel-ai-surface {
+  fill: #54c978;
+}
+
+.aha-pixel-ai-pins {
+  fill: #28764d;
+}
+
+.aha-pixel-ai-circuit {
+  fill: none;
+  stroke: #d1ffcf;
+  stroke-width: 1.25;
+  stroke-linecap: square;
+  stroke-linejoin: miter;
+}
+
+.aha-pixel-ai-scan {
+  fill: rgba(239, 255, 157, 0.72);
+}
+
+.aha-pixel-ai-core-outline {
+  fill: #17324a;
+}
+
+.aha-pixel-ai-core {
+  fill: #d7ff62;
+}
+
+.aha-pixel-ai-core-dot {
+  fill: #ff805f;
+}
+
+.aha-pixel-ai-signal {
+  fill: #f0ff7a;
+}
+
+.aha-pixel-ai [data-ai-core],
+.aha-pixel-ai [data-ai-scan],
+.aha-pixel-ai [data-ai-signal-left],
+.aha-pixel-ai [data-ai-signal-right],
+.aha-pixel-ai [data-ai-signal-top],
+.aha-pixel-ai [data-ai-signal-bottom],
+.aha-pixel-ai [data-ai-pin] {
+  will-change: transform, opacity;
+}
+
+.aha-pixel-profile-stage,
+.aha-pixel-art-stage,
+.aha-pixel-experiment-stage {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.aha-pixel-profile,
+.aha-pixel-art,
+.aha-pixel-experiment {
+  display: block;
+  width: 58px;
+  height: 32px;
+  will-change: transform, opacity;
+}
+
+.aha-category-tabs button.is-profile-category.is-active .aha-pixel-profile-stage,
+.aha-category-tabs button.is-art-category.is-active .aha-pixel-art-stage,
+.aha-category-tabs button.is-experiment-category.is-active .aha-pixel-experiment-stage {
+  opacity: 1;
+  visibility: visible;
+}
+
+.aha-category-tabs button.is-profile-category.is-active [data-category-label],
+.aha-category-tabs button.is-art-category.is-active [data-category-label],
+.aha-category-tabs button.is-experiment-category.is-active [data-category-label] {
+  opacity: 0;
+  visibility: hidden;
+}
+
+.aha-pixel-profile-outline {
+  fill: #17324a;
+}
+
+.aha-pixel-profile-surface {
+  fill: #f4f1ff;
+}
+
+.aha-pixel-profile-header {
+  fill: #8a74e8;
+}
+
+.aha-pixel-profile-avatar-head {
+  fill: #ffd35a;
+}
+
+.aha-pixel-profile-avatar-body {
+  fill: #5a83f2;
+}
+
+.aha-pixel-profile-eyes {
+  fill: #17324a;
+}
+
+.aha-pixel-profile-lines {
+  fill: #9e93d8;
+}
+
+.aha-pixel-profile-orbit-dot.is-dot-one {
+  fill: #42d5c5;
+}
+
+.aha-pixel-profile-orbit-dot.is-dot-two {
+  fill: #ff7a65;
+}
+
+.aha-pixel-profile-orbit-dot.is-dot-three {
+  fill: #ffd35a;
+}
+
+.aha-pixel-profile-status {
+  fill: #62d98b;
+}
+
+.aha-pixel-profile [data-profile-avatar],
+.aha-pixel-profile [data-profile-eyes],
+.aha-pixel-profile [data-profile-orbit],
+.aha-pixel-profile [data-profile-line],
+.aha-pixel-profile [data-profile-status] {
+  will-change: transform, opacity;
+}
+
+.aha-pixel-art-outline {
+  fill: #17324a;
+}
+
+.aha-pixel-art-surface {
+  fill: #fff8e9;
+}
+
+.aha-pixel-art-stroke.is-coral {
+  fill: #ff7568;
+}
+
+.aha-pixel-art-stroke.is-blue {
+  fill: #5a83f2;
+}
+
+.aha-pixel-art-stroke.is-yellow {
+  fill: #ffd35a;
+}
+
+.aha-pixel-art-brush-outline {
+  fill: #17324a;
+}
+
+.aha-pixel-art-brush-handle {
+  fill: #9a78e5;
+}
+
+.aha-pixel-art-brush-tip {
+  fill: #42d5c5;
+}
+
+.aha-pixel-art-drop.is-drop-one {
+  fill: #ff7568;
+}
+
+.aha-pixel-art-drop.is-drop-two {
+  fill: #5a83f2;
+}
+
+.aha-pixel-art-drop.is-drop-three {
+  fill: #ffd35a;
+}
+
+.aha-pixel-art [data-art-brush],
+.aha-pixel-art [data-art-stroke],
+.aha-pixel-art [data-art-drop] {
+  will-change: transform, opacity;
+}
+
+.aha-pixel-experiment-outline {
+  fill: #17324a;
+}
+
+.aha-pixel-experiment-glass {
+  fill: #bcefe9;
+}
+
+.aha-pixel-experiment-neck {
+  fill: #6ad9d0;
+}
+
+.aha-pixel-experiment-liquid {
+  fill: #b9f34a;
+}
+
+.aha-pixel-experiment-bubble {
+  fill: #ff805f;
+}
+
+.aha-pixel-experiment-bubble.is-bubble-two {
+  fill: #ffd35a;
+}
+
+.aha-pixel-experiment-bubble.is-bubble-three {
+  fill: #5a83f2;
+}
+
+.aha-pixel-experiment-spark {
+  fill: #42d5c5;
+}
+
+.aha-pixel-experiment-spark.is-spark-two {
+  fill: #ffd35a;
+}
+
+.aha-pixel-experiment-spark.is-spark-three {
+  fill: #ff7a65;
+}
+
+.aha-pixel-experiment [data-experiment-flask],
+.aha-pixel-experiment [data-experiment-liquid],
+.aha-pixel-experiment [data-experiment-bubble],
+.aha-pixel-experiment [data-experiment-spark] {
+  will-change: transform, opacity;
+}
+
+.aha-pixel-gamepad-outline,
+.aha-pixel-gamepad-control-dark,
+.aha-pixel-gamepad-stick-stem {
+  fill: #17324a;
+}
+
+.aha-pixel-gamepad-body {
+  fill: #42d5c5;
+}
+
+.aha-pixel-gamepad-highlight {
+  fill: #8ff3df;
+}
+
+.aha-pixel-gamepad-slot {
+  fill: #247e86;
+}
+
+.aha-pixel-gamepad-stick-top {
+  fill: #ffd35a;
+}
+
+.aha-pixel-gamepad-button-a {
+  fill: #ff6b6b;
+}
+
+.aha-pixel-gamepad-button-b {
+  fill: #5a83f2;
+}
+
+.aha-pixel-gamepad-spark {
+  fill: #ffd35a;
+  will-change: transform, opacity;
+}
+
+.aha-pixel-gamepad-spark.is-spark-two {
+  fill: #ff6b6b;
+}
+
+.aha-pixel-gamepad-spark.is-spark-three {
+  fill: #5a83f2;
+}
+
+.aha-pixel-gamepad [data-gamepad-stick],
+.aha-pixel-gamepad [data-game-button-a],
+.aha-pixel-gamepad [data-game-button-b] {
+  will-change: transform;
+}
+
+:root[data-theme="night"] .aha-category-tabs .aha-category-selection {
+  border-color: rgba(169, 146, 255, 0.22);
+  background:
+    radial-gradient(circle at 22% 18%, rgba(255, 255, 255, 0.1), transparent 40%),
+    linear-gradient(135deg, rgba(128, 101, 238, 0.28), rgba(189, 126, 244, 0.15));
+  box-shadow: 0 8px 22px rgba(9, 6, 22, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+:root[data-theme="night"] .aha-channel-row.aha-category-tabs button:hover,
+:root[data-theme="night"] .aha-channel-row.aha-category-tabs button.is-active,
+:root[data-theme="night"] .aha-channel-row.aha-category-tabs button.is-active:hover {
+  background: transparent;
+  color: #c2b3ff;
+}
+
+:root[data-theme="night"] .aha-pixel-gamepad-outline,
+:root[data-theme="night"] .aha-pixel-gamepad-control-dark,
+:root[data-theme="night"] .aha-pixel-gamepad-stick-stem {
+  fill: #d8f7f2;
+}
+
+:root[data-theme="night"] .aha-pixel-gamepad-body {
+  fill: #219c98;
+}
+
+:root[data-theme="night"] .aha-pixel-recommendation-outline {
+  fill: #e8f7f4;
+}
+
+:root[data-theme="night"] .aha-pixel-design-outline {
+  fill: #dcefeb;
+}
+
+:root[data-theme="night"] .aha-pixel-design-surface {
+  fill: #20313b;
+}
+
+:root[data-theme="night"] .aha-pixel-design-grid {
+  stroke: #587078;
+}
+
+:root[data-theme="night"] .aha-pixel-ai-outline,
+:root[data-theme="night"] .aha-pixel-ai-core-outline {
+  fill: #e6fbf7;
+}
+
+:root[data-theme="night"] .aha-pixel-ai-surface {
+  fill: #237f4c;
+}
+
+:root[data-theme="night"] .aha-pixel-ai-pins {
+  fill: #7ee49a;
+}
+
+:root[data-theme="night"] .aha-pixel-profile-outline,
+:root[data-theme="night"] .aha-pixel-art-outline,
+:root[data-theme="night"] .aha-pixel-experiment-outline {
+  fill: #e6f4f2;
+}
+
+:root[data-theme="night"] .aha-pixel-profile-surface {
+  fill: #292540;
+}
+
+:root[data-theme="night"] .aha-pixel-profile-lines {
+  fill: #b6a9ee;
+}
+
+:root[data-theme="night"] .aha-pixel-art-surface {
+  fill: #2d2932;
+}
+
+:root[data-theme="night"] .aha-pixel-art-brush-outline {
+  fill: #e6f4f2;
+}
+
+:root[data-theme="night"] .aha-pixel-experiment-glass {
+  fill: #276f74;
+}
+
+@media (max-width: 860px) {
+  .aha-category-tabs button.is-game-category,
+  .aha-category-tabs button.is-recommendation-category {
+    width: 54px;
+    min-width: 54px;
+  }
+
+  .aha-category-tabs button.is-design-category {
+    width: 72px;
+    min-width: 72px;
+  }
+
+  .aha-category-tabs button.is-ai-category {
+    width: 62px;
+    min-width: 62px;
+  }
+
+  .aha-category-tabs button.is-profile-category,
+  .aha-category-tabs button.is-art-category,
+  .aha-category-tabs button.is-experiment-category {
+    width: 72px;
+    min-width: 72px;
+  }
+
+  .aha-pixel-gamepad,
+  .aha-pixel-recommendation,
+  .aha-pixel-design,
+  .aha-pixel-ai,
+  .aha-pixel-profile,
+  .aha-pixel-art,
+  .aha-pixel-experiment {
+    width: 42px;
+    height: 28px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .aha-channel-row.aha-category-tabs button {
+    transition: none;
+  }
+}

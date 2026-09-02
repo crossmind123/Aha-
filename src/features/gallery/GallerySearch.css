@@ -1,0 +1,26 @@
+.aha-gallery-toolbar .aha-gallery-search .aha-search-action {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  color: #6f5bd3;
+  transition:
+    opacity 180ms ease,
+    visibility 0s linear 180ms;
+}
+
+.aha-gallery-toolbar .aha-gallery-search.is-focused .aha-search-action {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition-delay: 0s;
+}
+
+:root[data-theme="night"] .aha-gallery-toolbar .aha-gallery-search .aha-search-action {
+  color: #c2b3ff;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .aha-gallery-toolbar .aha-gallery-search .aha-search-action {
+    transition: none;
+  }
+}

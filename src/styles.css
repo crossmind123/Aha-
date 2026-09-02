@@ -9,6 +9,8 @@
 @import './styles/remix-prompt.css';
 @import './styles/comments.css';
 @import './styles/state-shares.css';
+@import './features/gallery/AnimatedCategoryTabs.css';
+@import './features/gallery/GallerySearch.css';
 
 .aha-inspiration-number {
   font-family: Georgia, "Times New Roman", "Noto Serif SC", "Songti SC", serif !important;

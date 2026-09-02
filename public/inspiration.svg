@@ -1,23 +1,144 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 280" role="img" aria-label="灵感">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="灵感原石">
   <defs>
-    <linearGradient id="spark-gradient" x1="0" y1="0" x2="0.15" y2="1">
-      <stop offset="0%" stop-color="#FFD92E"/>
-      <stop offset="42%" stop-color="#FFAB2F"/>
-      <stop offset="72%" stop-color="#FF6B55"/>
-      <stop offset="100%" stop-color="#FF3F86"/>
+    <linearGradient id="gem-base" x1="0.16" y1="0.08" x2="0.84" y2="0.94">
+      <stop offset="0" stop-color="#B895FF"/>
+      <stop offset="0.42" stop-color="#8349DF"/>
+      <stop offset="0.72" stop-color="#6727C2"/>
+      <stop offset="1" stop-color="#42158F"/>
     </linearGradient>
-    <radialGradient id="spark-highlight" cx="46%" cy="40%" r="56%">
-      <stop offset="0%" stop-color="#FFF5A7" stop-opacity="0.9"/>
-      <stop offset="32%" stop-color="#FFE979" stop-opacity="0.42"/>
-      <stop offset="68%" stop-color="#FFFFFF" stop-opacity="0"/>
+    <linearGradient id="facet-top-left" x1="0.2" y1="0.1" x2="0.9" y2="0.9">
+      <stop offset="0" stop-color="#E9DDFF"/>
+      <stop offset="0.46" stop-color="#B486F5"/>
+      <stop offset="1" stop-color="#7540D1"/>
+    </linearGradient>
+    <linearGradient id="facet-top-right" x1="0.05" y1="0.05" x2="0.9" y2="0.92">
+      <stop offset="0" stop-color="#9A63EC"/>
+      <stop offset="0.6" stop-color="#6E35CA"/>
+      <stop offset="1" stop-color="#BF4ED6"/>
+    </linearGradient>
+    <linearGradient id="facet-bottom-left" x1="0.12" y1="0.1" x2="0.9" y2="0.9">
+      <stop offset="0" stop-color="#913ED0"/>
+      <stop offset="0.58" stop-color="#6423B5"/>
+      <stop offset="1" stop-color="#39117D"/>
+    </linearGradient>
+    <linearGradient id="facet-bottom-right" x1="0.1" y1="0.1" x2="0.88" y2="0.9">
+      <stop offset="0" stop-color="#D24BC9"/>
+      <stop offset="0.5" stop-color="#7A2DC3"/>
+      <stop offset="1" stop-color="#4A178F"/>
+    </linearGradient>
+    <radialGradient id="inner-fire" cx="50%" cy="46%" r="62%">
+      <stop offset="0" stop-color="#FFF8AA"/>
+      <stop offset="0.24" stop-color="#FFD957"/>
+      <stop offset="0.55" stop-color="#FF9A45"/>
+      <stop offset="0.8" stop-color="#F2578E"/>
+      <stop offset="1" stop-color="#8A35C6"/>
     </radialGradient>
+    <linearGradient id="inner-left" x1="0.15" y1="0.05" x2="0.86" y2="0.94">
+      <stop offset="0" stop-color="#FF8752"/>
+      <stop offset="0.56" stop-color="#E4519A"/>
+      <stop offset="1" stop-color="#8E37C8"/>
+    </linearGradient>
+    <linearGradient id="inner-right" x1="0.12" y1="0.1" x2="0.9" y2="0.9">
+      <stop offset="0" stop-color="#FFB14A"/>
+      <stop offset="0.52" stop-color="#F16382"/>
+      <stop offset="1" stop-color="#A13AC6"/>
+    </linearGradient>
+    <linearGradient id="star-fill" x1="0.42" y1="0" x2="0.58" y2="1">
+      <stop offset="0" stop-color="#FFFBD2"/>
+      <stop offset="0.42" stop-color="#FFF58A"/>
+      <stop offset="0.72" stop-color="#FFD93E"/>
+      <stop offset="1" stop-color="#FFAB35"/>
+    </linearGradient>
+    <linearGradient id="glint-fill" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0"/>
+      <stop offset="0.48" stop-color="#FFFFFF" stop-opacity="0.92"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+    <clipPath id="gem-clip">
+      <path d="M32 3C37 3 61 27 61 32C61 37 37 61 32 61C27 61 3 37 3 32C3 27 27 3 32 3Z"/>
+    </clipPath>
   </defs>
-  <path
-    d="M155 22C157 72 178 101 248 115C263 118 263 130 248 133C181 147 163 176 157 250C156 265 146 265 145 250C139 176 120 147 54 133C39 130 39 118 54 115C123 101 144 72 146 22C147 8 154 8 155 22Z"
-    fill="url(#spark-gradient)"
-  />
-  <path
-    d="M155 22C157 72 178 101 248 115C263 118 263 130 248 133C181 147 163 176 157 250C156 265 146 265 145 250C139 176 120 147 54 133C39 130 39 118 54 115C123 101 144 72 146 22C147 8 154 8 155 22Z"
-    fill="url(#spark-highlight)"
-  />
+
+  <style>
+    .gem-core,
+    .gem-core-highlight,
+    .gem-glint {
+      transform-box: view-box;
+      transform-origin: 32px 32px;
+    }
+
+    .gem-core {
+      animation: core-shimmer 5.4s ease-in-out infinite;
+    }
+
+    .gem-core-highlight {
+      animation: core-highlight 5.4s ease-in-out infinite;
+    }
+
+    .gem-glint {
+      opacity: 0;
+      animation: facet-glint 5.4s ease-in-out infinite;
+    }
+
+    @keyframes facet-glint {
+      0%, 63% {
+        opacity: 0;
+        transform: translate(-19px, -17px);
+      }
+      69% { opacity: 0.78; }
+      78% {
+        opacity: 0;
+        transform: translate(24px, 21px);
+      }
+      100% {
+        opacity: 0;
+        transform: translate(24px, 21px);
+      }
+    }
+
+    @keyframes core-shimmer {
+      0%, 64%, 82%, 100% { transform: scale(1); }
+      72% { transform: scale(1.045); }
+    }
+
+    @keyframes core-highlight {
+      0%, 64%, 82%, 100% { opacity: 0.28; }
+      72% { opacity: 0.82; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .gem-core,
+      .gem-core-highlight,
+      .gem-glint {
+        animation: none;
+      }
+
+      .gem-core-highlight { opacity: 0.38; }
+      .gem-glint { opacity: 0; }
+    }
+  </style>
+
+  <path d="M32 3C37 3 61 27 61 32C61 37 37 61 32 61C27 61 3 37 3 32C3 27 27 3 32 3Z" fill="url(#gem-base)"/>
+
+  <g clip-path="url(#gem-clip)">
+    <path d="M32 3L3 32L17 28L32 13Z" fill="url(#facet-top-left)"/>
+    <path d="M32 3L61 32L47 28L32 13Z" fill="url(#facet-top-right)"/>
+    <path d="M3 32L32 61L32 51L17 36L17 28Z" fill="url(#facet-bottom-left)"/>
+    <path d="M61 32L32 61L32 51L47 36L47 28Z" fill="url(#facet-bottom-right)"/>
+
+    <path d="M32 13L52 32L32 52L12 32Z" fill="url(#inner-fire)"/>
+    <path d="M32 13L32 32L12 32Z" fill="url(#inner-left)" opacity="0.88"/>
+    <path d="M32 13L52 32L32 32Z" fill="url(#inner-right)" opacity="0.76"/>
+    <path d="M12 32L32 32L32 52Z" fill="#A43DC1" opacity="0.46"/>
+    <path d="M52 32L32 52L32 32Z" fill="#D64DAF" opacity="0.48"/>
+
+    <path class="gem-glint" d="M6 22L20 8H27L13 35H5Z" fill="url(#glint-fill)"/>
+  </g>
+
+  <g class="gem-core">
+    <path d="M32 16C33 24.5 36.5 29 47 31C49 31.4 49 32.6 47 33C36.5 35 33 39.5 32 48C31.8 50 30.2 50 30 48C29 39.5 25.5 35 17 33C15 32.6 15 31.4 17 31C25.5 29 29 24.5 30 16C30.2 14 31.8 14 32 16Z" fill="url(#star-fill)"/>
+    <path class="gem-core-highlight" d="M32 21C32.8 27 35.3 30.2 42 31.4C43.4 31.7 43.4 32.3 42 32.6C35.3 33.8 32.8 37 32 43C31.8 44 30.2 44 30 43C29.2 37 26.7 33.8 22 32.6C20.6 32.3 20.6 31.7 22 31.4C26.7 30.2 29.2 27 30 21C30.2 20 31.8 20 32 21Z" fill="#FFFFFF"/>
+  </g>
+
+  <path d="M32 3C37 3 61 27 61 32C61 37 37 61 32 61C27 61 3 37 3 32C3 27 27 3 32 3Z" fill="none" stroke="#6E35C6" stroke-width="1.3" stroke-linejoin="round" opacity="0.82"/>
 </svg>
