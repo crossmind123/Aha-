@@ -227,13 +227,13 @@ function formatProjectUpdatedAt(value: string | null | undefined) {
 }
 
 function isHtmlProjectPost(post: ApiPost) {
+  const contentType = String(post.content_type ?? post.contentType ?? '').toUpperCase()
+  if (contentType === 'AI_SKILL') return false
   return (
     post.content_type === 'HTML' ||
     post.content_type === 'AI_TOOL' ||
-    post.content_type === 'AI_SKILL' ||
     post.contentType === 'HTML' ||
     post.contentType === 'AI_TOOL' ||
-    post.contentType === 'AI_SKILL' ||
     post.type === 'html' ||
     Boolean(post.web_project_render_url || post.webProjectRenderUrl || post.project_files?.length)
   )

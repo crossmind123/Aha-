@@ -129,6 +129,8 @@ body:has(.aha-app-shell),
 }
 
 .aha-nav-item {
+  --aha-nav-accent: #7667df;
+  --aha-nav-active-bg: #eef0f2;
   position: relative;
   width: 100%;
   min-height: 44px;
@@ -143,6 +145,13 @@ body:has(.aha-app-shell),
   font: inherit;
   font-weight: 700;
   cursor: pointer;
+  transition: background-color 0.18s ease, color 0.18s ease;
+}
+
+.aha-nav-item > svg {
+  flex: 0 0 auto;
+  fill: transparent;
+  transition: color 0.18s ease, fill 0.18s ease, transform 0.18s ease;
 }
 
 .aha-nav-mobile-only {
@@ -197,8 +206,27 @@ body:has(.aha-app-shell),
 }
 
 .aha-nav-item.is-active {
-  background: var(--aha-red);
-  color: #fff;
+  background: var(--aha-nav-active-bg);
+  color: #292b31;
+}
+
+.aha-nav-item.is-active > svg {
+  color: var(--aha-nav-accent);
+  fill: currentColor;
+  animation: aha-nav-icon-activate 0.42s cubic-bezier(.2, .8, .2, 1);
+  filter: drop-shadow(0 3px 7px color-mix(in srgb, var(--aha-nav-accent) 28%, transparent));
+}
+
+@keyframes aha-nav-icon-activate {
+  0% { transform: scale(0.8) rotate(-8deg); }
+  58% { transform: scale(1.16) rotate(3deg); }
+  100% { transform: scale(1) rotate(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .aha-nav-item.is-active > svg {
+    animation: none;
+  }
 }
 
 .aha-nav-item em {
@@ -331,6 +359,19 @@ body:has(.aha-app-shell),
   font-variant-numeric: lining-nums tabular-nums;
 }
 
+.aha-user-chip .aha-user-balance {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.aha-user-balance img {
+  width: 13px;
+  height: 13px;
+  flex: 0 0 auto;
+  object-fit: contain;
+}
+
 @keyframes aha-user-refresh-spin {
   to {
     transform: rotate(360deg);
@@ -360,9 +401,10 @@ body:has(.aha-app-shell),
 }
 
 .aha-gallery-page {
-  width: min(1600px, 100%);
-  padding-right: 32px;
-  padding-left: 32px;
+  width: 90%;
+  max-width: none;
+  padding-right: 0;
+  padding-left: 0;
   padding-top: 70px;
 }
 
@@ -548,7 +590,7 @@ body:has(.aha-app-shell),
 
 .aha-work-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(var(--aha-gallery-column-count, 4), minmax(0, 1fr));
   align-items: start;
   gap: 24px 18px;
 }
@@ -677,49 +719,6 @@ body:has(.aha-app-shell),
   text-decoration: none;
 }
 
-.aha-gallery-page.is-my-apps .aha-work-card {
-  display: flex;
-  flex-direction: column;
-}
-
-.aha-gallery-page.is-my-apps .aha-work-cover {
-  width: 100%;
-  aspect-ratio: 16 / 9;
-}
-
-.aha-gallery-page.is-my-apps .aha-work-cover img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: center;
-}
-
-.aha-gallery-page.is-my-apps .aha-work-cover-fallback {
-  width: 100%;
-  height: 100%;
-  min-height: 0;
-}
-
-.aha-gallery-page.is-my-apps .aha-work-card-content {
-  display: grid;
-  grid-template-rows: 32px 28px;
-}
-
-.aha-gallery-page.is-my-apps .aha-work-card h2 {
-  grid-row: 1;
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.aha-gallery-page.is-my-apps .aha-work-card footer {
-  min-width: 0;
-  grid-row: 2;
-  overflow: hidden;
-  white-space: nowrap;
-}
-
 .aha-work-card-metrics {
   flex: 0 0 auto;
   display: inline-flex;
@@ -728,7 +727,7 @@ body:has(.aha-app-shell),
   white-space: nowrap;
 }
 
-.aha-gallery-page:not(.is-my-apps) .aha-work-card .aha-lychee-metric > span {
+.aha-gallery-page .aha-work-card .aha-lychee-metric > span {
   color: #454850;
   font-weight: 650;
 }
@@ -790,7 +789,7 @@ body:has(.aha-app-shell),
   white-space: nowrap;
 }
 
-.aha-work-card footer .aha-remix-availability-badge > span {
+.aha-remix-availability-badge > span {
   display: inline-block;
   background: linear-gradient(90deg, #5b8def 0%, #8a5bea 100%);
   color: transparent;
@@ -1031,6 +1030,15 @@ body:has(.aha-app-shell),
 
 .aha-work-sticky-controls {
   min-width: 0;
+}
+
+.aha-work-detail-page .aha-work-sticky-controls.has-no-remix-composer > .aha-comment-composer {
+  margin-top: 14px;
+}
+
+.aha-work-detail-page .aha-work-actions {
+  position: relative;
+  z-index: 3;
 }
 
 .aha-work-detail-page .aha-work-heading-row {
@@ -1583,7 +1591,7 @@ body:has(.aha-app-shell),
   white-space: nowrap;
 }
 
-.aha-creator-certification-badge > span {
+.aha-creator-certification-badge > .aha-creator-certification-label {
   background: linear-gradient(90deg, #358ee8 0%, #7659e8 52%, #ce4ca5 100%);
   color: transparent;
   background-clip: text;
@@ -1592,6 +1600,37 @@ body:has(.aha-app-shell),
   font-size: 10.5px;
   font-weight: 720;
   letter-spacing: .01em;
+}
+
+.aha-creator-certification-badge.is-icon {
+  width: 20px;
+  min-width: 20px;
+  height: 20px;
+  min-height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: #7667df;
+  box-shadow: none;
+}
+
+.aha-creator-certification-badge.is-icon svg {
+  width: 16px;
+  height: 16px;
+  color: #7667df;
+  stroke-width: 2.35;
+}
+
+.aha-creator-certification-badge.is-icon.has-toolbar-tooltip {
+  position: relative;
+  outline: 0;
+}
+
+.aha-creator-certification-badge.is-icon.has-toolbar-tooltip:hover .ai-editor-toolbar-tooltip,
+.aha-creator-certification-badge.is-icon.has-toolbar-tooltip:focus-visible .ai-editor-toolbar-tooltip {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
 }
 
 .aha-author-compact em {
@@ -1608,6 +1647,84 @@ body:has(.aha-app-shell),
   border-radius: 18px;
   background: var(--aha-panel);
   aspect-ratio: 16 / 9;
+}
+
+.aha-shared-readonly-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 24px 12px;
+  padding: 10px 14px;
+  border: 1px solid color-mix(in srgb, #6d5bd0 24%, var(--aha-line));
+  border-radius: 12px;
+  background: color-mix(in srgb, #6d5bd0 8%, var(--aha-panel));
+  color: var(--aha-ink);
+  font-size: 13px;
+}
+
+.aha-shared-readonly-banner button,
+.aha-gallery-category-error button {
+  border: 0;
+  background: transparent;
+  color: #5b4ac2;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.aha-gallery-category-error {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0;
+  color: var(--aha-muted);
+  font-size: 13px;
+}
+
+.aha-retired-skill-page {
+  min-height: min(680px, calc(100vh - 48px));
+  display: grid;
+  place-items: center;
+  padding: 32px;
+}
+
+.aha-retired-skill-page > div {
+  width: min(460px, 100%);
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  padding: 38px 30px;
+  border: 1px solid var(--aha-line);
+  border-radius: 22px;
+  background: var(--aha-panel);
+  color: var(--aha-ink);
+  text-align: center;
+}
+
+.aha-retired-skill-page h1,
+.aha-retired-skill-page p {
+  margin: 0;
+}
+
+.aha-retired-skill-page p {
+  color: var(--aha-muted);
+  line-height: 1.7;
+}
+
+.aha-retired-skill-page a {
+  margin-top: 4px;
+  color: #5b4ac2;
+  font-weight: 700;
+}
+
+@media (max-width: 720px) {
+  .aha-shared-readonly-banner {
+    align-items: flex-start;
+    flex-direction: column;
+    margin-right: 12px;
+    margin-left: 12px;
+  }
 }
 
 .aha-work-frame-wrap.is-auth-locked,
@@ -2025,7 +2142,6 @@ body:has(.aha-app-shell),
   opacity: .55;
 }
 
-.aha-work-actions > .snapshot-share-trigger,
 .aha-work-actions > .aha-remix-button {
   width: 100%;
   flex: 1 0 100%;
@@ -3050,6 +3166,11 @@ body:has(.aha-app-shell),
   line-height: 1.6;
 }
 
+.aha-notification-list article.is-user-interaction time {
+  display: block;
+  margin-top: 8px;
+}
+
 .aha-notification-list time,
 .aha-notification-loading-more,
 .aha-panel-empty,
@@ -3074,19 +3195,6 @@ body:has(.aha-app-shell),
 
 .aha-panel-error {
   color: var(--aha-red);
-}
-
-@media (max-width: 1500px) {
-  .aha-work-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 24px 18px;
-  }
-}
-
-@media (max-width: 1240px) {
-  .aha-work-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
 }
 
 @media (max-width: 1180px) {
@@ -6838,7 +6946,7 @@ body:has(.aha-app-shell),
   background: rgba(16, 17, 20, .92);
 }
 
-:root[data-theme="night"] .aha-gallery-page:not(.is-my-apps) .aha-work-card .aha-lychee-metric > span {
+:root[data-theme="night"] .aha-gallery-page .aha-work-card .aha-lychee-metric > span {
   color: #d4d0ca;
 }
 
@@ -7001,7 +7109,7 @@ body:has(.aha-app-shell),
   color: #f5f2ec;
 }
 
-:root[data-theme="night"] .aha-work-card footer .aha-remix-availability-badge {
+:root[data-theme="night"] .aha-work-card .aha-remix-availability-badge {
   border-color: rgba(166, 149, 255, .12);
   background: linear-gradient(135deg, rgba(111, 86, 218, .2) 0%, rgba(69, 120, 190, .18) 100%);
 }
@@ -7062,7 +7170,7 @@ body:has(.aha-app-shell),
 @media (min-width: 1180px) {
   :root[data-theme="night"] .aha-work-detail-page .aha-work-actions .is-active,
   :root[data-theme="night"] .aha-work-detail-page .aha-comment-composer button {
-    background: rgba(245, 242, 236, .1);
+    background: #2b2d33;
     color: #e4e0da;
   }
 
@@ -7659,7 +7767,7 @@ body:has(.aha-app-shell),
 
 :root[data-theme="night"] .aha-work-detail-page .aha-work-actions button,
 :root[data-theme="night"] .aha-work-detail-page .aha-work-actions a {
-  background: rgba(245, 242, 236, .075);
+  background: #24262b;
   color: #e5e1dc;
 }
 
@@ -7667,7 +7775,7 @@ body:has(.aha-app-shell),
 :root[data-theme="night"] .aha-work-detail-page .aha-work-actions button:focus-visible,
 :root[data-theme="night"] .aha-work-detail-page .aha-work-actions a:hover,
 :root[data-theme="night"] .aha-work-detail-page .aha-work-actions a:focus-visible {
-  background: rgba(245, 242, 236, .12);
+  background: #2d3036;
   color: #fff;
 }
 
@@ -8088,8 +8196,8 @@ body:has(.aha-app-shell),
 
 :root[data-theme="night"] .aha-nav-item.is-active,
 :root[data-theme="night"] .aha-nav-item.is-active:hover {
-  background: var(--aha-red);
-  color: #fff;
+  background: rgba(245, 242, 236, 0.12);
+  color: #f5f2ec;
 }
 
 :root[data-theme="night"] .profile-route-page .published-kind-tabs button.is-active {
@@ -9099,21 +9207,6 @@ body:has(.aha-app-shell),
     display: grid;
     grid-template-rows: 32px 24px;
     padding: 0 1px;
-  }
-
-  .aha-gallery-page.is-my-apps .aha-work-card-content {
-    grid-template-rows: 32px 24px;
-  }
-
-  .aha-gallery-page.is-my-apps .aha-work-card h2 {
-    grid-row: 1;
-    display: block;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .aha-gallery-page.is-my-apps .aha-work-card footer {
-    grid-row: 2;
   }
 
   .aha-gallery-page .aha-work-card h2 {

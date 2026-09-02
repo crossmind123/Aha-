@@ -38,15 +38,9 @@ type PaymentSelection =
       lycheeAmount: number
       amountText: string
       productName?: string
+      productId?: string
     }
 
-const PLAN_PILE_COUNTS: Record<string, number> = {
-  FREE: 1,
-  STARTER: 2,
-  PRO: 3,
-  ADVANCED: 6,
-  FLAGSHIP: 10,
-}
 const RECOMMENDED_PLAN_ID = 'PRO'
 const CUSTOM_LYCHEE_MIN_FALLBACK = 100
 
@@ -65,29 +59,6 @@ function formatCents(cents: number) {
 
 function planCssId(planId: string) {
   return planId.trim().toLowerCase()
-}
-
-function planPileCount(planId: string) {
-  return PLAN_PILE_COUNTS[planId.toUpperCase()] ?? 3
-}
-
-function planQuoteOrderType(plan: PaymentPlan) {
-  return String(plan.quote?.orderType ?? plan.quote?.order_type ?? '').trim().toUpperCase()
-}
-
-function planQuoteAmountCents(plan: PaymentPlan) {
-  const amount = plan.quote?.amountCents ?? plan.quote?.amount_cents
-  return typeof amount === 'number' && Number.isFinite(amount) ? amount : plan.price_cents
-}
-
-function planQuoteAmountText(plan: PaymentPlan) {
-  if (!plan.quote) return plan.price_text
-  return displayCreditText(plan.quote.amountText || plan.quote.amount_text || formatCents(planQuoteAmountCents(plan)))
-}
-
-function planQuoteGrantLychee(plan: PaymentPlan) {
-  const amount = plan.quote?.grantLycheeAmount ?? plan.quote?.grant_lychee_amount
-  return typeof amount === 'number' && Number.isFinite(amount) ? amount : plan.base_lychee
 }
 
 function isMobileDevice() {
@@ -119,11 +90,8 @@ function paymentStatusText(status: PaymentOrderStatus | null | undefined) {
 function planActionText(plan: PaymentPlan) {
   if (plan.plan_id === 'FREE') return plan.current ? '当前方案' : '免费方案'
   if (!plan.purchasable) return '暂不可购买'
-  const orderType = planQuoteOrderType(plan)
-  if (orderType.includes('UPGRADE')) return '升级订阅'
-  if (orderType.includes('RENEW')) return '续费订阅'
-  if (plan.current) return '续费订阅'
-  return '购买订阅'
+  if (plan.current) return '再次购买'
+  return '购买会员'
 }
 
 function paymentSelectionTitle(selection: PaymentSelection) {
@@ -134,14 +102,14 @@ function paymentSelectionTitle(selection: PaymentSelection) {
 
 function paymentSelectionAmountText(selection: PaymentSelection) {
   if (selection.kind === 'membership') {
-    return planQuoteAmountText(selection.plan)
+    return formatCents(selection.plan.price_cents)
   }
   return selection.amountText
 }
 
 function paymentSelectionGrantLychee(selection: PaymentSelection) {
   if (selection.kind === 'membership') {
-    return planQuoteGrantLychee(selection.plan)
+    return selection.plan.base_lychee
   }
   return selection.lycheeAmount
 }
@@ -363,21 +331,6 @@ function OverviewGlyph({ kind }: { kind: OverviewGlyphKind }) {
   )
 }
 
-function planMainBenefit(plan: PaymentPlan) {
-  if (plan.base_lychee <= 0) return '可浏览作品广场和需求'
-  return `每月基础额度 ${formatNumber(plan.base_lychee)} 灵感`
-}
-
-function LycheePile({ count, planId }: { count: number; planId: string }) {
-  return (
-    <div className={`subscription-lychee-pile pile-${planCssId(planId)}`} aria-hidden="true">
-      {Array.from({ length: count }).map((_, index) => (
-        <img src="/inspiration.svg" alt="" key={`${planId}-${index}`} />
-      ))}
-    </div>
-  )
-}
-
 export function SubscriptionPage() {
   const [user, setUser] = useState<UserMe | null>(null)
   const [plansData, setPlansData] = useState<PaymentPlansResponse | null>(null)
@@ -424,7 +377,7 @@ export function SubscriptionPage() {
       setPlansData(null)
       setLycheeProducts(null)
       setReferral(null)
-      setLoadError('请先登录后再购买订阅或灵感')
+      setLoadError('请先登录后再购买会员或灵感')
       if (!options.silent) setLoadingData(false)
       if (!options.silent) setReferralLoading(false)
       return
@@ -647,6 +600,7 @@ export function SubscriptionPage() {
       lycheeAmount: nextAmount,
       amountText,
       productName: options.product?.name,
+      productId: options.product?.product_id,
     })
   }
 
@@ -672,7 +626,12 @@ export function SubscriptionPage() {
     try {
       const created = selection.kind === 'membership'
         ? await createMembershipPaymentOrder(selection.plan.plan_id, payChannel)
-        : await createLycheePaymentOrder(selection.lycheeAmount, payChannel)
+        : await createLycheePaymentOrder(
+            selection.productId
+              ? { productId: selection.productId }
+              : { lycheeAmount: selection.lycheeAmount },
+            payChannel,
+          )
       setActiveOrder(created)
 
       if (normalizeStatus(created.status) === 'PAID') {
@@ -797,15 +756,15 @@ export function SubscriptionPage() {
         <ChevronLeft size={22} />
         <strong>返回</strong>
         <span className="account-back-divider" aria-hidden="true" />
-        <em>订阅方案</em>
+        <em>会员与灵感</em>
       </button>
 
       <section className="subscription-shell">
         <header className="subscription-page-head">
           <div>
-            <h1>订阅与灵感</h1>
-            <nav className="subscription-tabs" aria-label="订阅页面状态">
-              <button type="button" className="is-active">订阅管理</button>
+            <h1>会员与灵感</h1>
+            <nav className="subscription-tabs" aria-label="会员页面状态">
+              <button type="button" className="is-active">一次性购买</button>
             </nav>
           </div>
         </header>
@@ -815,7 +774,7 @@ export function SubscriptionPage() {
         {loadingData ? <SendSpinner className="subscription-loading" label="正在读取账户" showLabel /> : null}
 
         <div className="subscription-account-panel">
-        <section className="subscription-overview-card" aria-label="当前订阅">
+        <section className="subscription-overview-card" aria-label="当前会员">
           <div className="subscription-overview-plan">
             <span className="subscription-overview-icon is-plan"><OverviewGlyph kind="plan" /></span>
             <div className="subscription-overview-copy">
@@ -828,15 +787,17 @@ export function SubscriptionPage() {
             <span className="subscription-overview-icon is-balance"><OverviewGlyph kind="balance" /></span>
             <div className="subscription-overview-copy">
               <span>我的灵感余额</span>
-              <strong>{formatNumber(lycheeBalance)}</strong>
+              <strong className="aha-inspiration-number">{formatNumber(lycheeBalance)}</strong>
             </div>
           </div>
           <div className="subscription-overview-quota">
             <span className="subscription-overview-icon is-quota"><OverviewGlyph kind="quota" /></span>
             <div className="subscription-overview-copy">
-              <span>本月套餐灵感</span>
-              <strong>{currentPlanBaseLychee > 0 ? formatNumber(currentPlanBaseLychee) : '-'}</strong>
-              <em>{currentPlanBaseLychee > 0 ? `月基础额度 ${formatNumber(currentPlanBaseLychee)}` : '基础权益'}</em>
+              <span>套餐基础灵感</span>
+              <strong className="aha-inspiration-number">{currentPlanBaseLychee > 0 ? formatNumber(currentPlanBaseLychee) : '-'}</strong>
+              <em>
+                {currentPlanBaseLychee > 0 ? <>本次会员发放 <span className="aha-inspiration-number">{formatNumber(currentPlanBaseLychee)}</span></> : '基础权益'}
+              </em>
               <div className="subscription-overview-line" aria-hidden="true">
                 <span style={{ width: `${quotaPercent}%` }} />
               </div>
@@ -846,7 +807,7 @@ export function SubscriptionPage() {
             <span className="subscription-overview-icon is-reward"><OverviewGlyph kind="reward" /></span>
             <div className="subscription-overview-copy">
               <span>每日登录奖励</span>
-              <strong>+{formatNumber(todaySignin)}</strong>
+              <strong className="aha-inspiration-number">+{formatNumber(todaySignin)}</strong>
               <em>已连续签到 7 天</em>
             </div>
           </div>
@@ -857,13 +818,13 @@ export function SubscriptionPage() {
             <span className="subscription-referral-icon"><Gift size={24} /></span>
             <div>
               <span>好友邀请</span>
-              <h2>邀请好友，双方各得 {formatNumber(referral?.rewardLycheePerUser ?? 500)} 灵感</h2>
+              <h2>邀请好友，双方各得 <span className="aha-inspiration-number">{formatNumber(referral?.rewardLycheePerUser ?? 500)}</span> 灵感</h2>
               <p>把专属链接分享给朋友，对方完成注册后奖励会自动到账。</p>
             </div>
           </div>
           <div className="subscription-referral-stats" aria-label="邀请统计">
             <span><Users size={17} /><em>成功邀请</em><strong>{formatNumber(referral?.successfulInviteCount ?? 0)}</strong></span>
-            <span><img src="/inspiration.svg" alt="" aria-hidden="true" /><em>累计奖励</em><strong>{formatNumber(referral?.totalEarnedLychee ?? 0)}</strong></span>
+            <span><img src="/inspiration.svg" alt="" aria-hidden="true" /><em>累计奖励</em><strong className="aha-inspiration-number">{formatNumber(referral?.totalEarnedLychee ?? 0)}</strong></span>
           </div>
           <div className="subscription-referral-actions">
             <button type="button" onClick={() => void shareReferral()} disabled={referralLoading || referralAction !== null}>
@@ -878,10 +839,10 @@ export function SubscriptionPage() {
         </section>
         </div>
 
-        <section className="subscription-plans-section" aria-label="选择订阅方案">
+        <section className="subscription-plans-section" aria-label="选择会员方案">
           <div className="subscription-section-head">
             <div>
-              <h2>选择订阅套餐</h2>
+              <h2>选择一次性会员</h2>
             </div>
           </div>
 
@@ -890,9 +851,7 @@ export function SubscriptionPage() {
               const active = plan.current
               const showRecommended = plan.plan_id === RECOMMENDED_PLAN_ID && currentPlanId !== RECOMMENDED_PLAN_ID
               const disabled = !payConfigured || plan.plan_id === 'FREE' || !plan.purchasable
-              const grantLychee = planQuoteGrantLychee(plan)
-              const quoteAmountText = planQuoteAmountText(plan)
-              const showQuote = Boolean(plan.quote && planQuoteAmountCents(plan) !== plan.price_cents)
+              const grantLychee = plan.base_lychee
               return (
                 <article className={`subscription-plan-card plan-${planCssId(plan.plan_id)} ${showRecommended ? 'is-recommended' : ''} ${active ? 'is-current' : ''}`} key={plan.plan_id}>
                   {showRecommended ? <span className="subscription-plan-badge">推荐</span> : null}
@@ -906,29 +865,28 @@ export function SubscriptionPage() {
                       <strong>¥0</strong>
                     ) : (
                       <>
-                        <strong>{plan.price_text}</strong>
-                        <span>/ 月</span>
+                        <strong>{formatCents(plan.price_cents)}</strong>
+                        <span>/ 30 天</span>
                       </>
                     )}
                   </div>
-                  {showQuote ? <p className="subscription-plan-quote">本次支付 {quoteAmountText}</p> : null}
                   <dl>
                     <div>
-                      <dt>每月基础灵感</dt>
-                      <dd>{plan.base_lychee > 0 ? formatNumber(plan.base_lychee) : '0'}</dd>
+                      <dt>基础灵感</dt>
+                      <dd className="aha-inspiration-number">{plan.base_lychee > 0 ? formatNumber(plan.base_lychee) : '0'}</dd>
                     </div>
                     <div>
                       <dt>每日登录奖励</dt>
-                      <dd>{formatNumber(plan.daily_reward)}</dd>
+                      <dd className="aha-inspiration-number">{formatNumber(plan.daily_reward)}</dd>
                     </div>
                     <div>
                       <dt>本次发放</dt>
-                      <dd>{grantLychee > 0 ? formatNumber(grantLychee) : '0'}</dd>
+                      <dd className="aha-inspiration-number">{grantLychee > 0 ? formatNumber(grantLychee) : '0'}</dd>
                     </div>
                   </dl>
                   {plan.plan_id !== 'FREE' && plan.unavailable_reason ? <p className="subscription-plan-reason">{displayCreditText(plan.unavailable_reason)}</p> : null}
-                  <button type="button" disabled={disabled || active} onClick={() => openPlanOrder(plan)}>
-                    {active ? '当前套餐' : planActionText(plan)}
+                  <button type="button" disabled={disabled} onClick={() => openPlanOrder(plan)}>
+                    {planActionText(plan)}
                   </button>
                 </article>
               )
@@ -964,7 +922,7 @@ export function SubscriptionPage() {
                       <strong className="subscription-custom-product-name">{product.name}</strong>
                     </span>
                     <span className="subscription-custom-product">
-                      <strong className="subscription-custom-number">{formatNumber(product.lychee_amount)}</strong>
+                      <strong className="subscription-custom-number aha-inspiration-number">{formatNumber(product.lychee_amount)}</strong>
                       <span>灵感</span>
                     </span>
                     {!product.purchasable && product.unavailable_reason ? (
@@ -983,6 +941,7 @@ export function SubscriptionPage() {
                   <span>自定义数量</span>
                   <div className="subscription-custom-input-wrap">
                     <input
+                      className="aha-inspiration-number"
                       inputMode="numeric"
                       value={customInput}
                       placeholder={customMax ? `输入 ${customMin}-${customMax} 的整数` : `输入不少于 ${customMin} 的整数`}
@@ -1015,199 +974,6 @@ export function SubscriptionPage() {
           </div>
         </section>
 
-        {/*
-          Legacy subscription layout intentionally removed from the main flow.
-          The payment dialog and backend calls are still shared below.
-        */}
-        {false ? (
-          <>
-        <div className="subscription-hero">
-          <div className="subscription-hero-copy">
-            <p className="subscription-eyebrow">Aha! Premium</p>
-            <h1>让创意持续落地</h1>
-            <p>选择合适的计划，获得更多灵感和创作资源，把你的想法变成精彩的 AI 作品。</p>
-            <div className="subscription-hero-points" aria-label="订阅适用场景">
-              <span>AI 作品</span>
-              <span>AI 工作台</span>
-              <span>持续发布</span>
-            </div>
-          </div>
-          <section className="subscription-status" aria-label="当前订阅">
-            <div className="subscription-status-main">
-              <span>当前计划</span>
-              <strong>{currentPlanName}</strong>
-              <em>{expiresText === '长期有效' ? '当前计划长期有效' : `有效期至 ${expiresText}`}</em>
-            </div>
-            <div className="subscription-status-balance">
-              <img src="/inspiration.svg" alt="" aria-hidden="true" />
-              <strong>{formatNumber(lycheeBalance)}</strong>
-              <span>我的灵感</span>
-            </div>
-            <div className="subscription-status-meta">
-              <span>查看消耗明细</span>
-            </div>
-            <div className="subscription-status-progress" aria-label="灵感余额参考">
-              <span style={{ width: `${quotaPercent}%` }} />
-            </div>
-          </section>
-        </div>
-
-        <section className="subscription-account-strip" aria-label="账户额度状态">
-          <div>
-            <span>当前计划</span>
-            <strong>{currentPlanName}</strong>
-            <em>当前生效中</em>
-          </div>
-          <div>
-            <span>到期时间</span>
-            <strong>{expiresText}</strong>
-            <em>{expiresText === '长期有效' ? '基础权益' : '按后端时间为准'}</em>
-          </div>
-          <div>
-            <span>每月额度</span>
-            <strong>{currentPlanBaseLychee > 0 ? `${formatNumber(currentPlanBaseLychee)} 灵感` : '基础额度'}</strong>
-            <em>每日 {todaySignin} 灵感</em>
-          </div>
-          <div>
-            <span>我的灵感</span>
-            <strong>{formatNumber(lycheeBalance)}</strong>
-            <em>{displayUserName}</em>
-          </div>
-        </section>
-
-        <section className="subscription-plans-section" aria-label="选择订阅方案">
-          <div className="subscription-section-head">
-            <div>
-              <p className="subscription-eyebrow">订阅方案</p>
-              <h2>按创作频率选择</h2>
-              <p className="subscription-section-note">所有计划均可随时升级，降级或取消后按后端规则生效。</p>
-            </div>
-          </div>
-
-          <div className="subscription-plan-grid">
-            {plans.length ? plans.map((plan) => {
-              const active = plan.current
-              const showRecommended = plan.plan_id === RECOMMENDED_PLAN_ID && currentPlanId !== RECOMMENDED_PLAN_ID
-              const disabled = !payConfigured || plan.plan_id === 'FREE' || !plan.purchasable
-              const grantLychee = planQuoteGrantLychee(plan)
-              const quoteAmountText = planQuoteAmountText(plan)
-              const showQuote = Boolean(plan.quote && planQuoteAmountCents(plan) !== plan.price_cents)
-              return (
-                <article className={`subscription-plan-card plan-${planCssId(plan.plan_id)} ${showRecommended ? 'is-recommended' : ''} ${active ? 'is-current' : ''}`} key={plan.plan_id}>
-                  <div className="subscription-plan-visual">
-                    <LycheePile count={planPileCount(plan.plan_id)} planId={plan.plan_id} />
-                    {showRecommended ? <span className="subscription-plan-badge">推荐</span> : null}
-                  </div>
-                  <div className="subscription-plan-title">
-                    <h3>{plan.name}</h3>
-                    {active ? <span>当前订阅</span> : null}
-                  </div>
-                  <p className="subscription-plan-tagline">{planTagline(plan)}</p>
-                  <div className="subscription-price">
-                    {plan.plan_id === 'FREE' || plan.price_cents <= 0 ? (
-                      <strong>免费</strong>
-                    ) : (
-                      <>
-                        <strong>{plan.price_text}</strong>
-                        <span>/ 月</span>
-                      </>
-                    )}
-                  </div>
-                  {showQuote ? <p className="subscription-plan-quote">本次支付 {quoteAmountText}</p> : null}
-                  <dl>
-                    <div>
-                      <dt>适合场景</dt>
-                      <dd>{planMainBenefit(plan)}</dd>
-                    </div>
-                    <div>
-                      <dt>基础灵感</dt>
-                      <dd>{plan.base_lychee > 0 ? formatNumber(plan.base_lychee) : '-'}</dd>
-                    </div>
-                    <div>
-                      <dt>本次发放</dt>
-                      <dd>{grantLychee > 0 ? formatNumber(grantLychee) : '-'}</dd>
-                    </div>
-                    <div>
-                      <dt>登录赠送</dt>
-                      <dd>{plan.daily_reward} / 天</dd>
-                    </div>
-                  </dl>
-                  {plan.plan_id !== 'FREE' && plan.unavailable_reason ? <p className="subscription-plan-reason">{displayCreditText(plan.unavailable_reason)}</p> : null}
-                  <button type="button" disabled={disabled} onClick={() => openPlanOrder(plan)}>
-                    {planActionText(plan)}
-                  </button>
-                </article>
-              )
-            }) : (
-              <div className="subscription-inline-state">
-                {loadingData ? '正在读取套餐' : '暂无可用套餐'}
-              </div>
-            )}
-          </div>
-        </section>
-
-        <section className="subscription-custom-buy" aria-label="购买灵感">
-          <div className="subscription-custom-copy">
-            <p className="subscription-eyebrow">灵感补充包</p>
-            <h2>{displayCreditText(lycheeProducts?.exchange_rate_text || '临时补充创作额度')}</h2>
-            <p>先选择预设数量或输入自定义数量，再点击购买灵感进入支付确认。</p>
-          </div>
-          <div className="subscription-custom-panel">
-            <div className="subscription-custom-options">
-              {fixedProducts.length ? fixedProducts.map((product) => (
-                <button
-                  type="button"
-                  className={!customInput && customLychee === product.lychee_amount ? 'is-active' : ''}
-                  key={product.lychee_amount}
-                  onClick={() => {
-                    setCustomLychee(product.lychee_amount)
-                    setCustomInput('')
-                  }}
-                  disabled={!payConfigured}
-                >
-                  <img src="/inspiration.svg" alt="" aria-hidden="true" />
-                  <span>{formatNumber(product.lychee_amount)}</span>
-                  <em>{displayCreditText(product.amount_text)}</em>
-                </button>
-              )) : (
-                <span className="subscription-inline-state">正在读取充值档位</span>
-              )}
-            </div>
-            {lycheeProducts?.custom_enabled ? (
-              <>
-                <label className="subscription-custom-field">
-                  <span>自定义灵感数</span>
-                  <input
-                    inputMode="numeric"
-                    value={customInput}
-                    placeholder={customMax ? `输入 ${customMin}-${customMax} 的整数` : `输入不少于 ${customMin} 的整数`}
-                    onChange={(event) => {
-                      const digits = event.currentTarget.value.replace(/\D/g, '').slice(0, 8)
-                      setCustomInput(digits)
-                      if (digits) setCustomLychee(Number(digits))
-                    }}
-                  />
-                </label>
-                <div className="subscription-custom-summary">
-                  <span>应付</span>
-                  <strong>{selectedLycheeAmountText}</strong>
-                  <button type="button" onClick={() => openLycheeOrder(customAmountRaw, selectedLycheeAmountText, { custom: Boolean(customInput) })} disabled={!payConfigured}>
-                    购买灵感
-                  </button>
-                </div>
-              </>
-            ) : null}
-          </div>
-        </section>
-
-        <section className="subscription-trust-row" aria-label="支付说明">
-          <div><strong>安全支付</strong><span>多种支付方式</span></div>
-          <div><strong>开具发票</strong><span>支持电子发票</span></div>
-          <div><strong>消耗透明</strong><span>明细清晰可查</span></div>
-          <div><strong>随时管理</strong><span>灵活调整计划</span></div>
-        </section>
-          </>
-        ) : null}
       </section>
 
       {selection ? (
@@ -1268,8 +1034,8 @@ function PaymentDialog({
             <strong>权益已更新</strong>
             <p>
               {selection.kind === 'lychee'
-                ? `已到账 ${formatNumber(grantLychee)} 永久灵感，账户余额已刷新。`
-                : '订单已支付成功，订阅状态和灵感余额已刷新。'}
+                ? <>已到账 <span className="aha-inspiration-number">{formatNumber(grantLychee)}</span> 永久灵感，账户余额已刷新。</>
+                : '订单已支付成功，会员状态和灵感余额已刷新。'}
             </p>
             <button type="button" onClick={close}>完成</button>
           </div>
@@ -1285,14 +1051,14 @@ function PaymentDialog({
 
             {selection.kind === 'membership' ? (
               <ul className="subscription-order-list">
-                <li>本次将发放 <span className="subscription-serif-number">{formatNumber(grantLychee)}</span> 灵感</li>
-                <li>订阅有效期内每日登录领取 <span className="subscription-serif-number">{formatNumber(selection.plan.daily_reward)}</span> 灵感，当日有效</li>
+                <li>本次将发放 <span className="subscription-serif-number aha-inspiration-number">{formatNumber(grantLychee)}</span> 灵感</li>
+                <li>会员有效期内每日登录领取 <span className="subscription-serif-number aha-inspiration-number">{formatNumber(selection.plan.daily_reward)}</span> 灵感，当日有效</li>
               </ul>
             ) : (
               <ul className="subscription-order-list">
-                <li>支付成功后增加 <span className="subscription-serif-number">{formatNumber(selection.lycheeAmount)}</span> 灵感</li>
+                <li>支付成功后增加 <span className="subscription-serif-number aha-inspiration-number">{formatNumber(selection.lycheeAmount)}</span> 灵感</li>
                 <li>充值灵感为永久余额，不会过期</li>
-                <li>充值不会改变订阅等级和到期时间</li>
+                <li>充值不会改变会员等级和到期时间</li>
               </ul>
             )}
 

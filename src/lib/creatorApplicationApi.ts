@@ -1,7 +1,7 @@
 import { apiFetch, type PageResponse } from './api'
 
 export type CreatorRepresentativeWorkSource = 'PUBLISHED_WORK' | 'EXTERNAL_LINK'
-export type CreatorRepresentativeWorkType = 'AI_TOOL' | 'AI_SKILL'
+export type CreatorRepresentativeWorkType = 'AI_TOOL'
 
 export type CreatorRepresentativeWorkOption = {
   workType: CreatorRepresentativeWorkType
@@ -75,7 +75,7 @@ function normalizeRepresentativeWorkOption(value: unknown): CreatorRepresentativ
   const workType = textField(value, 'workType', 'work_type') as CreatorRepresentativeWorkType
   const workId = textField(value, 'workId', 'work_id')
   const title = textField(value, 'title')
-  if ((workType !== 'AI_TOOL' && workType !== 'AI_SKILL') || !workId || !title) return null
+  if (workType !== 'AI_TOOL' || !workId || !title) return null
   return {
     workType,
     workId,
@@ -92,7 +92,7 @@ function normalizeRepresentativeWork(value: unknown): CreatorApplicationRepresen
   const rawWorkType = textField(value, 'workType', 'work_type')
   return {
     source,
-    workType: rawWorkType === 'AI_TOOL' || rawWorkType === 'AI_SKILL' ? rawWorkType : null,
+    workType: rawWorkType === 'AI_TOOL' ? rawWorkType : null,
     workId: nullableText(value, 'workId', 'work_id'),
     title: nullableText(value, 'title'),
     coverUrl: nullableText(value, 'coverUrl', 'cover_url'),

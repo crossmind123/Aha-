@@ -34,23 +34,19 @@ type CreateCenterUser = {
   isCreator?: boolean
 } | null
 
-type CreateWorkspaceKind = 'CREATION' | 'SKILL_AUTHORING'
-type WorkspaceKindFilter = 'all' | 'skill_usage' | 'skill_authoring' | 'ai_app'
+type CreateWorkspaceKind = 'CREATION'
+type WorkspaceKindFilter = 'all'
 const WORKSPACE_PAGE_SIZE = 30
 const WORKSPACE_LIST_CACHE_TTL_MS = 60 * 1000
-const defaultWorkspaceKinds: AiWorkspaceKind[] = ['CREATION', 'SKILL_AUTHORING']
+const defaultWorkspaceKinds: AiWorkspaceKind[] = ['CREATION']
 
 const workspaceKindFilterOptions: Array<{ value: WorkspaceKindFilter; label: string }> = [
-  { value: 'all', label: '全部' },
-  { value: 'skill_usage', label: 'Skill 使用' },
-  { value: 'skill_authoring', label: 'Skill 创作' },
-  { value: 'ai_app', label: 'AI 应用' },
+  { value: 'all', label: 'AI 应用' },
 ]
 
-function projectEditorHref(workspaceId: string, options: { skillImport?: boolean; welcomeTutorial?: boolean } = {}) {
+function projectEditorHref(workspaceId: string, options: { welcomeTutorial?: boolean } = {}) {
   const base = `/create/projects/${encodeURIComponent(workspaceId)}/editor`
   const query = new URLSearchParams()
-  if (options.skillImport) query.set('skillImport', '1')
   if (options.welcomeTutorial) query.set('welcomeTutorial', '1')
   const search = query.toString()
   return search ? `${base}?${search}` : base
@@ -96,16 +92,10 @@ function statusGroup(status: AiWorkspaceStatus) {
 }
 
 function workspaceKindLabel(project: AiWorkspaceProject) {
-  const kind = String(project.workspace_kind ?? 'CREATION').toUpperCase()
-  if (kind === 'SKILL_AUTHORING') return 'Skill 创作'
-  if (kind === 'SKILL_USAGE') return 'Skill 使用'
   return 'AI 工作区'
 }
 
-function workspaceKindsForFilter(filter: WorkspaceKindFilter): AiWorkspaceKind[] {
-  if (filter === 'skill_usage') return ['SKILL_USAGE']
-  if (filter === 'skill_authoring') return ['SKILL_AUTHORING']
-  if (filter === 'ai_app') return ['CREATION']
+function workspaceKindsForFilter(_filter: WorkspaceKindFilter): AiWorkspaceKind[] {
   return defaultWorkspaceKinds
 }
 
@@ -497,7 +487,7 @@ export function CreationCenterPage({
     const nextWindow = window.open('', '_blank')
     try {
       const workspace = await createAiWorkspace({
-        title: title || (createWorkspaceKind === 'SKILL_AUTHORING' ? '新建 Skill' : '新建 AI 工作区'),
+        title: title || '新建 AI 工作区',
         ai_enabled: true,
         workspace_kind: createWorkspaceKind,
       })
@@ -507,7 +497,6 @@ export function CreationCenterPage({
       setCreateTitle('新建 AI 工作区')
       setCreateWorkspaceKind('CREATION')
       const href = projectEditorHref(workspace.workspace_id, {
-        skillImport: createWorkspaceKind === 'SKILL_AUTHORING',
         welcomeTutorial: true,
       })
       if (nextWindow) nextWindow.location.href = href
@@ -789,7 +778,7 @@ export function CreationCenterPage({
             <button type="button" aria-label="关闭" onClick={() => setCreateDialogOpen(false)} disabled={creating}>
               <X size={18} />
             </button>
-            <h2 id="create-workspace-title">{createWorkspaceKind === 'SKILL_AUTHORING' ? '新建 Skill' : '新建 AI 工作区'}</h2>
+            <h2 id="create-workspace-title">新建 AI 工作区</h2>
             <label>
               <span>昵称</span>
               <input
@@ -810,29 +799,13 @@ export function CreationCenterPage({
                 aria-checked={createWorkspaceKind === 'CREATION'}
                 onClick={() => {
                   setCreateWorkspaceKind('CREATION')
-                  setCreateTitle((current) => current.trim() && current !== '新建 Skill' ? current : '新建 AI 工作区')
+                  setCreateTitle((current) => current.trim() ? current : '新建 AI 工作区')
                 }}
               >
                 <Sparkles size={24} />
                 <span>
                   <strong>AI 应用</strong>
                   <small>创建拥有多种 AI 能力的应用。</small>
-                </span>
-              </button>
-              <button
-                className={`create-workspace-type-option ${createWorkspaceKind === 'SKILL_AUTHORING' ? 'is-selected' : ''}`}
-                type="button"
-                role="radio"
-                aria-checked={createWorkspaceKind === 'SKILL_AUTHORING'}
-                onClick={() => {
-                  setCreateWorkspaceKind('SKILL_AUTHORING')
-                  setCreateTitle((current) => current.trim() && current !== '新建 AI 工作区' ? current : '新建 Skill')
-                }}
-              >
-                <Sparkles size={24} />
-                <span>
-                  <strong>AI Skills</strong>
-                  <small>创建可复用的 AI 工作流，发布后用户可以直接使用。</small>
                 </span>
               </button>
             </div>

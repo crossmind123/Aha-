@@ -2,10 +2,26 @@
 @import '/src/styles/subscription.css';
 @import './styles/activity.css';
 @import './styles/aha.css';
+@import './styles/home-gallery.css';
 @import './styles/account.css';
 @import './styles/create-center.css';
 @import './styles/creator-center.css';
 @import './styles/remix-prompt.css';
+@import './styles/comments.css';
+@import './styles/state-shares.css';
+
+.aha-inspiration-number {
+  font-family: Georgia, "Times New Roman", "Noto Serif SC", "Songti SC", serif !important;
+  font-variant-numeric: lining-nums tabular-nums;
+  letter-spacing: 0;
+}
+
+.subscription-overview-card em .aha-inspiration-number,
+.subscription-referral-main h2 .aha-inspiration-number {
+  color: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+}
 
 *,
 *::before,

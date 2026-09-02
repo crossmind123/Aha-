@@ -206,7 +206,6 @@ export function RemixPromptComposer({
         <i />
         <i />
         <i />
-        <i />
       </span>
       <form className="ai-editor-compose" onSubmit={submitPrompt}>
         {images.length ? (

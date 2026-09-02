@@ -239,10 +239,10 @@ export type CreatorWorkResponse = {
   total_consumed_tokens?: number | null
   allowRemix?: boolean
   allow_remix?: boolean
-  allowUsageSnapshots?: boolean
-  allow_usage_snapshots?: boolean
-  usageSnapshotAvailable?: boolean
-  usage_snapshot_available?: boolean
+  allowStateSharing?: boolean
+  allow_state_sharing?: boolean
+  stateSharingAvailable?: boolean
+  state_sharing_available?: boolean
   remixAvailable?: boolean
   remix_available?: boolean
   remixCount?: number
@@ -398,6 +398,8 @@ export type CreateCommentInput = {
   replyToUserId?: string | number | null
   reply_to_user_id?: string | number | null
   replyToNickname?: string | null
+  images?: File[]
+  attachedToolId?: string | null
 }
 
 export type UpdatePostInput = {
@@ -423,6 +425,7 @@ export type ApiPostAiTool = {
   gallery_tag?: string | null
   galleryTag?: string | null
   visibility?: string | null
+  status?: string | null
   cover_url?: string | null
   coverUrl?: string | null
   totalConsumedTokens?: number | null
@@ -431,10 +434,10 @@ export type ApiPostAiTool = {
   total_consumed_lychee?: number | null
   allowRemix?: boolean
   allow_remix?: boolean
-  allowUsageSnapshots?: boolean
-  allow_usage_snapshots?: boolean
-  usageSnapshotAvailable?: boolean
-  usage_snapshot_available?: boolean
+  allowStateSharing?: boolean
+  allow_state_sharing?: boolean
+  stateSharingAvailable?: boolean
+  state_sharing_available?: boolean
   remixAvailable?: boolean
   remix_available?: boolean
   remixCount?: number
@@ -534,6 +537,10 @@ export type ApiPost = {
   aiTool?: ApiPostAiTool | null
   ai_skill?: ApiPostAiSkill | null
   aiSkill?: ApiPostAiSkill | null
+  allow_state_sharing?: boolean
+  allowStateSharing?: boolean
+  state_sharing_available?: boolean
+  stateSharingAvailable?: boolean
   external_scripts?: string[] | null
   external_stylesheets?: string[] | null
   external_assets?: string[] | null
@@ -651,6 +658,38 @@ export type ApiComment = {
   created_at: string
   like_count?: number
   liked_by_me?: boolean
+  attachment_type?: 'NONE' | 'IMAGES' | 'AI_TOOL' | (string & {})
+  attachmentType?: 'NONE' | 'IMAGES' | 'AI_TOOL' | (string & {})
+  images?: Array<{
+    id: string | number
+    url: string
+    sort_order?: number
+    sortOrder?: number
+  }>
+  attached_work?: {
+    tool_id?: string | null
+    toolId?: string | null
+    post_id?: string | null
+    postId?: string | null
+    title?: string | null
+    cover_url?: string | null
+    coverUrl?: string | null
+    gallery_tag?: string | null
+    galleryTag?: string | null
+    work_url?: string | null
+    workUrl?: string | null
+    author?: {
+      id?: string | number | null
+      nickname?: string | null
+      avatar_url?: string | null
+      avatarUrl?: string | null
+      ai_treasure_engineer?: boolean
+      aiTreasureEngineer?: boolean
+    } | null
+  } | null
+  attachedWork?: ApiComment['attached_work']
+  attached_work_unavailable?: boolean
+  attachedWorkUnavailable?: boolean
   replies: ApiComment[]
 }
 
@@ -1843,7 +1882,7 @@ function mapUserProfile(user: ApiUserProfile): UserMe {
     created_at: user.created_at ?? user.createdAt ?? null,
     is_admin: user.is_admin ?? user.isAdmin ?? false,
     is_creator: isCreator,
-    ai_treasure_engineer: Boolean(user.ai_treasure_engineer || user.aiTreasureEngineer || isCreator),
+    ai_treasure_engineer: Boolean(user.ai_treasure_engineer ?? user.aiTreasureEngineer),
     creator_status: creatorStatus,
     membership: user.membership ?? null,
   }
@@ -3181,7 +3220,11 @@ export async function fetchMyApplications(params: Omit<MyPostsParams, 'status' |
   const response = normalizePageResponse<MyApplicationItem>(payload, page, size)
   return {
     ...response,
-    items: response.items.flatMap((item) => item.application ? [item.application] : []),
+    items: response.items.flatMap((item) => {
+      if (!item.application) return []
+      const contentType = String(item.application.content_type ?? item.application.contentType ?? '').toUpperCase()
+      return contentType === 'AI_SKILL' ? [] : [item.application]
+    }),
   }
 }
 
@@ -3218,8 +3261,8 @@ function normalizeCreatorWork(raw: CreatorWorkResponse): CreatorWorkResponse {
     consumedLychee: cleanNumber(raw.consumedLychee ?? raw.consumed_lychee, 0),
     totalConsumedTokens: raw.totalConsumedTokens ?? raw.total_consumed_tokens ?? null,
     allowRemix: cleanBoolean(raw.allowRemix ?? raw.allow_remix),
-    allowUsageSnapshots: cleanBoolean(raw.allowUsageSnapshots ?? raw.allow_usage_snapshots),
-    usageSnapshotAvailable: cleanBoolean(raw.usageSnapshotAvailable ?? raw.usage_snapshot_available),
+    allowStateSharing: cleanBoolean(raw.allowStateSharing ?? raw.allow_state_sharing),
+    stateSharingAvailable: cleanBoolean(raw.stateSharingAvailable ?? raw.state_sharing_available),
     remixAvailable: cleanBoolean(raw.remixAvailable ?? raw.remix_available),
     remixCount: cleanNumber(raw.remixCount ?? raw.remix_count, 0),
     remixedFrom: raw.remixedFrom ?? raw.remixed_from ?? null,
@@ -3484,14 +3527,32 @@ export async function fetchPostComments(postId: string, params: PostCommentsPara
 
 export async function createPostComment(postId: string, body: string | CreateCommentInput): Promise<ApiComment | null> {
   const input = typeof body === 'string' ? { content: body } : body
-  const payload = (await apiFetch(`/api/posts/${encodeURIComponent(postId)}/comments`, {
-    method: 'POST',
-    body: JSON.stringify({
+  const images = input.images ?? []
+  const attachedToolId = input.attachedToolId?.trim() || ''
+  const hasAttachment = images.length > 0 || Boolean(attachedToolId)
+  let requestBody: BodyInit
+  if (hasAttachment) {
+    const form = new FormData()
+    const content = (input.content ?? input.body ?? '').trim()
+    if (content) form.append('content', content)
+    const parentId = input.parentId ?? input.parent_id
+    const replyToUserId = input.replyToUserId ?? input.reply_to_user_id
+    if (parentId !== null && parentId !== undefined && String(parentId).trim()) form.append('parentId', String(parentId))
+    if (replyToUserId !== null && replyToUserId !== undefined && String(replyToUserId).trim()) form.append('replyToUserId', String(replyToUserId))
+    images.forEach((image) => form.append('images', image, image.name))
+    if (attachedToolId) form.append('attachedToolId', attachedToolId)
+    requestBody = form
+  } else {
+    requestBody = JSON.stringify({
       content: input.content ?? input.body ?? '',
       body: input.body ?? input.content ?? '',
       parent_id: input.parent_id ?? input.parentId ?? null,
       reply_to_user_id: input.reply_to_user_id ?? input.replyToUserId ?? null,
-    }),
+    })
+  }
+  const payload = (await apiFetch(`/api/posts/${encodeURIComponent(postId)}/comments`, {
+    method: 'POST',
+    body: requestBody,
   })) as ApiComment | null
   removeCacheByMatch(['post-comments:', 'post-detail:', 'posts:', 'place-posts:', 'my-posts:'])
   return payload ? mapComment(payload) : null

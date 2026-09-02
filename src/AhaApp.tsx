@@ -9,6 +9,7 @@ import {
   Compass,
   CreditCard,
   ExternalLink,
+  Folder,
   GitFork,
   ImagePlus,
   Lightbulb,
@@ -17,12 +18,10 @@ import {
   MessageCircle,
   MessageSquareText,
   Monitor,
-  PenTool,
   RefreshCw,
   Search,
   Share2,
   Sparkles,
-  ThumbsUp,
   Trash2,
   UserRound,
   X,
@@ -32,7 +31,7 @@ import {
   AUTH_SESSION_EXPIRED_EVENT,
   createPostComment,
   fetchMe,
-  fetchMyApplications,
+  fetchMyLikedPosts,
   fetchNotifications,
   fetchPostComments,
   fetchPostDraft,
@@ -88,22 +87,38 @@ import { RemixPromptComposer } from './components/RemixPromptComposer'
 import { WorkPreviewViewportControls, type WorkPreviewViewport } from './components/WorkPreviewViewportControls'
 import { ResizableWorkPreviewFrame } from './components/ResizableWorkPreviewFrame'
 import { UserErrorMeta } from './components/UserErrorMeta'
+import { useAiToolCategories } from './hooks/useAiToolCategories'
+import { HomeRecommendationLayout, type HomeGalleryCardVariant } from './features/gallery/HomeRecommendationLayout'
 import {
+  WorkCommentComposer,
+  type WorkCommentSubmitInput,
+} from './features/comments/WorkCommentComposer'
+import { WorkCommentItem, type WorkComment as AhaComment } from './features/comments/WorkCommentItem'
+import {
+  bindLycheeShareRuntimeBridge,
   createAiToolAccessSession,
+  createToolShareAccessSession,
+  fetchToolStateShare,
   isToolAccessSessionExpired,
   type AiToolAccessSession,
-} from './lib/toolSnapshotApi'
+} from './lib/toolStateShareApi'
 
 const AccountRoutes = lazy(() => import('./AccountPages').then((module) => ({ default: module.AccountRoutes })))
+const AuthDialog = lazy(() => import('./features/auth/AuthDialog').then((module) => ({ default: module.AuthDialog })))
 const AhaPage = lazy(() => import('./AhaPage').then((module) => ({ default: module.AhaPage })))
 const FeedbackPage = lazy(() => import('./FeedbackPage').then((module) => ({ default: module.FeedbackPage })))
 const LegalPage = lazy(() => import('./LegalPage').then((module) => ({ default: module.LegalPage })))
 const SubscriptionPage = lazy(() => import('./SubscriptionPage').then((module) => ({ default: module.SubscriptionPage })))
 const AiProjectEditorPage = lazy(() => import('./features/create/AiProjectEditorPage').then((module) => ({ default: module.AiProjectEditorPage })))
 const CreationCenterPage = lazy(() => import('./features/create/CreationCenterPage').then((module) => ({ default: module.CreationCenterPage })))
-const PageSnapshotShareControl = lazy(() => import('./features/snapshots/PageSnapshotShareControl').then((module) => ({ default: module.PageSnapshotShareControl })))
-const ToolSnapshotPage = lazy(() => import('./features/snapshots/ToolSnapshotPage').then((module) => ({ default: module.ToolSnapshotPage })))
 const ACCOUNT_BALANCE_REFRESH_INTERVAL_MS = 3 * 60 * 1000
+const AUTH_DIALOG_REQUEST_EVENT = 'aha:auth-dialog-request'
+
+type AuthDialogView = 'login' | 'register'
+
+type AuthDialogRequestDetail = {
+  initialView: AuthDialogView
+}
 
 type RouteState = {
   pathname: string
@@ -126,20 +141,6 @@ type AhaUser = {
   isCreator: boolean
 }
 
-type AhaComment = {
-  id: string
-  authorId: string | null
-  author: string
-  authorAvatarUrl: string | null
-  body: string
-  date: string
-  likes: number
-  likedByMe: boolean
-  parentId: string | null
-  replyToNickname: string | null
-  replies: AhaComment[]
-}
-
 type ImagePreviewState = {
   src: string
   rect: {
@@ -157,8 +158,7 @@ type ImagePreviewState = {
 }
 
 type GalleryMode = 'home' | 'featured' | 'my-apps'
-type GalleryChannel = '推荐' | '需求发布' | 'AI工具' | '个人主页' | '网页游戏' | '艺术作品' | '实验项目'
-type GalleryWorkChannel = Exclude<GalleryChannel, '推荐' | '需求发布'>
+type GalleryChannel = string
 type GalleryLoadState = {
   posts: ApiPost[]
   publicWorkIndex: PublicPublishedWorkIndex
@@ -171,22 +171,6 @@ type GalleryLoadState = {
   error: string | UserError
 }
 
-const galleryChannels: GalleryChannel[] = ['推荐', 'AI工具', '个人主页', '网页游戏', '艺术作品', '实验项目']
-const galleryChannelTags: Record<GalleryWorkChannel, string[]> = {
-  AI工具: ['AI_TOOL', 'UTILITY', 'AI工具'],
-  个人主页: ['PROFILE', '个人主页'],
-  网页游戏: ['GAME', 'WEB_GAME', '网页游戏'],
-  艺术作品: ['ARTWORK', '艺术作品'],
-  实验项目: ['EXPERIMENT', '实验项目'],
-}
-
-const galleryChannelGalleryTag: Record<GalleryWorkChannel, AiToolGalleryTag> = {
-  AI工具: 'AI_TOOL',
-  个人主页: 'PROFILE',
-  网页游戏: 'WEB_GAME',
-  艺术作品: 'ARTWORK',
-  实验项目: 'EXPERIMENT',
-}
 const COMMENT_PAGE_SIZE = 30
 const NOTIFICATION_PAGE_SIZE = 12
 const NOTIFICATION_UNREAD_REFRESH_INTERVAL_MS = 60 * 1000
@@ -194,6 +178,16 @@ const HIGHLIGHT_COMMENT_PARAM = 'commentId'
 const COMMENT_HIGHLIGHT_MS = 3200
 
 function navigate(to: string, options: { replace?: boolean } = {}) {
+  const destination = new URL(to, window.location.origin)
+  if (
+    destination.origin === window.location.origin
+    && (destination.pathname === '/login' || destination.pathname === '/register')
+  ) {
+    window.dispatchEvent(new CustomEvent<AuthDialogRequestDetail>(AUTH_DIALOG_REQUEST_EVENT, {
+      detail: { initialView: destination.pathname === '/register' ? 'register' : 'login' },
+    }))
+    return
+  }
   if (window.location.pathname + window.location.search === to) return
   if (options.replace) window.history.replaceState({}, '', to)
   else window.history.pushState({}, '', to)
@@ -356,12 +350,7 @@ function postAuthorAvatar(post: ApiPost) {
 
 function postAuthorIsCertifiedCreator(post: ApiPost) {
   if (!post.author || typeof post.author === 'string') return false
-  const creatorFlag = sourceBooleanField(post.author, 'is_creator', 'isCreator')
-  const engineerFlag = sourceBooleanField(post.author, 'ai_treasure_engineer', 'aiTreasureEngineer')
-  const directFlag = creatorFlag ?? engineerFlag
-  if (directFlag !== null) return directFlag
-  const status = sourceStringField(post.author, 'creator_status', 'creatorStatus').toUpperCase()
-  return status === 'ACTIVE' || status === 'APPROVED'
+  return sourceBooleanField(post.author, 'ai_treasure_engineer', 'aiTreasureEngineer') === true
 }
 
 function dateLabel(value: string | null | undefined) {
@@ -544,12 +533,29 @@ function postAllowRemix(post: ApiPost) {
   return false
 }
 
-function postUsageSnapshotAvailable(post: ApiPost) {
+function postStateSharingAvailable(post: ApiPost) {
   for (const source of [post, postAiTool(post)]) {
-    const value = sourceBooleanField(source, 'usage_snapshot_available', 'usageSnapshotAvailable')
+    const value = sourceBooleanField(source, 'state_sharing_available', 'stateSharingAvailable')
     if (value !== null) return value
   }
   return false
+}
+
+type WorkHistorySession = AiToolAccessSession & {
+  postId: string
+}
+
+function readWorkHistorySession(postId: string, toolId: string): AiToolAccessSession | null {
+  const value = window.history.state?.ahaWorkExperienceSession as WorkHistorySession | undefined
+  if (!value || value.postId !== postId || value.toolId !== toolId || isToolAccessSessionExpired(value)) return null
+  return value
+}
+
+function writeWorkHistorySession(postId: string, session: AiToolAccessSession) {
+  window.history.replaceState({
+    ...(window.history.state ?? {}),
+    ahaWorkExperienceSession: { ...session, postId },
+  }, '', window.location.href)
 }
 
 function postRemixAvailable(post: ApiPost) {
@@ -573,7 +579,7 @@ function LycheeMetric({ value }: { value: number }) {
   return (
     <span className="aha-lychee-metric" title={`${fullValue} 灵感`} aria-label={`累计消耗 ${fullValue} 灵感`}>
       <img src="/inspiration.svg" alt="" aria-hidden="true" />
-      <span>{numberLabel(value)}</span>
+      <span className="aha-inspiration-number">{numberLabel(value)}</span>
     </span>
   )
 }
@@ -634,9 +640,12 @@ function WorkPreviewFrame({
   contentType,
   toolId,
   canUseRuntime,
+  usageSessionId,
+  stateSharingEnabled = false,
+  sharedShareId = '',
+  readOnly = false,
   showNotice,
   refreshCurrentUser,
-  onIframeChange,
   className = 'aha-work-frame',
 }: {
   src: string
@@ -644,21 +653,20 @@ function WorkPreviewFrame({
   contentType: string
   toolId: string
   canUseRuntime: boolean
+  usageSessionId?: string
+  stateSharingEnabled?: boolean
+  sharedShareId?: string
+  readOnly?: boolean
   showNotice: ShowNotice
   refreshCurrentUser: () => void
-  onIframeChange?: (iframe: HTMLIFrameElement | null) => void
   className?: string
 }) {
   const frameRef = useRef<HTMLIFrameElement | null>(null)
   const frameSrc = absoluteUrl(src)
-  const setFrameRef = useCallback((iframe: HTMLIFrameElement | null) => {
-    frameRef.current = iframe
-    onIframeChange?.(iframe)
-  }, [onIframeChange])
 
   useEffect(() => {
     const iframe = frameRef.current
-    if (!iframe || !frameSrc || !toolId) return undefined
+    if (!iframe || !frameSrc || !toolId || readOnly) return undefined
     return bindLycheeAiRuntimeBridge({
       iframe,
       previewUrl: frameSrc,
@@ -680,17 +688,35 @@ function WorkPreviewFrame({
         }
       },
     })
-  }, [canUseRuntime, frameSrc, refreshCurrentUser, showNotice, toolId])
+  }, [canUseRuntime, frameSrc, readOnly, refreshCurrentUser, showNotice, toolId])
 
   useEffect(() => {
     const iframe = frameRef.current
-    if (!iframe || contentType !== 'AI_TOOL' || !frameSrc || !toolId) return undefined
+    if (!iframe || contentType !== 'AI_TOOL' || !frameSrc || !toolId || readOnly) return undefined
     return bindLycheeDbBridge({
       iframe,
       renderUrl: frameSrc,
       mode: { kind: 'tool', toolId },
     })
-  }, [contentType, frameSrc, toolId])
+  }, [contentType, frameSrc, readOnly, toolId])
+
+  useEffect(() => {
+    const iframe = frameRef.current
+    if (!iframe || contentType !== 'AI_TOOL' || !frameSrc) return undefined
+    if (sharedShareId) {
+      return bindLycheeShareRuntimeBridge({
+        iframe,
+        renderUrl: frameSrc,
+        mode: { kind: 'shared', shareId: sharedShareId },
+      })
+    }
+    if (!toolId || !usageSessionId) return undefined
+    return bindLycheeShareRuntimeBridge({
+      iframe,
+      renderUrl: frameSrc,
+      mode: { kind: 'normal', toolId, usageSessionId, enabled: stateSharingEnabled },
+    })
+  }, [contentType, frameSrc, sharedShareId, stateSharingEnabled, toolId, usageSessionId])
 
   if (!src) {
     return (
@@ -703,7 +729,7 @@ function WorkPreviewFrame({
 
   return (
     <iframe
-      ref={setFrameRef}
+      ref={frameRef}
       className={className}
       title={title}
       allow="fullscreen; autoplay; clipboard-read; clipboard-write; gamepad; accelerometer; gyroscope; magnetometer; xr-spatial-tracking"
@@ -715,6 +741,10 @@ function WorkPreviewFrame({
 }
 
 function mapComment(comment: ApiComment): AhaComment {
+  const attachedWork = comment.attached_work ?? comment.attachedWork ?? null
+  const attachedWorkPostId = sourceStringField(attachedWork, 'post_id', 'postId')
+  const attachedWorkUrl = sourceStringField(attachedWork, 'work_url', 'workUrl')
+  const attachedAuthor = attachedWork?.author ?? null
   return {
     id: String(comment.id),
     authorId: comment.user_id == null ? null : String(comment.user_id),
@@ -726,8 +756,45 @@ function mapComment(comment: ApiComment): AhaComment {
     likedByMe: Boolean(comment.liked_by_me),
     parentId: comment.parent_id == null ? null : String(comment.parent_id),
     replyToNickname: comment.reply_to_nickname ?? null,
+    images: (comment.images ?? [])
+      .map((image) => ({
+        id: String(image.id),
+        url: normalizeBackendDocumentUrl(image.url) ?? image.url,
+        sortOrder: image.sort_order ?? image.sortOrder ?? 0,
+      }))
+      .filter((image) => Boolean(image.url))
+      .sort((left, right) => left.sortOrder - right.sortOrder)
+      .map(({ id, url }) => ({ id, url })),
+    attachedWork: attachedWork ? {
+      toolId: sourceStringField(attachedWork, 'tool_id', 'toolId'),
+      postId: attachedWorkPostId,
+      title: sourceStringField(attachedWork, 'title', 'title') || '未命名应用',
+      coverUrl: normalizeBackendDocumentUrl(sourceStringField(attachedWork, 'cover_url', 'coverUrl')),
+      galleryTag: sourceStringField(attachedWork, 'gallery_tag', 'galleryTag'),
+      workUrl: attachedWorkUrl || (attachedWorkPostId ? `/works/${encodeURIComponent(attachedWorkPostId)}` : ''),
+      consumedLychee: sourceNumberField(attachedWork, 'total_consumed_lychee', 'totalConsumedLychee')
+        ?? sourceNumberField(attachedWork, 'consumed_lychee', 'consumedLychee'),
+      author: attachedAuthor ? {
+        nickname: sourceStringField(attachedAuthor, 'nickname', 'nickname') || 'Aha 创作者',
+        avatarUrl: normalizeBackendDocumentUrl(sourceStringField(attachedAuthor, 'avatar_url', 'avatarUrl')),
+        aiTreasureEngineer: sourceBooleanField(attachedAuthor, 'ai_treasure_engineer', 'aiTreasureEngineer') === true,
+      } : null,
+    } : null,
+    attachedWorkUnavailable: Boolean(comment.attached_work_unavailable ?? comment.attachedWorkUnavailable),
     replies: (comment.replies ?? []).map(mapComment),
   }
+}
+
+function commentUserError(error: unknown) {
+  const userError = toUserError(error, '评论失败，请稍后重试')
+  const messages: Record<string, string> = {
+    COMMENT_CONTENT_REQUIRED: '请输入文字或添加附件',
+    COMMENT_TOO_LONG: '评论文字超过 8000 字',
+    COMMENT_IMAGE_LIMIT_EXCEEDED: '一条评论最多添加 9 张图片',
+    COMMENT_ATTACHMENT_CONFLICT: '图片和作品不能同时发送',
+    COMMENT_WORK_NOT_AVAILABLE: '选择的作品已不可用，请重新选择',
+  }
+  return { ...userError, message: messages[userError.code] ?? userError.message }
 }
 
 function updateCommentTree(
@@ -781,27 +848,34 @@ function splitWorkColumns(items: WorkGridColumnItem[], columnCount: number) {
   return columns
 }
 
-function resolveGalleryColumnCount() {
-  if (typeof window === 'undefined') return 4
-  if (window.matchMedia('(max-width: 1240px)').matches) return 2
-  if (window.matchMedia('(max-width: 1500px)').matches) return 3
+function resolveGalleryColumnCount(width = typeof window === 'undefined' ? 1440 : window.innerWidth) {
+  if (width <= 860) return 2
+  if (width <= 1160) return 3
   return 4
 }
 
-function useGalleryColumnCount() {
+function useGalleryColumnCount(containerRef: { readonly current: HTMLElement | null }) {
   const [columnCount, setColumnCount] = useState(resolveGalleryColumnCount)
 
   useEffect(() => {
-    if (typeof window === 'undefined') return undefined
-    const mediaQueries = [
-      window.matchMedia('(max-width: 1500px)'),
-      window.matchMedia('(max-width: 1240px)'),
-    ]
-    const update = () => setColumnCount(resolveGalleryColumnCount())
+    const container = containerRef.current
+    if (!container) return undefined
+    const update = (width = container.getBoundingClientRect().width) => {
+      setColumnCount(resolveGalleryColumnCount(width))
+    }
     update()
-    mediaQueries.forEach((mediaQuery) => mediaQuery.addEventListener('change', update))
-    return () => mediaQueries.forEach((mediaQuery) => mediaQuery.removeEventListener('change', update))
-  }, [])
+    if (typeof ResizeObserver === 'undefined') {
+      const handleResize = () => update()
+      window.addEventListener('resize', handleResize)
+      return () => window.removeEventListener('resize', handleResize)
+    }
+    const observer = new ResizeObserver((entries) => {
+      const entry = entries[0]
+      if (entry) update(entry.contentRect.width)
+    })
+    observer.observe(container)
+    return () => observer.disconnect()
+  }, [containerRef])
 
   return columnCount
 }
@@ -1144,6 +1218,7 @@ function postGalleryTag(post: ApiPost, publicWorkIndex: PublicPublishedWorkIndex
 function isVisibleWorkPost(post: ApiPost, publicWorkIndex: PublicPublishedWorkIndex) {
   if (!isWorkPost(post)) return false
   const contentType = String(post.content_type ?? post.contentType ?? '').toUpperCase()
+  if (contentType === 'AI_SKILL') return false
   if (contentType !== 'AI_TOOL') return true
   return Boolean(postPublicPublishedWork(post, publicWorkIndex) || aiToolVisibility(postAiTool(post)) === 'PUBLIC')
 }
@@ -1160,14 +1235,21 @@ function isAiSkillPost(post: ApiPost) {
   return Boolean(postAiSkill(post))
 }
 
-function channelMatches(post: ApiPost, channel: GalleryChannel, publicWorkIndex: PublicPublishedWorkIndex) {
+function channelMatches(
+  post: ApiPost,
+  channel: GalleryChannel,
+  publicWorkIndex: PublicPublishedWorkIndex,
+  categories: ReadonlyArray<{ id: string; name: string }>,
+) {
   if (channel === '推荐') return true
   if (channel === '需求发布') return isBrainstormPost(post)
+  const selectedCategory = categories.find((item) => item.name === channel)
+  if (!selectedCategory) return false
+  const categoryId = selectedCategory.id.toUpperCase()
+  const galleryTag = postGalleryTag(post, publicWorkIndex).toUpperCase()
+  if (galleryTag) return galleryTag === categoryId
   const category = postGalleryCategory(post, publicWorkIndex)
-  if (category && galleryChannelTags[channel].includes(category.toUpperCase())) return true
-  const galleryTag = postGalleryTag(post, publicWorkIndex)
-  if (galleryTag) return galleryChannelTags[channel].includes(galleryTag.toUpperCase()) || galleryChannelTags[channel].includes(galleryTag)
-  return false
+  return Boolean(category && category.toUpperCase() === categoryId)
 }
 
 function workMatchesKeyword(post: ApiPost, publicWorkIndex: PublicPublishedWorkIndex, keyword: string) {
@@ -1327,16 +1409,16 @@ function AhaAppShell({
   const pathname = route.pathname
   const navItems = [
     { href: '/', label: '广场', icon: Lightbulb, active: pathname === '/', mobileOnly: false },
-    { href: '/create', label: '创作中心', icon: PenTool, active: pathname.startsWith('/create') || pathname.startsWith('/memory/edit'), mobileOnly: false },
+    { href: '/create', label: '创作', icon: Folder, active: pathname.startsWith('/create') || pathname.startsWith('/memory/edit'), mobileOnly: false },
     {
       href: currentUser ? '/my-apps' : '/login',
-      label: '我的应用',
+      label: '收藏',
       icon: Bookmark,
       active: pathname === '/my-apps',
       mobileOnly: false,
       onClick: currentUser ? undefined : () => prepareAuthRedirect('/my-apps', '请先登录'),
     },
-    { href: '/subscription', label: '订阅', icon: CreditCard, active: pathname === '/subscription', mobileOnly: true },
+    { href: '/subscription', label: '会员', icon: CreditCard, active: pathname === '/subscription', mobileOnly: true },
     { href: currentUser ? '/profile' : '/login', label: '个人中心', icon: UserRound, active: pathname.startsWith('/profile'), mobileOnly: true },
   ]
 
@@ -1385,7 +1467,7 @@ function AhaAppShell({
           </a>
           <AhaLink href="/subscription" className={`aha-nav-item ${pathname === '/subscription' ? 'is-active' : ''}`}>
             <CreditCard size={20} />
-            <span>订阅与灵感</span>
+            <span>订阅</span>
           </AhaLink>
         </nav>
         <div className="aha-sidebar-user">
@@ -1394,7 +1476,10 @@ function AhaAppShell({
               <Avatar src={currentUser.avatarUrl} name={currentUser.name} />
               <span>
                 <strong>{currentUser.name}</strong>
-                <em><span className="aha-user-balance-number">{currentUser.lycheeCount}</span> 灵感</em>
+                <em className="aha-user-balance" aria-label={`灵感余额 ${currentUser.lycheeCount}`}>
+                  <img src="/inspiration.svg" alt="" aria-hidden="true" />
+                  <span className="aha-user-balance-number aha-inspiration-number">{currentUser.lycheeCount}</span>
+                </em>
               </span>
               <button
                 className="aha-user-refresh"
@@ -1595,9 +1680,12 @@ function NotificationPanel({
                 const actorName = item.actor?.nickname?.trim() || '用户'
                 const actorAvatar = normalizeBackendDocumentUrl(item.actor?.avatar_url ?? null) ?? item.actor?.avatar_url ?? null
                 const avatarUrl = userInteraction ? actorAvatar : '/favicon.svg'
+                const primaryText = userInteraction
+                  ? notificationDisplayText(item, item.content, item.title || '新的互动')
+                  : notificationDisplayText(item, item.title, '新的通知')
                 return (
                   <article
-                    className={`${item.read ? '' : 'is-unread'}${notificationFallbackTargetUrl(item) ? ' is-clickable' : ''}`}
+                    className={`${item.read ? '' : 'is-unread'}${notificationFallbackTargetUrl(item) ? ' is-clickable' : ''}${userInteraction ? ' is-user-interaction' : ''}`}
                     key={String(item.id)}
                     role={notificationFallbackTargetUrl(item) ? 'button' : undefined}
                     tabIndex={notificationFallbackTargetUrl(item) ? 0 : undefined}
@@ -1613,8 +1701,10 @@ function NotificationPanel({
                       {!item.read ? <i className="aha-notification-dot" aria-hidden="true" /> : null}
                     </span>
                     <div>
-                      <strong>{notificationDisplayText(item, item.title, '新的通知')}</strong>
-                      <p>{notificationDisplayText(item, item.content, '打开 Aha！灵光一现查看最新动态。')}</p>
+                      <strong>{primaryText}</strong>
+                      {!userInteraction ? (
+                        <p>{notificationDisplayText(item, item.content, '打开 Aha！灵光一现查看最新动态。')}</p>
+                      ) : null}
                       <time dateTime={item.created_at}>{dateLabel(item.created_at)}</time>
                     </div>
                   </article>
@@ -1644,19 +1734,52 @@ function GalleryPage({
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false)
   const searchInputRef = useRef<HTMLInputElement | null>(null)
   const mobileSearchTriggerRef = useRef<HTMLButtonElement | null>(null)
+  const galleryPageRef = useRef<HTMLElement | null>(null)
+  const homeExploreRef = useRef<HTMLElement | null>(null)
+  const pendingHomeExploreChannelRef = useRef<GalleryChannel | null>(null)
   const [activeChannel, setActiveChannel] = useState<GalleryChannel>('推荐')
+  const categoryDirectory = useAiToolCategories()
   const [channelStates, setChannelStates] = useState<Partial<Record<GalleryChannel, GalleryLoadState>>>(() => ({
     推荐: { ...emptyGalleryLoadState(), loading: true },
   }))
   const isFeatured = mode === 'featured'
   const isMyApps = mode === 'my-apps'
+  const galleryChannels = useMemo<GalleryChannel[]>(() => [
+    '推荐',
+    ...categoryDirectory.categories.map((category) => category.name),
+  ], [categoryDirectory.categories])
   const availableChannels = isFeatured ? galleryChannels.filter((channel) => channel !== '需求发布') : galleryChannels
   const activeState = channelStates[activeChannel] ?? emptyGalleryLoadState()
-  const columnCount = useGalleryColumnCount()
+  const recommendationState = channelStates['推荐'] ?? emptyGalleryLoadState()
+  const columnCount = useGalleryColumnCount(galleryPageRef)
   const visiblePosts = useMemo(
-    () => activeState.posts.filter((post) => channelMatches(post, activeChannel, activeState.publicWorkIndex)),
-    [activeChannel, activeState.posts, activeState.publicWorkIndex],
+    () => activeState.posts.filter((post) => channelMatches(post, activeChannel, activeState.publicWorkIndex, categoryDirectory.categories)),
+    [activeChannel, activeState.posts, activeState.publicWorkIndex, categoryDirectory.categories],
   )
+  const recommendationVisiblePosts = useMemo(
+    () => recommendationState.posts.filter((post) => channelMatches(post, '推荐', recommendationState.publicWorkIndex, categoryDirectory.categories)),
+    [categoryDirectory.categories, recommendationState.posts, recommendationState.publicWorkIndex],
+  )
+  const useHomeEditorial = mode === 'home' && !query.trim()
+  const homeCuratedPosts = useMemo(() => {
+    const curated = recommendationVisiblePosts.filter(isWorkPost).slice(0, 5)
+    const selectedIds = new Set(curated.map(postId))
+    if (curated.length < 5) {
+      recommendationVisiblePosts.forEach((post) => {
+        const id = postId(post)
+        if (curated.length >= 5 || selectedIds.has(id)) return
+        curated.push(post)
+        selectedIds.add(id)
+      })
+    }
+    return curated
+  }, [recommendationVisiblePosts])
+  const homeExplorePosts = useMemo(() => {
+    if (!useHomeEditorial) return []
+    if (activeChannel !== '推荐') return visiblePosts
+    const curatedIds = new Set(homeCuratedPosts.map(postId))
+    return recommendationVisiblePosts.filter((post) => !curatedIds.has(postId(post)))
+  }, [activeChannel, homeCuratedPosts, recommendationVisiblePosts, useHomeEditorial, visiblePosts])
   const workGridItems = useMemo(
     () => buildWorkGridItems(visiblePosts),
     [visiblePosts],
@@ -1675,9 +1798,10 @@ function GalleryPage({
     })))
 
     async function loadFeatured() {
+      const selectedCategory = categoryDirectory.categories.find((item) => item.name === channel)
       const galleryTag = channel === '推荐'
         ? undefined
-        : galleryChannelGalleryTag[channel as GalleryWorkChannel]
+        : selectedCategory?.id as AiToolGalleryTag | undefined
       const postPage = await fetchPosts({
         campusId: AHA_DEFAULT_CAMPUS_ID,
         featured: true,
@@ -1687,7 +1811,7 @@ function GalleryPage({
         size: 20,
       })
       return {
-        posts: postPage.items.filter((post) => isAiToolPost(post) && workMatchesKeyword(post, new Map(), activeQuery)),
+        posts: postPage.items.filter((post) => isWorkPost(post) && !isAiSkillPost(post) && workMatchesKeyword(post, new Map(), activeQuery)),
         publicWorkIndex: new Map<string, AiToolSummary>(),
         hasMore: postPage.has_next,
         nextPage: page + 1,
@@ -1714,9 +1838,9 @@ function GalleryPage({
     }
 
     async function loadMyApps() {
-      const postPage = await fetchMyApplications({ page, size: 20 })
+      const postPage = await fetchMyLikedPosts({ page, size: 20 })
       return {
-        posts: postPage.items.filter((post) => workMatchesKeyword(post, new Map(), activeQuery)),
+        posts: postPage.items.filter((post) => isWorkPost(post) && !isAiSkillPost(post) && workMatchesKeyword(post, new Map(), activeQuery)),
         publicWorkIndex: new Map<string, AiToolSummary>(),
         hasMore: postPage.has_next,
         nextPage: page + 1,
@@ -1736,8 +1860,15 @@ function GalleryPage({
     }
 
     async function loadCategory() {
-      const galleryTag = galleryChannelGalleryTag[channel as GalleryWorkChannel]
-      const toolPage = await fetchAiTools({ gallery_tag: galleryTag, page, size: 50 })
+      const selectedCategory = categoryDirectory.categories.find((item) => item.name === channel)
+      if (!selectedCategory) return {
+        posts: [],
+        publicWorkIndex: new Map<string, AiToolSummary>(),
+        hasMore: false,
+        nextPage: page + 1,
+      }
+      const galleryTag = selectedCategory.id as AiToolGalleryTag
+      const toolPage = await fetchAiTools({ gallery_tag: galleryTag, page, size: 20 })
       const publicWorkIndex = indexPublicPublishedWorks(toolPage.items)
       const publicTools = Array.from(publicWorkIndex.values())
       const details = await Promise.allSettled(publicTools.map((tool) => fetchPostDetail(String(tool.post_public_id ?? tool.postPublicId ?? tool.post_id))))
@@ -1787,7 +1918,12 @@ function GalleryPage({
           loadingMore: false,
         })))
       })
-  }, [activeChannel, authReady, currentUser, isFeatured, isMyApps, query])
+  }, [activeChannel, authReady, categoryDirectory.categories, currentUser, isFeatured, isMyApps, query])
+
+  useEffect(() => {
+    if (availableChannels.includes(activeChannel)) return
+    setActiveChannel('推荐')
+  }, [activeChannel, availableChannels])
 
   useEffect(() => {
     if (!isMyApps || !authReady || currentUser) return
@@ -1819,7 +1955,7 @@ function GalleryPage({
     document.title = mode === 'featured'
       ? '精选 - Aha！灵光一现'
       : mode === 'my-apps'
-        ? '我的应用 - Aha！灵光一现'
+        ? '收藏 - Aha！灵光一现'
         : 'Aha！灵光一现'
   }, [mode])
 
@@ -1831,9 +1967,38 @@ function GalleryPage({
   useAhaSurfaceInfiniteScroll(!activeState.loading && !activeState.loadingMore && activeState.hasMore, loadMorePosts)
 
   useEffect(() => {
-    if (mode !== 'home' || activeState.loading) return
+    if (mode !== 'home' || activeChannel !== '推荐' || activeState.loading) return
     restoreSurfaceScrollPosition('aha:home-scroll-top')
-  }, [activeState.loading, mode, visiblePosts.length])
+  }, [activeChannel, activeState.loading, mode, visiblePosts.length])
+
+  useEffect(() => {
+    if (
+      mode !== 'home'
+      || activeChannel === '推荐'
+      || pendingHomeExploreChannelRef.current !== activeChannel
+    ) return undefined
+
+    const exploreSection = homeExploreRef.current
+    if (!exploreSection) return undefined
+    pendingHomeExploreChannelRef.current = null
+    const frame = window.requestAnimationFrame(() => {
+      const surface = exploreSection.closest<HTMLElement>('.aha-main-surface')
+      if (!surface) {
+        exploreSection.scrollIntoView({ behavior: 'smooth', block: 'start' })
+        return
+      }
+      const toolbar = surface.querySelector<HTMLElement>('.aha-gallery-toolbar')
+      const sectionTop = surface.scrollTop
+        + exploreSection.getBoundingClientRect().top
+        - surface.getBoundingClientRect().top
+      const stickyOffset = (toolbar?.getBoundingClientRect().height ?? 0) + 14
+      surface.scrollTo({
+        top: Math.max(0, sectionTop - stickyOffset),
+        behavior: 'smooth',
+      })
+    })
+    return () => window.cancelAnimationFrame(frame)
+  }, [activeChannel, activeState.loading, homeCuratedPosts.length, mode, visiblePosts.length])
 
   function retryActiveChannel() {
     loadPosts(activeChannel, 0, false)
@@ -1841,6 +2006,11 @@ function GalleryPage({
 
   function handleChannelClick(channel: GalleryChannel) {
     setActiveChannel(channel)
+    if (mode === 'home' && channel !== '推荐' && !query.trim()) {
+      pendingHomeExploreChannelRef.current = channel
+    } else {
+      pendingHomeExploreChannelRef.current = null
+    }
     const state = channelStates[channel]
     if (state?.loaded || state?.loading) return
     loadPosts(channel, 0, false)
@@ -1852,8 +2022,48 @@ function GalleryPage({
     window.requestAnimationFrame(() => mobileSearchTriggerRef.current?.focus())
   }
 
+  const showHomeEditorial = useHomeEditorial && homeCuratedPosts.length > 0
+  const activeListFeedback = activeState.error ? (
+    <ErrorState error={activeState.error} retry={retryActiveChannel} />
+  ) : !activeState.loading && visiblePosts.length === 0 && !activeState.hasMore && !activeState.loadingMore ? (
+    <EmptyState
+      className={isFeatured ? 'aha-featured-empty' : undefined}
+      icon={isFeatured ? <Sparkles size={26} /> : <Compass size={26} />}
+      title={isFeatured ? '暂时还没有精选作品' : isMyApps && activeChannel === '推荐' ? '还没有收藏应用' : activeChannel === '推荐' ? '还没有找到作品' : '此分类暂时还没有作品哦'}
+      body={isFeatured ? '管理员精选的 AI 工具会显示在这里。' : isMyApps && activeChannel === '推荐' ? '去广场看看，收藏的应用会出现在这里。' : activeChannel === '推荐' ? '换个关键词，或者先发布一个自己的 AI 作品。' : undefined}
+      action={isFeatured ? undefined : isMyApps ? <AhaLink href="/" className="aha-primary-link aha-empty-create-link">去广场</AhaLink> : <AhaLink href="/create" className="aha-primary-link aha-empty-create-link">去创作</AhaLink>}
+    />
+  ) : null
+  const galleryToolbar = (
+    <div className="aha-gallery-toolbar">
+      <nav className="aha-channel-row" aria-label="作品频道">
+        {availableChannels.map((channel) => (
+          <button
+            className={activeChannel === channel ? 'is-active' : ''}
+            type="button"
+            aria-pressed={activeChannel === channel}
+            onClick={() => handleChannelClick(channel)}
+            key={channel}
+          >
+            {channel}
+          </button>
+        ))}
+      </nav>
+      <form
+        className="aha-search aha-desktop-gallery-search"
+        onSubmit={(event) => {
+          event.preventDefault()
+          loadPosts(activeChannel, 0, false)
+        }}
+      >
+        <input value={query} onChange={(event) => setQuery(event.currentTarget.value)} placeholder="搜索作品" />
+        <button type="submit" aria-label="搜索作品"><Search size={17} /></button>
+      </form>
+    </div>
+  )
+
   return (
-    <section className={`aha-page aha-gallery-page${isMyApps ? ' is-my-apps' : ''}`}>
+    <section ref={galleryPageRef} className={`aha-page aha-gallery-page${mode === 'home' ? ' is-home' : ''}${isMyApps ? ' is-my-apps' : ''}`}>
       <div className={`aha-mobile-gallery-topbar ${mobileSearchOpen ? 'is-search-open' : ''}`}>
         <AhaLink
           href={currentUser ? '/profile' : '/login'}
@@ -1866,7 +2076,7 @@ function GalleryPage({
             {currentUser ? (
               <span className="aha-mobile-profile-balance" aria-label={`灵感余额 ${currentUser.lycheeCount}`}>
                 <img src="/inspiration.svg" alt="" aria-hidden="true" />
-                <span className="aha-user-balance-number">{currentUser.lycheeCount.toLocaleString('zh-CN')}</span>
+                <span className="aha-user-balance-number aha-inspiration-number">{currentUser.lycheeCount.toLocaleString('zh-CN')}</span>
               </span>
             ) : null}
           </span>
@@ -1915,58 +2125,57 @@ function GalleryPage({
           </button>
         </form>
       </div>
-      <div className="aha-gallery-toolbar">
-        <nav className="aha-channel-row" aria-label="作品频道">
-          {availableChannels.map((channel) => (
-            <button
-              className={activeChannel === channel ? 'is-active' : ''}
-              type="button"
-              aria-pressed={activeChannel === channel}
-              onClick={() => handleChannelClick(channel)}
-              key={channel}
-            >
-              {channel}
-            </button>
-          ))}
-        </nav>
-        <form
-          className="aha-search aha-desktop-gallery-search"
-          onSubmit={(event) => {
-            event.preventDefault()
-            loadPosts(activeChannel, 0, false)
-          }}
-        >
-          <input value={query} onChange={(event) => setQuery(event.currentTarget.value)} placeholder="搜索作品" />
-          <button type="submit" aria-label="搜索作品"><Search size={17} /></button>
-        </form>
-      </div>
+      {galleryToolbar}
 
-      {activeState.loading ? <LoadingState label="正在加载作品" /> : null}
-      {activeState.error ? <ErrorState error={activeState.error} retry={retryActiveChannel} /> : null}
-      {!activeState.loading && !activeState.error && visiblePosts.length === 0 && !activeState.hasMore && !activeState.loadingMore ? (
-        <EmptyState
-          className={isFeatured ? 'aha-featured-empty' : undefined}
-          icon={isFeatured ? <Sparkles size={26} /> : <Compass size={26} />}
-          title={isFeatured ? '暂时还没有精选作品' : isMyApps && activeChannel === '推荐' ? '还没有收藏应用' : activeChannel === '推荐' ? '还没有找到作品' : '此分类暂时还没有作品哦'}
-          body={isFeatured ? '管理员精选的 AI 工具会显示在这里。' : isMyApps && activeChannel === '推荐' ? '去广场看看，收藏的应用会出现在这里。' : activeChannel === '推荐' ? '换个关键词，或者先发布一个自己的 AI 作品。' : undefined}
-          action={isFeatured ? undefined : isMyApps ? <AhaLink href="/" className="aha-primary-link aha-empty-create-link">去广场</AhaLink> : <AhaLink href="/create" className="aha-primary-link aha-empty-create-link">去创作</AhaLink>}
-        />
+      {categoryDirectory.error ? (
+        <div className="aha-gallery-category-error">
+          <span>{toUserError(categoryDirectory.error).message}</span>
+          <button type="button" onClick={categoryDirectory.retry}>重试</button>
+        </div>
       ) : null}
-      <section className="aha-work-grid" aria-label={mode === 'home' ? '广场内容' : '作品列表'}>
-        {workColumns.map((column, columnIndex) => (
-          <div className="aha-work-column" aria-label={`作品列表第 ${columnIndex + 1} 列`} key={columnIndex}>
-            {column.map((item) => (
-              <WorkCard
-                currentUser={currentUser}
-                post={item.post}
-                index={item.index}
-                key={postId(item.post)}
-                openDetailInCurrentPage={openDetailInCurrentPage}
-              />
-            ))}
-          </div>
-        ))}
-      </section>
+
+      {activeState.loading && mode !== 'home' ? <LoadingState label="正在加载作品" /> : null}
+      {!showHomeEditorial ? activeListFeedback : null}
+      {showHomeEditorial ? (
+        <HomeRecommendationLayout
+          posts={homeCuratedPosts}
+          explorePosts={homeExplorePosts}
+          exploreFallback={activeListFeedback}
+          exploreLoading={activeChannel !== '推荐' && activeState.loading}
+          exploreSectionRef={homeExploreRef}
+          getPostKey={postId}
+          renderCard={(post, index, variant) => (
+            <WorkCard
+              currentUser={currentUser}
+              post={post}
+              index={index}
+              variant={variant}
+              openDetailInCurrentPage={openDetailInCurrentPage}
+            />
+          )}
+        />
+      ) : (
+        <section
+          className="aha-work-grid"
+          style={{ '--aha-gallery-column-count': columnCount } as CSSProperties}
+          aria-label={mode === 'home' ? '广场内容' : '作品列表'}
+        >
+          {workColumns.map((column, columnIndex) => (
+            <div className="aha-work-column" aria-label={`作品列表第 ${columnIndex + 1} 列`} key={columnIndex}>
+              {column.map((item) => (
+                <WorkCard
+                  currentUser={currentUser}
+                  post={item.post}
+                  index={item.index}
+                  key={postId(item.post)}
+                  creatorBadgeIcon={isMyApps}
+                  openDetailInCurrentPage={openDetailInCurrentPage}
+                />
+              ))}
+            </div>
+          ))}
+        </section>
+      )}
       {activeState.loadingMore ? <p className="aha-load-more">正在加载更多...</p> : null}
     </section>
   )
@@ -1976,11 +2185,15 @@ function WorkCard({
   currentUser,
   post,
   index,
+  variant,
+  creatorBadgeIcon = false,
   openDetailInCurrentPage = false,
 }: {
   currentUser: AhaUser | null
   post: ApiPost
   index: number
+  variant?: HomeGalleryCardVariant
+  creatorBadgeIcon?: boolean
   openDetailInCurrentPage?: boolean
 }) {
   const cover = postCover(post)
@@ -1994,7 +2207,7 @@ function WorkCard({
   return (
     <AhaLink
       href={requiresLogin ? '/login' : href}
-      className={`aha-work-card tone-${index % 5}`}
+      className={`aha-work-card tone-${index % 5}${variant ? ` is-home-${variant}` : ''}`}
       target={!openDetailInCurrentPage && !isDemand && currentUser ? '_blank' : undefined}
       rel={!openDetailInCurrentPage && !isDemand && currentUser ? 'noreferrer' : undefined}
       onClick={() => {
@@ -2017,18 +2230,28 @@ function WorkCard({
         )}
       </div>
       <div className="aha-work-card-content">
-        <h2>{postTitle(post)}</h2>
-        <footer>
-          <span className="aha-work-author">
-            <Avatar src={postAuthorAvatar(post)} name={postAuthor(post)} className="aha-mini-avatar" />
-            <em>{postAuthor(post)}</em>
+        {variant === 'featured' ? (
+          <div className="aha-home-card-title-row">
+            <h2>{postTitle(post)}</h2>
             {canRemix ? <RemixAvailabilityBadge /> : null}
-          </span>
-          <span className="aha-work-card-metrics">
-            <LycheeMetric value={totalConsumedLychee ?? 0} />
-            <span title="评论数"><MessageCircle size={15} /> {numberLabel(post.comment_count)}</span>
-          </span>
-        </footer>
+          </div>
+        ) : <h2>{postTitle(post)}</h2>}
+        {variant !== 'featured' ? (
+          <footer>
+            <span className="aha-work-author">
+              <Avatar src={postAuthorAvatar(post)} name={postAuthor(post)} className="aha-mini-avatar" />
+              <em>{postAuthor(post)}</em>
+              {postAuthorIsCertifiedCreator(post) ? (
+                <CreatorCertificationBadge variant={variant || creatorBadgeIcon ? 'icon' : 'label'} />
+              ) : null}
+              {canRemix ? <RemixAvailabilityBadge /> : null}
+            </span>
+            <span className="aha-work-card-metrics">
+              <LycheeMetric value={totalConsumedLychee ?? 0} />
+              <span title="评论数"><MessageCircle size={15} /> {numberLabel(post.comment_count)}</span>
+            </span>
+          </footer>
+        ) : null}
       </div>
     </AhaLink>
   )
@@ -2037,6 +2260,7 @@ function WorkCard({
 function WorkDetailPage({
   postIdValue,
   highlightedCommentId,
+  shareId = '',
   returnHref = '/',
   currentUser,
   authReady,
@@ -2047,6 +2271,7 @@ function WorkDetailPage({
 }: {
   postIdValue: string
   highlightedCommentId?: string | null
+  shareId?: string
   returnHref?: string
   currentUser: AhaUser | null
   authReady: boolean
@@ -2067,19 +2292,22 @@ function WorkDetailPage({
   const [likeBusy, setLikeBusy] = useState(false)
   const [commentLikeBusyIds, setCommentLikeBusyIds] = useState<Set<string>>(() => new Set())
   const [activeReplyId, setActiveReplyId] = useState('')
-  const [replySubmittingId, setReplySubmittingId] = useState('')
   const [activeHighlightCommentId, setActiveHighlightCommentId] = useState(highlightedCommentId ?? '')
+  const [usageSession, setUsageSession] = useState<AiToolAccessSession | null>(null)
+  const [sharedExperience, setSharedExperience] = useState<{ shareId: string; renderUrl: string } | null>(null)
+  const [experienceLoading, setExperienceLoading] = useState(false)
+  const [experienceOpening, setExperienceOpening] = useState(false)
+  const [experienceError, setExperienceError] = useState<string | UserError>('')
+  const [experienceRetry, setExperienceRetry] = useState(0)
   const [skillUsing, setSkillUsing] = useState(false)
   const [remixCreating, setRemixCreating] = useState(false)
-  const [usageSession, setUsageSession] = useState<AiToolAccessSession | null>(null)
-  const [usageSessionLoading, setUsageSessionLoading] = useState(false)
-  const [usageSessionError, setUsageSessionError] = useState('')
-  const [usageSessionRetry, setUsageSessionRetry] = useState(0)
-  const [usageIframe, setUsageIframe] = useState<HTMLIFrameElement | null>(null)
   const [previewViewport, setPreviewViewport] = useState<WorkPreviewViewport>('desktop')
   const remixRequestIdRef = useRef('')
   const remixWorkspaceIdRef = useRef('')
-  const usageSessionRequestRef = useRef<{ toolId: string; promise: Promise<AiToolAccessSession> } | null>(null)
+  const experienceRequestRef = useRef<{
+    key: string
+    promise: Promise<{ session: AiToolAccessSession | null; shared: { shareId: string; renderUrl: string } | null }>
+  } | null>(null)
   const mobileWorkspace = useMobileWorkspaceViewport()
   const pendingContentType = post ? postContentType(post) : ''
   const pendingRenderUrl = post ? workRenderUrl(post) : ''
@@ -2139,54 +2367,71 @@ function WorkDetailPage({
 
   useEffect(() => {
     setUsageSession(null)
-    setUsageSessionError('')
-    setUsageIframe(null)
-    if (!authReady || !currentUser || !pendingToolId) {
-      setUsageSessionLoading(false)
+    setSharedExperience(null)
+    setExperienceError('')
+    if (!authReady || !pendingToolId || (!shareId && !currentUser)) {
+      setExperienceLoading(false)
       return undefined
     }
+
+    if (!shareId) {
+      const retainedSession = readWorkHistorySession(postIdValue, pendingToolId)
+      if (retainedSession) {
+        setUsageSession(retainedSession)
+        setExperienceLoading(false)
+        return undefined
+      }
+    }
+
     let alive = true
-    setUsageSessionLoading(true)
-    const request = usageSessionRequestRef.current?.toolId === pendingToolId
-      ? usageSessionRequestRef.current
-      : { toolId: pendingToolId, promise: createAiToolAccessSession(pendingToolId) }
-    usageSessionRequestRef.current = request
+    setExperienceLoading(true)
+    const requestKey = shareId
+      ? `share:${shareId}:${currentUser?.id ?? 'anonymous'}:${experienceRetry}`
+      : `normal:${postIdValue}:${pendingToolId}:${currentUser?.id ?? ''}:${experienceRetry}`
+    const existingRequest = experienceRequestRef.current?.key === requestKey
+      ? experienceRequestRef.current
+      : null
+    const request = existingRequest ?? {
+      key: requestKey,
+      promise: shareId
+        ? (async () => {
+            const share = await fetchToolStateShare(shareId)
+            let renderUrl = share.renderUrl || share.directUrl || ''
+            if (currentUser) {
+              try {
+                const access = await createToolShareAccessSession(shareId)
+                renderUrl = access.directUrl || renderUrl
+              } catch (reason) {
+                if (!renderUrl) throw reason
+              }
+            }
+            if (!renderUrl) throw new Error('TOOL_SHARE_RENDER_URL_MISSING')
+            return { session: null, shared: { shareId, renderUrl } }
+          })()
+        : createAiToolAccessSession(pendingToolId).then((session) => ({ session, shared: null })),
+    }
+    experienceRequestRef.current = request
     request.promise
-      .then((session) => {
+      .then((result) => {
         if (!alive) return
-        setUsageSession(session)
+        setUsageSession(result.session)
+        setSharedExperience(result.shared)
+        if (result.session) writeWorkHistorySession(postIdValue, result.session)
       })
       .catch((reason) => {
         if (!alive) return
-        const status = getApiErrorStatus(reason)
-        const code = getApiErrorCode(reason)
-        setUsageSessionError(status === 401 || code === 'UNAUTHORIZED'
-          ? '登录状态已失效，请重新登录。'
-          : '体验会话创建失败，请稍后重试。')
+        setExperienceError(toUserError(reason, shareId
+          ? '分享状态读取失败，请稍后重试'
+          : '体验会话创建失败，请稍后重试'))
       })
       .finally(() => {
-        if (usageSessionRequestRef.current === request) usageSessionRequestRef.current = null
-        if (alive) setUsageSessionLoading(false)
+        if (experienceRequestRef.current === request) experienceRequestRef.current = null
+        if (alive) setExperienceLoading(false)
       })
     return () => {
       alive = false
     }
-  }, [authReady, currentUser?.id, pendingToolId, postIdValue, usageSessionRetry])
-
-  useEffect(() => {
-    if (!usageSession) return undefined
-    const expiresIn = new Date(usageSession.expiresAt).getTime() - Date.now()
-    if (!Number.isFinite(expiresIn) || expiresIn <= 0) {
-      setUsageSession(null)
-      setUsageSessionError('本次体验会话已过期，请重新尝试。')
-      return undefined
-    }
-    const timer = window.setTimeout(() => {
-      setUsageSession(null)
-      setUsageSessionError('本次体验会话已过期，请重新尝试。')
-    }, Math.min(expiresIn + 250, 2_147_000_000))
-    return () => window.clearTimeout(timer)
-  }, [usageSession])
+  }, [authReady, currentUser?.id, experienceRetry, pendingToolId, postIdValue, shareId])
 
   useEffect(() => {
     setActiveHighlightCommentId(highlightedCommentId ?? '')
@@ -2202,6 +2447,7 @@ function WorkDetailPage({
   }, [activeHighlightCommentId, comments, commentsLoading])
 
   if (loading) return <LoadingState label="正在打开作品" />
+  if (error && toUserError(error).code === 'AI_SKILL_RETIRED') return <RetiredSkillPage />
   if (error) return <ErrorState error={error} retry={loadDetail} />
   if (!post) return <EmptyState icon={<Code2 size={26} />} title="作品不存在" body="这个作品可能已经被删除或还在审核中。" />
 
@@ -2213,29 +2459,54 @@ function WorkDetailPage({
   const aiSkill = postAiSkill(activePost)
   const skillReadmeMd = sourceStringField(aiSkill, 'readme_md', 'readmeMd')
   const runtimeToolId = workAiToolId(activePost, renderUrl)
-  const experienceRenderUrl = activeContentType === 'AI_TOOL' ? usageSession?.renderUrl ?? '' : renderUrl
+  const experienceRenderUrl = activeContentType === 'AI_TOOL'
+    ? sharedExperience?.renderUrl || usageSession?.renderUrl || ''
+    : renderUrl
+  const stateSharingAvailable = postStateSharingAvailable(activePost)
   const remixIdentity = workRemixIdentity(activePost, renderUrl)
   const totalConsumedLychee = postTotalConsumedLychee(activePost)
   const allowRemix = postAllowRemix(activePost)
   const remixAvailable = postRemixAvailable(activePost)
-  const canRemix = Boolean(allowRemix && remixAvailable && remixIdentity)
-  const canShareUsageSnapshot = Boolean(
-    postUsageSnapshotAvailable(activePost)
-      && usageSession
-      && usageIframe
-      && !isToolAccessSessionExpired(usageSession),
-  )
+  const canRemix = Boolean(!shareId && allowRemix && remixAvailable && remixIdentity)
   const remixedFrom = postRemixedFrom(activePost)
   const author = postAuthor(activePost)
   const authorAvatar = postAuthorAvatar(activePost)
   const authorIsCertifiedCreator = postAuthorIsCertifiedCreator(activePost)
   const description = postDescription(activePost)
-  const workLocked = authReady && !currentUser
+  const workLocked = !shareId && authReady && !currentUser
+  const shareError = experienceError ? toUserError(experienceError) : null
+  const shareRequiresLogin = Boolean(
+    shareId
+    && !currentUser
+    && shareError
+    && (shareError.status === 401 || ['UNAUTHORIZED', 'AUTH_REQUIRED'].includes(shareError.code)),
+  )
+
+  if (isSkillPost) {
+    return <RetiredSkillPage />
+  }
 
   function openWorkLogin() {
     const returnTo = `${window.location.pathname}${window.location.search}${window.location.hash}`
     prepareAuthRedirect(returnTo, '请先登录')
     navigate('/login')
+  }
+
+  async function openFreshExperience() {
+    if (!requireAuth('登录后才能体验作品') || !runtimeToolId || experienceOpening) return
+    const nextWindow = window.open('', '_blank')
+    setExperienceOpening(true)
+    try {
+      const session = await createAiToolAccessSession(runtimeToolId)
+      writeWorkHistorySession(postIdValue, session)
+      if (nextWindow) nextWindow.location.href = session.renderUrl
+      else window.location.href = session.renderUrl
+    } catch (reason) {
+      nextWindow?.close()
+      showNotice(toUserError(reason, '体验会话创建失败，请稍后重试'), 'error')
+    } finally {
+      setExperienceOpening(false)
+    }
   }
 
   async function toggleLike() {
@@ -2258,16 +2529,20 @@ function WorkDetailPage({
     }
   }
 
-  async function submitComment(body: string) {
+  async function submitComment(input: WorkCommentSubmitInput) {
     if (!requireAuth('登录后才能评论作品')) return false
     try {
-      const created = await createPostComment(routePostId, { body })
+      const created = await createPostComment(routePostId, {
+        body: input.body,
+        images: input.images,
+        attachedToolId: input.attachedToolId,
+      })
       if (created) setComments((current) => [mapComment(created), ...current])
       setPost({ ...activePost, comment_count: (activePost.comment_count ?? 0) + 1 })
       showNotice('评论已发布')
       return true
     } catch (err) {
-      showNotice(toUserError(err, '评论失败'), 'error')
+      showNotice(commentUserError(err), 'error')
       return false
     }
   }
@@ -2311,17 +2586,14 @@ function WorkDetailPage({
     setActiveReplyId(comment.id)
   }
 
-  async function submitReply(comment: AhaComment, body: string) {
+  async function submitReply(comment: AhaComment, input: WorkCommentSubmitInput) {
     if (!requireAuth('登录后才能回复评论')) return false
-    if (!body) {
-      showNotice('先写一点回复内容')
-      return false
-    }
 
-    setReplySubmittingId(comment.id)
     try {
       const created = await createPostComment(routePostId, {
-        body,
+        body: input.body,
+        images: input.images,
+        attachedToolId: input.attachedToolId,
         parentId: comment.id,
         replyToUserId: comment.authorId,
         replyToNickname: comment.author,
@@ -2336,15 +2608,13 @@ function WorkDetailPage({
       showNotice('回复已发布')
       return true
     } catch (err) {
-      showNotice(toUserError(err, '回复失败'), 'error')
+      showNotice(commentUserError(err), 'error')
       return false
-    } finally {
-      setReplySubmittingId('')
     }
   }
 
   async function copyShareLink() {
-    const url = `${window.location.origin}/works/${encodeURIComponent(routePostId)}`
+    const url = `${window.location.origin}/works/${encodeURIComponent(routePostId)}${shareId ? `?shareId=${encodeURIComponent(shareId)}` : ''}`
     try {
       await navigator.clipboard.writeText(buildPostShareText(postTitle(activePost), url))
       showNotice('分享内容已复制')
@@ -2510,33 +2780,48 @@ function WorkDetailPage({
             </section>
           ) : (
             <div className={`aha-work-preview-section is-${previewViewport}`}>
+              {shareId ? (
+                <div className="aha-shared-readonly-banner">
+                  <span>正在查看固定版本，此状态只读。</span>
+                  <button
+                    type="button"
+                    onClick={() => navigate(`/works/${encodeURIComponent(routePostId)}`)}
+                  >
+                    查看原应用 / 重新体验
+                  </button>
+                </div>
+              ) : null}
               <ResizableWorkPreviewFrame
                 viewport={previewViewport}
-                className={`aha-work-frame-wrap${workLocked ? ' is-auth-locked' : ''}`}
+                className={`aha-work-frame-wrap${workLocked || shareRequiresLogin ? ' is-auth-locked' : ''}`}
               >
-                {workLocked ? (
+                {workLocked || shareRequiresLogin ? (
                   <WorkAuthLock onLogin={openWorkLogin} />
-                ) : activeContentType === 'AI_TOOL' && usageSessionLoading ? (
-                  <div className="aha-work-auth-pending">正在创建安全体验会话</div>
-                ) : activeContentType === 'AI_TOOL' && usageSessionError ? (
+                ) : experienceLoading ? (
+                  <div className="aha-work-auth-pending">{shareId ? '正在恢复分享状态' : '正在创建体验会话'}</div>
+                ) : experienceError ? (
                   <div className="aha-frame-empty">
                     <AlertCircle size={34} />
-                    <span>{usageSessionError}</span>
-                    <button type="button" onClick={() => setUsageSessionRetry((current) => current + 1)}>重新尝试</button>
+                    <span>{toUserError(experienceError).message}</span>
+                    <UserErrorMeta errorId={toUserError(experienceError).errorId} />
+                    <button type="button" onClick={() => setExperienceRetry((current) => current + 1)}>重新尝试</button>
                   </div>
-                ) : authReady ? (
+                ) : authReady && experienceRenderUrl ? (
                   <WorkPreviewFrame
                     src={experienceRenderUrl}
                     title={`${postTitle(post)} 作品预览`}
                     contentType={activeContentType}
-                    toolId={usageSession?.toolId || runtimeToolId}
-                    canUseRuntime
+                    toolId={runtimeToolId}
+                    canUseRuntime={!shareId}
+                    usageSessionId={usageSession?.usageSessionId}
+                    stateSharingEnabled={stateSharingAvailable}
+                    sharedShareId={shareId}
+                    readOnly={Boolean(shareId)}
                     showNotice={showNotice}
                     refreshCurrentUser={refreshCurrentUser}
-                    onIframeChange={setUsageIframe}
                   />
                 ) : (
-                  <div className="aha-work-auth-pending">正在确认登录状态</div>
+                  <div className="aha-work-auth-pending">{authReady ? '作品暂时无法体验' : '正在确认登录状态'}</div>
                 )}
               </ResizableWorkPreviewFrame>
             </div>
@@ -2562,14 +2847,14 @@ function WorkDetailPage({
                   <span className="aha-author-identity">
                     <span className="aha-author-name-line">
                       <strong>{author}</strong>
-                      {authorIsCertifiedCreator ? <CreatorCertificationBadge /> : null}
+                      {authorIsCertifiedCreator ? <CreatorCertificationBadge variant="icon" showTooltip /> : null}
                     </span>
                   </span>
                 </div>
                 <time className="aha-work-author-date" dateTime={post.created_at}>{dateLabel(post.created_at)}</time>
               </div>
             </div>
-            <div className="aha-work-sticky-controls">
+            <div className={`aha-work-sticky-controls${canRemix ? '' : ' has-no-remix-composer'}`}>
               <section className="aha-work-actions" aria-label="作品互动">
                 <div className="aha-work-primary-actions">
                   <button
@@ -2587,15 +2872,15 @@ function WorkDetailPage({
                     <Share2 size={19} />
                     <span>分享</span>
                   </button>
-                  {isSkillPost ? (
+                  {activeContentType === 'AI_TOOL' ? (
                     <button
-                      className="aha-experience-button"
+                      className="aha-visit-button"
                       type="button"
-                      disabled={skillUsing}
-                      onClick={!currentUser ? openWorkLogin : () => void startSkillUsage()}
+                      disabled={!runtimeToolId || experienceOpening}
+                      onClick={() => void openFreshExperience()}
                     >
-                      {!currentUser ? <LogIn size={18} /> : mobileWorkspace ? <Monitor size={18} /> : <Sparkles size={18} />}
-                      <span>{!currentUser ? '登录 / 注册' : mobileWorkspace ? '电脑端使用' : skillUsing ? '创建中' : '使用 Skill'}</span>
+                      <ExternalLink size={18} />
+                      <span>{experienceOpening ? '正在创建新会话' : shareId ? '重新体验' : '在新页体验'}</span>
                     </button>
                   ) : (
                     <a
@@ -2615,14 +2900,6 @@ function WorkDetailPage({
                     </a>
                   )}
                 </div>
-                {canShareUsageSnapshot ? (
-                  <PageSnapshotShareControl
-                    iframe={usageIframe}
-                    session={usageSession}
-                    title={postTitle(activePost)}
-                    enabled
-                  />
-                ) : null}
               </section>
               {canRemix && remixIdentity ? (
                 <RemixPromptComposer
@@ -2632,10 +2909,11 @@ function WorkDetailPage({
                   onError={showRemixError}
                 />
               ) : null}
-              <CommentComposer
+              <WorkCommentComposer
                 currentUser={currentUser}
                 placeholder="说说你的想法"
-                onEmpty={() => showNotice('先写一点评论内容')}
+                onEmpty={() => showNotice('请输入文字或添加附件')}
+                onNotice={(message) => showNotice(message, 'error')}
                 onSubmit={submitComment}
               />
             </div>
@@ -2645,14 +2923,14 @@ function WorkDetailPage({
               </header>
               {commentsLoading ? <p className="aha-comments-hint">正在加载评论...</p> : null}
               {comments.map((comment) => (
-                <CommentItem
+                <WorkCommentItem
                   activeReplyId={activeReplyId}
                   comment={comment}
                   commentLikeBusyIds={commentLikeBusyIds}
                   currentUser={currentUser}
                   highlightedCommentId={activeHighlightCommentId}
                   key={comment.id}
-                  replySubmittingId={replySubmittingId}
+                  onNotice={(message) => showNotice(message, 'error')}
                   onOpenReply={openReplyComposer}
                   onSubmitReply={submitReply}
                   onToggleLike={toggleCommentLike}
@@ -2682,109 +2960,16 @@ function WorkAuthLock({ onLogin }: { onLogin: () => void }) {
   )
 }
 
-function CommentItem({
-  comment,
-  activeReplyId = '',
-  commentLikeBusyIds,
-  currentUser,
-  depth = 0,
-  highlightedCommentId = '',
-  replySubmittingId = '',
-  onOpenReply,
-  onSubmitReply,
-  onToggleLike,
-}: {
-  comment: AhaComment
-  activeReplyId?: string
-  commentLikeBusyIds?: Set<string>
-  currentUser?: AhaUser | null
-  depth?: number
-  highlightedCommentId?: string
-  replySubmittingId?: string
-  onOpenReply?: (comment: AhaComment) => void
-  onSubmitReply?: (comment: AhaComment, body: string) => Promise<boolean>
-  onToggleLike?: (comment: AhaComment) => void
-}) {
-  const [replyText, setReplyText] = useState('')
-  const targetReplyIndex = comment.replies.findIndex((reply) => reply.id === highlightedCommentId)
-  const visibleReplyCount = Math.max(3, targetReplyIndex + 1)
-  const visibleReplies = depth >= 2 ? [] : comment.replies.slice(0, visibleReplyCount)
-  const replyActive = activeReplyId === comment.id
-  const replySubmitting = replySubmittingId === comment.id
-  const likeBusy = commentLikeBusyIds?.has(comment.id) ?? false
-  const isHighlighted = comment.id === highlightedCommentId
-
-  useEffect(() => {
-    if (!replyActive) setReplyText('')
-  }, [replyActive])
-
+function RetiredSkillPage() {
   return (
-    <article id={`comment-${comment.id}`} className={`aha-comment${depth ? ' is-reply' : ''}${isHighlighted ? ' is-highlighted' : ''}`}>
-      <Avatar src={comment.authorAvatarUrl} name={comment.author} />
+    <section className="aha-page aha-retired-skill-page">
       <div>
-        <header>
-          <strong>{comment.author}</strong>
-        </header>
-        <p>{comment.body}</p>
-        <footer className="aha-comment-actions">
-          <span>{comment.date}</span>
-          <button
-            className={comment.likedByMe ? 'is-active' : ''}
-            type="button"
-            aria-label="点赞"
-            disabled={likeBusy}
-            onClick={() => onToggleLike?.(comment)}
-          >
-            <ThumbsUp size={14} />
-            <span>{numberLabel(comment.likes)}</span>
-          </button>
-          <button className="aha-reply-trigger" type="button" onClick={() => onOpenReply?.(comment)}>回复</button>
-        </footer>
-        {replyActive ? (
-          <form
-            className="aha-comment-composer aha-inline-reply"
-            onSubmit={async (event) => {
-              event.preventDefault()
-              const submitted = await onSubmitReply?.(comment, replyText.trim())
-              if (submitted) setReplyText('')
-            }}
-          >
-            <Avatar src={currentUser?.avatarUrl} name={currentUser?.name ?? '我'} />
-            <input
-              autoFocus
-              value={replyText}
-              onChange={(event) => setReplyText(event.currentTarget.value)}
-              placeholder={`回复 ${comment.author}`}
-            />
-            <button type="submit" disabled={replySubmitting}>{replySubmitting ? '发送中' : '发送'}</button>
-          </form>
-        ) : null}
-        {visibleReplies.length ? (
-          <div className="aha-replies">
-            {visibleReplies.map((reply) => (
-              <CommentItem
-                activeReplyId={activeReplyId}
-                comment={reply}
-                commentLikeBusyIds={commentLikeBusyIds}
-                currentUser={currentUser}
-                depth={depth + 1}
-                highlightedCommentId={highlightedCommentId}
-                key={reply.id}
-                replySubmittingId={replySubmittingId}
-                onOpenReply={onOpenReply}
-                onSubmitReply={onSubmitReply}
-                onToggleLike={onToggleLike}
-              />
-            ))}
-            {comment.replies.length > visibleReplies.length ? (
-              <button className="aha-replies-more" type="button">
-                共{comment.replies.length}条回复，点击查看
-              </button>
-            ) : null}
-          </div>
-        ) : null}
+        <Sparkles size={30} aria-hidden="true" />
+        <h1>该功能已下架</h1>
+        <p>Skills 已停止提供使用、购买、发布和二创，当前只支持 AI 应用。</p>
+        <AhaLink href="/">返回作品广场</AhaLink>
       </div>
-    </article>
+    </section>
   )
 }
 
@@ -3274,7 +3459,11 @@ function IdeaCard({ post }: { post: ApiPost }) {
         <h2>{postTitle(post)}</h2>
         <p>{postDescription(post) || '一个等待大家一起完善的需求。'}</p>
         <footer>
-          <span><Avatar src={postAuthorAvatar(post)} name={postAuthor(post)} className="aha-mini-avatar" /> {postAuthor(post)}</span>
+          <span>
+            <Avatar src={postAuthorAvatar(post)} name={postAuthor(post)} className="aha-mini-avatar" />
+            {postAuthor(post)}
+            {postAuthorIsCertifiedCreator(post) ? <CreatorCertificationBadge /> : null}
+          </span>
           <span title="收藏数"><Bookmark size={15} /> {numberLabel(post.like_count)}</span>
           <span><MessageCircle size={15} /> {numberLabel(post.comment_count)}</span>
         </footer>
@@ -3304,7 +3493,6 @@ function BrainstormDetail({
   const [comments, setComments] = useState<AhaComment[]>([])
   const [commentLikeBusyIds, setCommentLikeBusyIds] = useState<Set<string>>(() => new Set())
   const [activeReplyId, setActiveReplyId] = useState('')
-  const [replySubmittingId, setReplySubmittingId] = useState('')
   const [commentsLoadingMore, setCommentsLoadingMore] = useState(false)
   const [commentsHasMore, setCommentsHasMore] = useState(false)
   const [commentsNextPage, setCommentsNextPage] = useState(1)
@@ -3503,17 +3691,14 @@ function BrainstormDetail({
     setActiveReplyId(comment.id)
   }
 
-  async function submitReply(comment: AhaComment, body: string) {
+  async function submitReply(comment: AhaComment, input: WorkCommentSubmitInput) {
     if (!requireAuth('登录后才能回复评论')) return false
-    if (!body) {
-      showNotice('先写一点回复内容')
-      return false
-    }
 
-    setReplySubmittingId(comment.id)
     try {
       const created = await createPostComment(postId(activePost), {
-        body,
+        body: input.body,
+        images: input.images,
+        attachedToolId: input.attachedToolId,
         parentId: comment.id,
         replyToUserId: comment.authorId,
         replyToNickname: comment.author,
@@ -3524,10 +3709,8 @@ function BrainstormDetail({
       showNotice('回复已发布')
       return true
     } catch (err) {
-      showNotice(toUserError(err, '回复失败'), 'error')
+      showNotice(commentUserError(err), 'error')
       return false
-    } finally {
-      setReplySubmittingId('')
     }
   }
 
@@ -3564,6 +3747,7 @@ function BrainstormDetail({
           <div>
             <Avatar src={postAuthorAvatar(post)} name={postAuthor(post)} className="aha-mini-avatar" />
             <span>{postAuthor(post)}</span>
+            {postAuthorIsCertifiedCreator(post) ? <CreatorCertificationBadge /> : null}
             <span>{dateLabel(post.created_at)}</span>
           </div>
         </header>
@@ -3610,14 +3794,14 @@ function BrainstormDetail({
           onSubmit={submitComment}
         />
         {comments.map((comment) => (
-          <CommentItem
+          <WorkCommentItem
             activeReplyId={activeReplyId}
             comment={comment}
             commentLikeBusyIds={commentLikeBusyIds}
             currentUser={currentUser}
             highlightedCommentId={activeHighlightCommentId}
             key={comment.id}
-            replySubmittingId={replySubmittingId}
+            onNotice={(message) => showNotice(message, 'error')}
             onOpenReply={openReplyComposer}
             onSubmitReply={submitReply}
             onToggleLike={toggleCommentLike}
@@ -3697,6 +3881,10 @@ export function AhaApp() {
   const [unreadCount, setUnreadCount] = useState(0)
   const [notice, setNotice] = useState<NoticeState | null>(null)
   const [notificationOpen, setNotificationOpen] = useState(false)
+  const [authDialog, setAuthDialog] = useState<{ open: boolean; initialView: AuthDialogView }>({
+    open: false,
+    initialView: 'login',
+  })
   const [refreshingUser, setRefreshingUser] = useState(false)
   const refreshingUserRef = useRef(false)
   const unreadRequestIdRef = useRef(0)
@@ -3734,6 +3922,16 @@ export function AhaApp() {
       setRefreshingUser(false)
     }
   }, [showNotice])
+
+  useEffect(() => {
+    function handleAuthDialogRequest(event: Event) {
+      const detail = (event as CustomEvent<AuthDialogRequestDetail>).detail
+      setNotificationOpen(false)
+      setAuthDialog({ open: true, initialView: detail?.initialView === 'register' ? 'register' : 'login' })
+    }
+    window.addEventListener(AUTH_DIALOG_REQUEST_EVENT, handleAuthDialogRequest)
+    return () => window.removeEventListener(AUTH_DIALOG_REQUEST_EVENT, handleAuthDialogRequest)
+  }, [])
 
   useEffect(() => {
     let alive = true
@@ -3821,15 +4019,53 @@ export function AhaApp() {
     return false
   }, [currentUser, showNotice])
 
+  const closeAuthDialog = useCallback(() => {
+    setAuthDialog((current) => ({ ...current, open: false }))
+    if (window.location.pathname === '/login' || window.location.pathname === '/register') {
+      navigate('/', { replace: true })
+    }
+  }, [])
+
+  const handleAuthSuccess = useCallback(async (returnTo: string) => {
+    const user = await fetchMe({ force: true })
+    setCurrentUser(userFromApi(user))
+    setAuthReady(true)
+    setAuthDialog((current) => ({ ...current, open: false }))
+    void refreshUnread()
+
+    const currentLocation = `${window.location.pathname}${window.location.search}`
+    if (returnTo !== currentLocation) {
+      const replace = window.location.pathname === '/login' || window.location.pathname === '/register'
+      navigate(returnTo, { replace })
+    }
+  }, [refreshUnread])
+
+  const authRouteView: AuthDialogView | null = route.pathname === '/register'
+    ? 'register'
+    : route.pathname === '/login'
+      ? 'login'
+      : null
+  const authDialogOpen = Boolean(authRouteView) || authDialog.open
+  const authSuccessFallback = authRouteView ? '/' : `${route.pathname}${route.search}`
+
   const workMatch = route.pathname.match(/^\/works\/([^/]+)$/)
-  const snapshotMatch = route.pathname.match(/^\/snapshots\/([^/]+)$/)
   const legacyWorkMatch = route.pathname.match(/^\/memory\/page\/([^/]+)$/)
   const aiProjectEditorMatch = route.pathname.match(/^\/create\/projects\/([^/]+)\/editor$/)
   const isBrainstormCompose = route.pathname === '/brainstorm/new' || (route.pathname === '/brainstorm' && new URLSearchParams(route.search).get('compose') === '1')
   const brainstormMatch = isBrainstormCompose ? null : route.pathname.match(/^\/brainstorm\/([^/]+)$/)
 
   let content: ReactNode
-  if (route.pathname === '/') {
+  if (authRouteView) {
+    content = (
+      <GalleryPage
+        key="auth-background"
+        mode="home"
+        currentUser={currentUser}
+        openDetailInCurrentPage={mobileHomeViewport}
+      />
+    )
+  }
+  else if (route.pathname === '/') {
     content = (
       <GalleryPage
         key="home"
@@ -3851,17 +4087,16 @@ export function AhaApp() {
       />
     )
   }
-  else if (snapshotMatch) {
-    content = <ToolSnapshotPage snapshotId={decodeURIComponent(snapshotMatch[1])} />
-  }
   else if (workMatch || legacyWorkMatch) {
     const workSearchParams = new URLSearchParams(route.search)
     const highlightedCommentId = workSearchParams.get(HIGHLIGHT_COMMENT_PARAM)
+    const shareId = workSearchParams.get('shareId')?.trim() || ''
     const returnHref = workSearchParams.get('from') === 'create-earnings' ? '/create?view=earnings' : '/'
     content = (
       <WorkDetailPage
         postIdValue={decodeURIComponent((workMatch ?? legacyWorkMatch)?.[1] ?? '')}
         highlightedCommentId={highlightedCommentId}
+        shareId={shareId}
         returnHref={returnHref}
         currentUser={currentUser}
         authReady={authReady}
@@ -3903,7 +4138,7 @@ export function AhaApp() {
   } else if (route.pathname === '/activity' || route.pathname === '/aha') content = <AhaPage showNotice={showNotice} />
   else if (route.pathname === '/feedback') content = <FeedbackPage />
   else if (route.pathname === '/subscription') content = <SubscriptionPage />
-  else if (route.pathname === '/login' || route.pathname === '/register' || route.pathname.startsWith('/profile')) {
+  else if (route.pathname.startsWith('/profile')) {
     content = <AccountRoutes key={route.pathname} />
   } else if (route.pathname.startsWith('/legal/') || route.pathname === '/terms' || route.pathname === '/privacy') {
     content = <LegalPage />
@@ -3911,12 +4146,21 @@ export function AhaApp() {
 
   const fullBleed = Boolean(aiProjectEditorMatch)
     || Boolean(workMatch || legacyWorkMatch)
-    || route.pathname === '/login'
-    || route.pathname === '/register'
     || route.pathname === '/feedback'
     || route.pathname.startsWith('/legal/')
     || route.pathname === '/terms'
     || route.pathname === '/privacy'
+  const authDialogLayer = (
+    <Suspense fallback={null}>
+      <AuthDialog
+        open={authDialogOpen}
+        initialView={authRouteView ?? authDialog.initialView}
+        successFallback={authSuccessFallback}
+        onClose={closeAuthDialog}
+        onSuccess={handleAuthSuccess}
+      />
+    </Suspense>
+  )
 
   if (fullBleed) {
     return (
@@ -3925,6 +4169,7 @@ export function AhaApp() {
         <Suspense fallback={<RouteLoadingFallback />}>
           {content}
         </Suspense>
+        {authDialogLayer}
       </>
     )
   }
@@ -3946,6 +4191,7 @@ export function AhaApp() {
       <Suspense fallback={<RouteLoadingFallback />}>
         {content}
       </Suspense>
+      {authDialogLayer}
       <NotificationPanel open={notificationOpen} close={() => setNotificationOpen(false)} refreshUnread={refreshUnread} />
     </AhaAppShell>
   )

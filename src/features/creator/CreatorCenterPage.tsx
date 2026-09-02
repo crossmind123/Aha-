@@ -29,7 +29,7 @@ import {
   type CreatorRepresentativeWorkOption,
   type CreatorRepresentativeWorkSource,
 } from '../../lib/creatorApplicationApi'
-import { updateAiToolSnapshotSetting } from '../../lib/toolSnapshotApi'
+import { updateAiToolShareSetting } from '../../lib/toolStateShareApi'
 import { AhaToast, type AhaToastKind } from '../../AhaToast'
 import { UserErrorMeta } from '../../components/UserErrorMeta'
 import { useInfiniteSentinel } from '../../hooks/useInfiniteSentinel'
@@ -115,12 +115,12 @@ function CreatorMoneyTextValue({ text }: { text: string | null | undefined }) {
 
 function CreatorWorkCard({
   work,
-  snapshotSettingBusy,
-  onSnapshotSettingChange,
+  shareSettingBusy,
+  onShareSettingChange,
 }: {
   work: CreatorWorkResponse
-  snapshotSettingBusy: boolean
-  onSnapshotSettingChange: (work: CreatorWorkResponse, enabled: boolean) => void
+  shareSettingBusy: boolean
+  onShareSettingChange: (work: CreatorWorkResponse, enabled: boolean) => void
 }) {
   const coverUrl = workCoverUrl(work)
   return (
@@ -140,21 +140,19 @@ function CreatorWorkCard({
           <h2><span>{compact(work.title, 72) || '未命名作品'}</span></h2>
           <span className="creator-work-lychee">
             <img src="/inspiration.svg" alt="" aria-hidden="true" />
-            <strong className="creator-serif-number">{formatNumber(work.consumedLychee)}</strong>
+            <strong className="creator-serif-number aha-inspiration-number">{formatNumber(work.consumedLychee)}</strong>
             <em>灵感</em>
           </span>
-        </div>
-        {work.workType !== 'AI_SKILL' ? (
-          <label className="creator-work-snapshot-setting" onClick={(event) => event.stopPropagation()}>
-            <span>允许分享体验结果</span>
+          <label className="creator-work-share-setting" onClick={(event) => event.stopPropagation()}>
+            <span>允许分享应用状态</span>
             <input
               type="checkbox"
-              checked={Boolean(work.allowUsageSnapshots)}
-              disabled={snapshotSettingBusy}
-              onChange={(event) => onSnapshotSettingChange(work, event.currentTarget.checked)}
+              checked={Boolean(work.allowStateSharing)}
+              disabled={shareSettingBusy}
+              onChange={(event) => onShareSettingChange(work, event.currentTarget.checked)}
             />
           </label>
-        ) : null}
+        </div>
       </div>
     </article>
   )
@@ -212,6 +210,7 @@ export function CreatorCenterPage({
   const [worksLoadingMore, setWorksLoadingMore] = useState(false)
   const [worksHasMore, setWorksHasMore] = useState(false)
   const [worksNextPage, setWorksNextPage] = useState(1)
+  const [shareSettingBusyId, setShareSettingBusyId] = useState('')
   const [forbidden, setForbidden] = useState(false)
   const [error, setError] = useState<string | UserError>('')
   const [applicationOpen, setApplicationOpen] = useState(false)
@@ -235,7 +234,6 @@ export function CreatorCenterPage({
     width: number
     maxHeight: number
   } | null>(null)
-  const [snapshotSettingBusyId, setSnapshotSettingBusyId] = useState('')
   const [earningsHasMore, setEarningsHasMore] = useState(false)
   const [earningsNextPage, setEarningsNextPage] = useState(1)
   const creatorWorksLoadMoreRef = useRef<HTMLDivElement>(null)
@@ -358,24 +356,25 @@ export function CreatorCenterPage({
 
   const visibleWorks = useMemo(() => {
     const keyword = activeQuery.trim().toLowerCase()
-    if (!keyword) return works
-    return works.filter((work) => work.title.toLowerCase().includes(keyword))
+    const aiTools = works.filter((work) => String(work.workType ?? 'AI_TOOL').toUpperCase() !== 'AI_SKILL')
+    if (!keyword) return aiTools
+    return aiTools.filter((work) => work.title.toLowerCase().includes(keyword))
   }, [activeQuery, works])
 
-  async function changeSnapshotSetting(work: CreatorWorkResponse, enabled: boolean) {
-    if (!work.toolId || snapshotSettingBusyId) return
-    setSnapshotSettingBusyId(work.toolId)
+  async function changeShareSetting(work: CreatorWorkResponse, enabled: boolean) {
+    if (!work.toolId || shareSettingBusyId) return
+    setShareSettingBusyId(work.toolId)
     setError('')
     try {
-      const result = await updateAiToolSnapshotSetting(work.toolId, enabled)
+      const result = await updateAiToolShareSetting(work.toolId, enabled)
       setWorks((current) => current.map((item) => item.toolId === work.toolId
-        ? { ...item, allowUsageSnapshots: result.allowUsageSnapshots }
+        ? { ...item, allowStateSharing: result.allowStateSharing }
         : item))
       invalidatePostDetailCache(work.postPublicId ?? work.postId)
     } catch (err) {
       setError(creatorUserError(err))
     } finally {
-      setSnapshotSettingBusyId('')
+      setShareSettingBusyId('')
     }
   }
 
@@ -755,7 +754,7 @@ export function CreatorCenterPage({
                       {representativeWorksLoading
                         ? '正在读取已发布作品'
                         : selectedRepresentativeWork
-                          ? `${selectedRepresentativeWork.title}（${selectedRepresentativeWork.workType === 'AI_SKILL' ? 'AI Skill' : 'AI 应用'}）`
+                          ? `${selectedRepresentativeWork.title}（AI 应用）`
                           : '暂无可选作品'}
                     </span>
                     <ChevronDown size={16} aria-hidden="true" />
@@ -783,7 +782,7 @@ export function CreatorCenterPage({
                             }}
                           >
                             <span>{work.title}</span>
-                            <small>{work.workType === 'AI_SKILL' ? 'AI Skill' : 'AI 应用'}</small>
+                            <small>AI 应用</small>
                             {active ? <Check size={15} aria-hidden="true" /> : null}
                           </button>
                         )
@@ -864,7 +863,7 @@ export function CreatorCenterPage({
         />
         <CreatorMetricCard
           label="用户消耗灵感"
-          value={<span className="creator-serif-number">{formatNumber(overview?.totalConsumedLychee)}</span>}
+          value={<span className="creator-serif-number aha-inspiration-number">{formatNumber(overview?.totalConsumedLychee)}</span>}
           note="所有作品累计消耗"
         />
       </section>
@@ -883,7 +882,7 @@ export function CreatorCenterPage({
             {earnings.map((item) => (
               <article key={item.id}>
                 <strong>{item.toolTitle}</strong>
-                <span>{formatNumber(item.consumedLychee ?? item.grossLycheeAmount)} 灵感</span>
+                <span><span className="aha-inspiration-number">{formatNumber(item.consumedLychee ?? item.grossLycheeAmount)}</span> 灵感</span>
                 <em><CreatorMoneyTextValue text={item.creatorAmountText} /></em>
               </article>
             ))}
@@ -899,8 +898,8 @@ export function CreatorCenterPage({
           <CreatorWorkCard
             work={work}
             key={work.toolId}
-            snapshotSettingBusy={snapshotSettingBusyId === work.toolId}
-            onSnapshotSettingChange={changeSnapshotSetting}
+            shareSettingBusy={shareSettingBusyId === work.toolId}
+            onShareSettingChange={changeShareSetting}
           />
         ))}
         <div className="creator-work-sentinel" ref={creatorWorksLoadMoreRef} aria-hidden="true" />

@@ -42,13 +42,14 @@ import { requestGuideAfterRegister } from './lib/tutorial'
 import { getImageUploadSizeIssue } from './lib/uploadLimits'
 import { takeAuthPrompt, takeAuthReturnTo } from './lib/authRedirect'
 import { AhaToast } from './AhaToast'
+import { CreatorCertificationBadge } from './components/CreatorCertificationBadge'
 import { useInfiniteSentinel } from './hooks/useInfiniteSentinel'
-import { MySnapshotsPanel } from './features/snapshots/MySnapshotsPanel'
+import { MyStateSharesPanel } from './features/stateShares/MyStateSharesPanel'
 import { getApiErrorCode, safeUserErrorMessage, toUserError } from './lib/userError'
 
 const PROFILE_PAGE_SIZE = 30
 
-type AuthView = 'login' | 'register' | 'reset'
+export type AuthView = 'login' | 'register' | 'reset'
 type CaptchaStatus = 'loading' | 'challenge' | 'verified' | 'error'
 type CaptchaVerifier = () => Promise<string>
 type CaptchaReadyWaiter = {
@@ -605,9 +606,10 @@ type AccountItem = {
   detailRoute: string
   source: string
   authorAvatarUrl: string | null
+  aiTreasureEngineer: boolean
 }
 
-type ProfileMainTab = 'published' | 'liked' | 'snapshots' | 'settings'
+type ProfileMainTab = 'published' | 'liked' | 'shares' | 'settings'
 type ProfileItemKindTab = 'html' | 'quick'
 
 type ProfileColumnItem = {
@@ -743,11 +745,15 @@ function compactPostText(value: string | null | undefined, maxLength: number) {
   return text.length > maxLength ? `${text.slice(0, maxLength)}...` : text
 }
 
+function isRetiredSkillPost(post: ApiPost) {
+  return String(post.content_type ?? post.contentType ?? '').toUpperCase() === 'AI_SKILL'
+}
+
 function itemFromPost(post: ApiPost): AccountItem {
   const routeId = postRouteId(post)
   const kind: AccountItem['kind'] = post.type === 'html'
     ? 'html'
-    : post.content_type === 'HTML' || post.content_type === 'AI_TOOL' || post.content_type === 'AI_SKILL'
+    : post.content_type === 'HTML' || post.content_type === 'AI_TOOL'
       ? 'html'
       : 'quick'
   const plainText = post.excerpt || post.plain_body || stripPostHtml(post.body || post.html) || (kind === 'html' ? '这个作品还没有介绍。' : '这个需求还没有补充。')
@@ -760,6 +766,9 @@ function itemFromPost(post: ApiPost): AccountItem {
   const authorAvatarUrl = typeof post.author === 'string'
     ? null
     : normalizeBackendDocumentUrl(post.author?.avatar_url ?? null) ?? post.author?.avatar_url ?? null
+  const aiTreasureEngineer = typeof post.author === 'string'
+    ? false
+    : Boolean(post.author?.ai_treasure_engineer ?? post.author?.aiTreasureEngineer)
   const assetImages = post.assets?.filter((asset) => {
     const mime = asset.mime_type?.toLowerCase() ?? ''
     return mime.startsWith('image/') || /\.(png|jpe?g|webp|gif|avif)(\?|$)/i.test(asset.url)
@@ -788,6 +797,7 @@ function itemFromPost(post: ApiPost): AccountItem {
     detailRoute,
     source,
     authorAvatarUrl,
+    aiTreasureEngineer,
   }
 }
 
@@ -829,7 +839,17 @@ function ProfileRouteBrand() {
   )
 }
 
-function AuthPage({ initialView }: { initialView: AuthView }) {
+export function AuthPage({
+  initialView,
+  modal = false,
+  successFallback = '/',
+  onSuccess,
+}: {
+  initialView: AuthView
+  modal?: boolean
+  successFallback?: string
+  onSuccess?: (returnTo: string) => void | Promise<void>
+}) {
   const [view, setView] = useState<AuthView>(initialView)
   const [phone, setPhone] = useState('')
   const [password, setPassword] = useState('')
@@ -1013,7 +1033,9 @@ function AuthPage({ initialView }: { initialView: AuthView }) {
     const inviteQuery = inviteCode.trim()
       ? `?${new URLSearchParams({ inviteCode: inviteCode.trim() }).toString()}`
       : ''
-    window.history.replaceState({}, '', `${next === 'register' ? '/register' : '/login'}${inviteQuery}`)
+    if (!modal) {
+      window.history.replaceState({}, '', `${next === 'register' ? '/register' : '/login'}${inviteQuery}`)
+    }
   }
 
   async function requestSms() {
@@ -1049,7 +1071,7 @@ function AuthPage({ initialView }: { initialView: AuthView }) {
       setMessage('请输入验证码')
       return
     }
-    if (isRegister && !policyAccepted) {
+    if (!isReset && !policyAccepted) {
       setMessage('请先勾选同意用户协议和隐私政策')
       return
     }
@@ -1067,7 +1089,9 @@ function AuthPage({ initialView }: { initialView: AuthView }) {
       } else {
         await withCaptchaRetry((token) => loginRequest(phone.trim(), password, token))
       }
-      window.location.href = takeAuthReturnTo()
+      const returnTo = takeAuthReturnTo(successFallback)
+      if (onSuccess) await onSuccess(returnTo)
+      else window.location.href = returnTo
     } catch (error) {
       setMessage(formatAuthError(error))
     } finally {
@@ -1084,15 +1108,20 @@ function AuthPage({ initialView }: { initialView: AuthView }) {
   }
 
   return (
-    <main className="account-page auth-route-page">
-      <Decor />
-      <Brand />
+    <main className={`account-page auth-route-page${modal ? ' auth-dialog-page' : ''}`}>
+      {!modal ? <Decor /> : null}
+      {!modal ? <Brand /> : null}
       <section className="auth-route-grid">
         <div className="auth-route-left">
           <form className="auth-route-card" onSubmit={submitForm}>
-            <div className="auth-route-tabs" role="tablist" aria-label="登录注册切换">
-              <button className={!isRegister && !isReset ? 'is-active' : ''} type="button" onClick={() => switchView('login')}>登录</button>
-              <button className={isRegister ? 'is-active' : ''} type="button" onClick={() => switchView('register')}>注册</button>
+            <div className="auth-route-intro">
+              <span className="auth-route-logo">
+                <img className="auth-route-icon auth-route-icon-day" src="/aha-logo-horizontal.svg" alt="Aha！灵光一现" />
+                <img className="auth-route-icon auth-route-icon-night" src="/aha-logo-horizontal-night.svg" alt="Aha！灵光一现" />
+              </span>
+              <h1 id={modal ? 'auth-dialog-title' : 'auth-route-title'}>
+                {isRegister ? '创建你的 Aha！账号' : isReset ? '找回 Aha！账号' : '欢迎来到 Aha！社区'}
+              </h1>
             </div>
             <div className="auth-route-fields">
               <label>
@@ -1136,9 +1165,20 @@ function AuthPage({ initialView }: { initialView: AuthView }) {
                 onError={setMessage}
               />
             ) : null}
-            {message && <p className="auth-route-message" role="status">{message}</p>}
-            <button className="auth-route-submit" type="submit" disabled={submitting || !captchaReady}>{submitKind === 'primary' ? '提交中' : isRegister ? '注册' : isReset ? '重置密码' : '进入 Aha！灵光一现'}</button>
-            {isRegister ? (
+            {!isRegister && !isReset ? (
+              <div className="auth-route-login-options">
+                <label className="auth-route-agreement">
+                  <input type="checkbox" checked={policyAccepted} onChange={(event) => setPolicyAccepted(event.currentTarget.checked)} />
+                  <span>
+                    我已阅读并同意
+                    <a href="/legal/user-agreement">用户协议</a>
+                    和
+                    <a href="/legal/privacy-policy">隐私政策</a>
+                  </span>
+                </label>
+                <button className="auth-route-link-button" type="button" onClick={() => switchView('reset')}>忘记密码？</button>
+              </div>
+            ) : isRegister ? (
               <div className="auth-route-policy auth-route-policy-check">
                 <label>
                   <input type="checkbox" checked={policyAccepted} onChange={(event) => setPolicyAccepted(event.currentTarget.checked)} />
@@ -1148,22 +1188,25 @@ function AuthPage({ initialView }: { initialView: AuthView }) {
                 <span>与</span>
                 <a href="/legal/privacy-policy">《隐私政策》</a>
               </div>
-            ) : isReset ? (
-              <p className="auth-route-policy">
-                想起密码了？
-                <button className="auth-route-link-button" type="button" onClick={() => switchView('login')}>返回登录</button>
-              </p>
-            ) : (
-              <div className="auth-route-policy auth-route-login-policy">
-                <p>
-                  继续即表示你已阅读并同意
-                  <a href="/legal/user-agreement">《用户协议》</a>
-                  与
-                  <a href="/legal/privacy-policy">《隐私政策》</a>
-                </p>
-                <button className="auth-route-link-button" type="button" onClick={() => switchView('reset')}>忘记密码？</button>
-              </div>
-            )}
+            ) : null}
+            {message && <p className="auth-route-message" role="status">{message}</p>}
+            <button
+              className="auth-route-submit"
+              type="submit"
+              disabled={submitting || !captchaReady || (!isReset && !policyAccepted)}
+            >
+              {submitKind === 'primary' ? '提交中' : isRegister ? '注册' : isReset ? '重置密码' : '登录'}
+            </button>
+            <p className="auth-route-switch-prompt">
+              {isRegister ? '已有 Aha！账号？' : isReset ? '想起密码了？' : '还没有 Aha！账号？'}
+              <button
+                className="auth-route-link-button"
+                type="button"
+                onClick={() => switchView(isRegister || isReset ? 'login' : 'register')}
+              >
+                {isRegister ? '立即登录' : isReset ? '返回登录' : '立即注册'}
+              </button>
+            </p>
           </form>
         </div>
       </section>
@@ -1248,8 +1291,8 @@ function ProfilePage({
         return
       }
       setUser(userFromApi(me))
-      setPublished(postsPage?.items?.map(itemFromPost) ?? [])
-      setLiked(likedPage?.items?.map(itemFromPost) ?? [])
+      setPublished(postsPage?.items?.filter((post) => !isRetiredSkillPost(post)).map(itemFromPost) ?? [])
+      setLiked(likedPage?.items?.filter((post) => !isRetiredSkillPost(post)).map(itemFromPost) ?? [])
       setApprovedCount(approvedPage?.total_elements ?? 0)
       setLikedCount(likedPage?.total_elements ?? 0)
       setPublishedHasMore(Boolean(postsPage?.has_next))
@@ -1271,7 +1314,7 @@ function ProfilePage({
       .then((page) => {
         setPublished((current) => {
           const existingIds = new Set(current.map((item) => item.id))
-          return [...current, ...page.items.map(itemFromPost).filter((item) => !existingIds.has(item.id))]
+          return [...current, ...page.items.filter((post) => !isRetiredSkillPost(post)).map(itemFromPost).filter((item) => !existingIds.has(item.id))]
         })
         setPublishedHasMore(page.has_next)
         setPublishedNextPage((current) => current + 1)
@@ -1287,7 +1330,7 @@ function ProfilePage({
       .then((page) => {
         setLiked((current) => {
           const existingIds = new Set(current.map((item) => item.id))
-          return [...current, ...page.items.map(itemFromPost).filter((item) => !existingIds.has(item.id))]
+          return [...current, ...page.items.filter((post) => !isRetiredSkillPost(post)).map(itemFromPost).filter((item) => !existingIds.has(item.id))]
         })
         setLikedHasMore(page.has_next)
         setLikedNextPage((current) => current + 1)
@@ -1531,7 +1574,7 @@ function AccountActions({
             </button>
             <h2 id="account-delete-confirm-title">确认注销当前账号？</h2>
             <p>注销后你会退出登录，账号相关数据将被清除。</p>
-            <p className="account-delete-confirm-warning">你的订阅权益也会被清空，已支付费用不会退回。</p>
+            <p className="account-delete-confirm-warning">你的会员权益也会被清空，已支付费用不会退回。</p>
             <footer>
               <button className="account-delete-confirm-cancel" type="button" disabled={working} onClick={() => setDeleteConfirmOpen(false)}>取消</button>
               <button className="account-delete-confirm-submit" type="button" disabled={working} onClick={() => void confirmDeleteAccount()}>
@@ -2131,7 +2174,7 @@ function ProfileOverview({
 function LycheeAmount({ value }: { value: number }) {
   return (
     <span className="profile-lychee-amount" aria-label={`${value} 灵感`}>
-      <strong>{value}</strong>
+      <strong className="aha-inspiration-number">{value}</strong>
       <img className="profile-lychee-icon" src="/inspiration.svg" alt="" aria-hidden="true" />
     </span>
   )
@@ -2222,7 +2265,7 @@ function PublishedPage({
     : activeKind === 'html' ? '暂无发布的 AI 作品' : '暂无发布的需求'
   const activeHasMore = activeTab === 'liked' ? likedHasMore : publishedHasMore
   const activeLoadingMore = activeTab === 'liked' ? likedLoadingMore : publishedLoadingMore
-  const listOpen = !mobileContent || listExpanded || activeTab === 'settings' || activeTab === 'snapshots'
+  const listOpen = !mobileContent || listExpanded || activeTab === 'settings' || activeTab === 'shares'
   const editingRemovedUrls = editingItem ? editRemovedUrls[editingItem.id] ?? [] : []
   const editingExistingImageUrls = editingItem
     ? editingItem.imageUrls.filter((url) => !editingRemovedUrls.includes(url))
@@ -2472,6 +2515,7 @@ function PublishedPage({
             <span className="aha-work-author">
               <MiniAuthorAvatar src={item.authorAvatarUrl} name={item.source} />
               <em>{item.source}</em>
+              {item.aiTreasureEngineer ? <CreatorCertificationBadge /> : null}
             </span>
             <span title="收藏数"><Bookmark size={15} /> {item.likes}</span>
             <span><MessageCircle size={15} /> {item.comments}</span>
@@ -2509,6 +2553,7 @@ function PublishedPage({
             <span className="published-card-metrics">
               <span className="published-card-author">
                 <em>{item.source}</em>
+                {item.aiTreasureEngineer ? <CreatorCertificationBadge /> : null}
               </span>
               <span title="收藏数"><Bookmark size={15} /> {item.likes}</span>
               <span><MessageCircle size={15} /> {item.comments}</span>
@@ -2538,7 +2583,7 @@ function PublishedPage({
           {([
             ['published', '作品'],
             ['liked', '收藏'],
-            ['snapshots', '我的分享'],
+            ['shares', '我的分享'],
             ['settings', '设置'],
           ] as const).map(([tab, label]) => (
             <button
@@ -2575,7 +2620,7 @@ function PublishedPage({
           </div>
         </>
       ) : null}
-      {activeTab === 'snapshots' ? <MySnapshotsPanel /> : null}
+      {activeTab === 'shares' ? <MyStateSharesPanel /> : null}
       {activeTab === 'settings' ? (
         <div className="profile-settings-stack">
           <section className="profile-info-panel profile-settings-section">

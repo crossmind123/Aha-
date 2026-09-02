@@ -258,7 +258,18 @@
   white-space: nowrap;
 }
 
-.creator-work-snapshot-setting {
+.creator-work-lychee {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--aha-muted);
+  white-space: nowrap;
+  margin: 10px 2px 0;
+  justify-self: end;
+}
+
+.creator-work-share-setting {
+  grid-column: 1 / -1;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -269,20 +280,10 @@
   font-weight: 700;
 }
 
-.creator-work-snapshot-setting input {
+.creator-work-share-setting input {
   width: 16px;
   height: 16px;
   accent-color: var(--aha-red);
-}
-
-.creator-work-lychee {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  color: var(--aha-muted);
-  white-space: nowrap;
-  margin: 10px 2px 0;
-  justify-self: end;
 }
 
 .creator-work-lychee img {

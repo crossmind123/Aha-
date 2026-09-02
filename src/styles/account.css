@@ -1592,8 +1592,8 @@ body:has(.auth-route-page),
   --auth-tab: rgba(23, 23, 23, 0.06);
   --auth-active: #171717;
   --auth-active-text: #ffffff;
-  --auth-accent: var(--aha-red, #ff3b30);
-  --auth-accent-strong: var(--aha-red-strong, #e92d24);
+  --auth-accent: #7667df;
+  --auth-accent-strong: #6657cf;
   position: relative;
   isolation: isolate;
   box-sizing: border-box;
@@ -1726,6 +1726,50 @@ body:has(.auth-route-page),
 
 :root[data-theme="night"] .auth-route-page .auth-route-card {
   box-shadow: 0 28px 90px rgba(0, 0, 0, 0.34) !important;
+}
+
+.auth-route-intro {
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+  padding: 2px 44px 8px;
+  text-align: center;
+}
+
+.auth-route-logo {
+  width: 126px;
+  height: 68px;
+  display: grid;
+  place-items: center;
+}
+
+.auth-route-icon {
+  width: 100%;
+  height: 100%;
+  grid-area: 1 / 1;
+  display: block;
+  object-fit: contain;
+}
+
+.auth-route-icon-night {
+  display: none;
+}
+
+:root[data-theme="night"] .auth-route-icon-day {
+  display: none;
+}
+
+:root[data-theme="night"] .auth-route-icon-night {
+  display: block;
+}
+
+.auth-route-intro h1 {
+  margin: 0;
+  color: var(--auth-text);
+  font-size: 25px;
+  font-weight: 850;
+  line-height: 1.35;
+  letter-spacing: -.02em;
 }
 
 .auth-route-tabs {
@@ -1944,7 +1988,7 @@ body:has(.auth-route-page),
   align-items: center;
   justify-content: center;
   border: 0;
-  border-radius: 999px;
+  border-radius: 14px;
   background: var(--auth-accent) !important;
   color: #fff !important;
   font: inherit;
@@ -1992,6 +2036,66 @@ body:has(.auth-route-page),
   align-items: center;
   justify-content: space-between;
   gap: 16px;
+}
+
+.auth-route-login-options {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  color: var(--auth-muted);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.auth-route-agreement {
+  min-width: 0;
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.auth-route-agreement input {
+  width: 15px;
+  height: 15px;
+  flex: 0 0 auto;
+  margin: 2px 0 0;
+  accent-color: var(--auth-accent);
+}
+
+.auth-route-agreement span {
+  min-width: 0;
+}
+
+.auth-route-agreement a {
+  margin: 0 2px;
+  color: var(--auth-text);
+  font-weight: 750;
+  text-decoration: none;
+}
+
+.auth-route-agreement a:hover {
+  color: var(--auth-accent);
+}
+
+.auth-route-switch-prompt {
+  margin: -2px 0 0;
+  color: var(--auth-muted);
+  font-size: 14px;
+  line-height: 1.55;
+  text-align: center;
+}
+
+.auth-route-switch-prompt .auth-route-link-button {
+  margin-left: 5px;
+  color: var(--auth-accent);
+  font-weight: 850;
+}
+
+.auth-route-switch-prompt .auth-route-link-button:hover {
+  color: var(--auth-accent-strong);
 }
 
 .auth-route-login-policy p {
@@ -2050,6 +2154,10 @@ body:has(.auth-route-page),
     align-items: flex-start;
     flex-direction: column;
     gap: 8px;
+  }
+
+  .auth-route-login-options {
+    align-items: flex-start;
   }
 }
 

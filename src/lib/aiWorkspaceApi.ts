@@ -17,7 +17,7 @@ export type AiWorkspaceStatus =
 
 export type AiToolVisibility = 'PRIVATE' | 'UNLISTED' | 'PUBLIC' | (string & {})
 export type AiToolCategory = 'ARTWORK' | 'PROFILE' | 'UTILITY' | 'GAME' | 'EXPERIMENT' | (string & {})
-export type AiToolGalleryTag = 'AI_TOOL' | 'PROFILE' | 'WEB_GAME' | 'ARTWORK' | 'EXPERIMENT' | (string & {})
+export type AiToolGalleryTag = 'APP_AESTHETICS' | 'WEB_GAME' | 'AI_TOOL' | 'PROFILE' | 'ARTWORK' | 'EXPERIMENT' | (string & {})
 export type AiWorkspaceModelTier = 'FAST' | 'MEDIUM' | 'HIGH' | 'ULTRA' | (string & {})
 export type AiWorkspaceReasoningEffort = 'LOW' | 'MEDIUM' | 'HIGH' | (string & {})
 export type AiWorkspaceSort = 'updated_desc' | 'updated_asc' | 'created_desc' | 'created_asc' | 'title_asc' | 'title_desc'
@@ -238,6 +238,8 @@ export type PublishAiWorkspaceInput = {
   cover_path?: string
   allowRemix?: boolean
   allow_remix?: boolean
+  allowStateSharing?: boolean
+  allow_state_sharing?: boolean
   allowUsageSnapshots?: boolean
   allow_usage_snapshots?: boolean
 }
@@ -256,6 +258,8 @@ export type PublishAiWorkspaceResponse = {
   status: string
   allowRemix?: boolean
   remixAvailable?: boolean
+  allowStateSharing?: boolean
+  stateSharingAvailable?: boolean
   allowUsageSnapshots?: boolean
   usageSnapshotAvailable?: boolean
 }
@@ -745,8 +749,8 @@ function normalizeWorkspaceEvent(value: unknown, typeHint = 'message'): AiWorksp
     ? normalizeErrorId(payload?.errorId ?? payload?.error_id ?? value.errorId ?? value.error_id)
     : null
   const failureMessage = failureEvent
-    ? safeUserErrorMessage(
-        payload?.message ?? value.message,
+      ? safeUserErrorMessage(
+        payload?.message ?? value.message ?? value.text ?? value.label,
         DEFAULT_USER_ERROR_MESSAGE,
       )
     : ''
@@ -759,7 +763,12 @@ function normalizeWorkspaceEvent(value: unknown, typeHint = 'message'): AiWorksp
     label: typeof value.label === 'string' ? value.label : null,
     text: failureEvent ? failureMessage : typeof value.text === 'string' ? value.text : null,
     raw_type: typeof value.raw_type === 'string' ? value.raw_type : null,
-    payload: failureEvent ? { code, message: failureMessage, errorId } : value.payload ?? null,
+    payload: failureEvent ? {
+      code,
+      message: failureMessage,
+      errorId,
+      retryable: payload?.retryable === true || value.retryable === true,
+    } : value.payload ?? null,
     code: code || null,
     errorId,
   }
@@ -1053,6 +1062,11 @@ export async function publishAiWorkspace(
   workspaceId: string,
   input: PublishAiWorkspaceInput,
 ): Promise<PublishAiWorkspaceResponse> {
+  const allowStateSharing = input.allowStateSharing
+    ?? input.allow_state_sharing
+    ?? input.allowUsageSnapshots
+    ?? input.allow_usage_snapshots
+    ?? false
   const response = (await apiFetch(workspacePath(workspaceId, '/publish'), {
     method: 'POST',
     body: JSON.stringify({
@@ -1065,7 +1079,8 @@ export async function publishAiWorkspace(
       source_dir: input.source_dir === undefined ? undefined : input.source_dir.trim(),
       cover_path: input.cover_path?.trim() || undefined,
       allowRemix: input.allowRemix ?? input.allow_remix ?? false,
-      allowUsageSnapshots: input.allowUsageSnapshots ?? input.allow_usage_snapshots ?? false,
+      // 线上旧版和新版后端都保留该兼容字段；新版会把它映射到应用内状态分享。
+      allowUsageSnapshots: allowStateSharing,
     }),
   })) as PublishAiWorkspaceResponse
   invalidateCreatorWorksCache()

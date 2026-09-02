@@ -119,36 +119,6 @@ export type PaymentOrder = {
   message: string | null
 }
 
-export type WechatSubscriptionStatus =
-  | 'NONE'
-  | 'SIGNING'
-  | 'PENDING_ACTIVATION'
-  | 'ACTIVE'
-  | 'CANCEL_AT_PERIOD_END'
-  | 'CANCELED'
-  | 'EXPIRED'
-  | 'FAILED'
-  | (string & {})
-
-export type WechatSubscription = {
-  subscription_id: string | null
-  plan_id: string | null
-  plan_name: string | null
-  status: WechatSubscriptionStatus
-  auto_renew: boolean
-  introductory: boolean
-  amount_cents: number
-  amount_text: string
-  current_period_start: string | null
-  current_period_end: string | null
-  next_plan_id: string | null
-  next_plan_name: string | null
-  h5_url: string | null
-  code_url: string | null
-  sign_url: string | null
-  message: string | null
-}
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value && typeof value === 'object' && !Array.isArray(value))
 }
@@ -286,32 +256,6 @@ function mapPaymentOrder(value: unknown): PaymentOrder {
   }
 }
 
-function mapWechatSubscription(value: unknown): WechatSubscription {
-  const record = isRecord(value) ? value : {}
-  const nextPlanValue = record.nextPlan ?? record.next_plan
-  const nextPlanRecord = isRecord(nextPlanValue) ? nextPlanValue : {}
-  return {
-    subscription_id: paymentNullableText(record, 'subscriptionId', 'subscription_id'),
-    plan_id: paymentNullableText(record, 'planId', 'plan_id'),
-    plan_name: paymentNullableText(record, 'planName', 'plan_name'),
-    status: paymentText(record, 'status', 'status', 'NONE') as WechatSubscriptionStatus,
-    auto_renew: paymentBoolean(record, 'autoRenew', 'auto_renew'),
-    introductory: paymentBoolean(record, 'introductory', 'introductory'),
-    amount_cents: paymentNumber(record, 'amountCents', 'amount_cents'),
-    amount_text: paymentText(record, 'amountText', 'amount_text'),
-    current_period_start: paymentNullableText(record, 'currentPeriodStart', 'current_period_start'),
-    current_period_end: paymentNullableText(record, 'currentPeriodEnd', 'current_period_end'),
-    next_plan_id: paymentNullableText(record, 'nextPlanId', 'next_plan_id')
-      ?? paymentNullableText(nextPlanRecord, 'planId', 'plan_id'),
-    next_plan_name: paymentNullableText(record, 'nextPlanName', 'next_plan_name')
-      ?? paymentNullableText(nextPlanRecord, 'name', 'name'),
-    h5_url: paymentNullableText(record, 'h5Url', 'h5_url'),
-    code_url: paymentNullableText(record, 'codeUrl', 'code_url'),
-    sign_url: paymentNullableText(record, 'signUrl', 'sign_url'),
-    message: paymentNullableText(record, 'message', 'message'),
-  }
-}
-
 export async function fetchPaymentPlans(): Promise<PaymentPlansResponse> {
   const value = await apiFetch('/api/pay/plans', { cache: 'no-store' })
   const record = isRecord(value) ? value : {}
@@ -350,43 +294,18 @@ export async function createMembershipPaymentOrder(planId: string, payChannel: P
   return mapPaymentOrder(value)
 }
 
-export async function createLycheePaymentOrder(lycheeAmount: number, payChannel: PayChannel): Promise<PaymentOrder> {
+export async function createLycheePaymentOrder(
+  selection: { productId: string } | { lycheeAmount: number },
+  payChannel: PayChannel,
+): Promise<PaymentOrder> {
   const value = await apiFetch('/api/pay/lychee-orders', {
     method: 'POST',
     cache: 'no-store',
-    body: JSON.stringify({ lychee_amount: lycheeAmount, pay_channel: payChannel }),
+    body: JSON.stringify('productId' in selection
+      ? { product_id: selection.productId, pay_channel: payChannel }
+      : { lychee_amount: selection.lycheeAmount, pay_channel: payChannel }),
   })
   return mapPaymentOrder(value)
-}
-
-export async function createWechatSubscription(planId: string, payChannel: PayChannel): Promise<WechatSubscription> {
-  const value = await apiFetch('/api/pay/wechat/subscriptions', {
-    method: 'POST',
-    cache: 'no-store',
-    body: JSON.stringify({ planId, payChannel }),
-  })
-  return mapWechatSubscription(value)
-}
-
-export async function fetchCurrentWechatSubscription(): Promise<WechatSubscription> {
-  return mapWechatSubscription(await apiFetch('/api/pay/wechat/subscriptions/current', { cache: 'no-store' }))
-}
-
-export async function changeWechatSubscriptionNextPlan(planId: string): Promise<WechatSubscription> {
-  const value = await apiFetch('/api/pay/wechat/subscriptions/current/next-plan', {
-    method: 'PATCH',
-    cache: 'no-store',
-    body: JSON.stringify({ planId }),
-  })
-  return mapWechatSubscription(value)
-}
-
-export async function cancelCurrentWechatSubscription(): Promise<WechatSubscription> {
-  const value = await apiFetch('/api/pay/wechat/subscriptions/current', {
-    method: 'DELETE',
-    cache: 'no-store',
-  })
-  return mapWechatSubscription(value)
 }
 
 export async function fetchPaymentOrder(orderId: string): Promise<PaymentOrder> {

@@ -93,6 +93,7 @@ import { DraggableFullscreenExit } from '../../components/DraggableFullscreenExi
 import { UserErrorMeta } from '../../components/UserErrorMeta'
 import { getApiErrorCode, getApiErrorStatus, toUserError, type UserError } from '../../lib/userError'
 import { AiImageGenerationStatus, type AiImageGenerationStatusState } from './AiImageGenerationStatus'
+import { AiToolCategorySelector } from './AiToolCategorySelector'
 import { MobileWorkspaceActivityBubbles, type MobileWorkspaceActivityBubble } from './MobileWorkspaceActivityBubbles'
 import {
   createWorkspaceAgentState,
@@ -293,7 +294,7 @@ type PublishForm = {
   skillCategory: AiSkillCategory | ''
   visibility: AiToolVisibility | ''
   allowRemix: boolean
-  allowUsageSnapshots: boolean
+  allowStateSharing: boolean
   sourceDir?: string
   entryPath?: string
 }
@@ -471,14 +472,6 @@ function WorkspaceStarterIcon({ icon }: { icon: WorkspaceStarterOption['icon'] }
   return <span className={`ai-editor-conversation-starter-icon is-${icon}`}>{starterIcon}</span>
 }
 
-const publishTagOptions: Array<{ value: AiToolGalleryTag; label: string }> = [
-  { value: 'AI_TOOL', label: 'AI工具' },
-  { value: 'PROFILE', label: '个人主页' },
-  { value: 'WEB_GAME', label: '网页游戏' },
-  { value: 'ARTWORK', label: '艺术作品' },
-  { value: 'EXPERIMENT', label: '实验项目' },
-]
-
 const skillCategoryOptions: Array<{ value: AiSkillCategory; label: string }> = [
   { value: 'ECOMMERCE_IMAGE', label: '电商出图' },
   { value: 'WECHAT_LAYOUT', label: '公众号排版' },
@@ -508,7 +501,7 @@ function publishFormSignature(workspaceId: string, form: PublishForm, cover: Pub
     skillCategory: form.skillCategory,
     visibility: form.visibility,
     allowRemix: form.allowRemix,
-    allowUsageSnapshots: form.allowUsageSnapshots,
+    allowStateSharing: form.allowStateSharing,
     sourceDir: form.sourceDir?.trim() ?? '',
     entryPath: form.entryPath?.trim() ?? '',
     cover: publishCoverSignature(cover),
@@ -530,7 +523,7 @@ function readCachedPublishForm(workspaceId: string): Omit<PublishForm, 'sourceDi
       window.localStorage.removeItem(publishFormLocalStorageKey(workspaceId))
       return null
     }
-    const galleryTag = typeof value.galleryTag === 'string' && publishTagOptions.some((option) => option.value === value.galleryTag)
+    const galleryTag = typeof value.galleryTag === 'string' && value.galleryTag.trim()
       ? value.galleryTag as AiToolGalleryTag
       : ''
     const skillCategory = typeof value.skillCategory === 'string' && skillCategoryOptions.some((option) => option.value === value.skillCategory)
@@ -546,7 +539,7 @@ function readCachedPublishForm(workspaceId: string): Omit<PublishForm, 'sourceDi
       skillCategory,
       visibility,
       allowRemix: typeof value.allowRemix === 'boolean' ? value.allowRemix : true,
-      allowUsageSnapshots: typeof value.allowUsageSnapshots === 'boolean' ? value.allowUsageSnapshots : false,
+      allowStateSharing: typeof value.allowStateSharing === 'boolean' ? value.allowStateSharing : false,
     }
   } catch {
     return null
@@ -563,7 +556,7 @@ function cachePublishForm(workspaceId: string, form: PublishForm) {
       skillCategory: form.skillCategory,
       visibility: form.visibility,
       allowRemix: form.allowRemix,
-      allowUsageSnapshots: form.allowUsageSnapshots,
+      allowStateSharing: form.allowStateSharing,
       savedAt: Date.now(),
     }))
   } catch {
@@ -3457,7 +3450,8 @@ function friendlyError(error: unknown) {
   if (code === 'AI_WORKSPACE_RUNNING_LIMIT' || raw.includes('AI_WORKSPACE_RUNNING_LIMIT')) return '当前账号已经有工作区任务在运行。'
   if (code === 'AI_WORKSPACE_MODEL_INVALID') return '模型选项已更新，请重新选择后发送。'
   if (code === 'AI_WORKSPACE_REASONING_EFFORT_INVALID') return '推理强度选项已更新，请重新选择后发送。'
-  if (['AI_WORKSPACE_FILE_CONFLICT', 'EXPECTED_UPDATED_AT', 'DATA_CONFLICT'].includes(code)) return '文件已被其他操作更新，请重新打开后再保存。'
+  if (['AI_WORKSPACE_FILE_CONFLICT', 'EXPECTED_UPDATED_AT'].includes(code)) return '文件已被其他操作更新，请重新打开后再保存。'
+  if (code === 'DATA_CONFLICT') return '数据已被其他操作更新，请刷新后重试。'
   if (code === 'AI_WORKSPACE_PROTECTED_PATH') return '系统目录或平台配置文件不能直接编辑。'
   if (code === 'AI_WORKSPACE_FILE_NOT_FOUND') return '文件不存在，请刷新文件树后重试。'
   if (code === 'AI_WORKSPACE_BINARY_FILE') return '这个文件不是文本文件，可以下载后查看。'
@@ -3640,7 +3634,7 @@ export function AiProjectEditorPage({
     skillCategory: '',
     visibility: '',
     allowRemix: true,
-    allowUsageSnapshots: false,
+    allowStateSharing: false,
   })
   const [publishCover, setPublishCover] = useState<PublishCoverDraft | null>(null)
   const [coverDragActive, setCoverDragActive] = useState(false)
@@ -3881,6 +3875,21 @@ export function AiProjectEditorPage({
     [events, streamingEvents],
   )
   const threadItems = useMemo(() => threadItemsFromEvents(threadEvents, running, nowMs), [nowMs, running, threadEvents])
+  const retryableFailurePrompt = useMemo(() => {
+    for (let index = threadEvents.length - 1; index >= 0; index -= 1) {
+      const event = threadEvents[index]
+      if (!terminalEventTypes.has(event.type)) continue
+      if (event.type !== 'run_failed') return ''
+      const payload = isRecord(event.payload) ? event.payload : null
+      if (payload?.retryable !== true) return ''
+      for (let cursor = index - 1; cursor >= 0; cursor -= 1) {
+        const candidate = threadEvents[cursor]
+        if (candidate.type === 'user' && candidate.text?.trim()) return candidate.text.trim()
+      }
+      return ''
+    }
+    return ''
+  }, [threadEvents])
   const liveRunningStatus = useMemo(() => {
     const status = selectWorkspaceAgentStatus(agentState, nowMs)
     if (!status) return null
@@ -4031,35 +4040,9 @@ export function AiProjectEditorPage({
   }, [workspaceTutorialSource])
 
   useEffect(() => {
-    if (!isSkillUsageWorkspace) {
-      setSkillUsageDetail(null)
-      setSkillUsageReadmeError('')
-      setSkillUsageReadmeLoading(false)
-      return
-    }
-    if (!sourceSkillId || sourceSkillReadmeMd) {
-      setSkillUsageDetail(null)
-      setSkillUsageReadmeError('')
-      setSkillUsageReadmeLoading(false)
-      return
-    }
-    const requestId = skillUsageReadmeRequestRef.current + 1
-    skillUsageReadmeRequestRef.current = requestId
-    setSkillUsageReadmeLoading(true)
+    setSkillUsageDetail(null)
     setSkillUsageReadmeError('')
-    fetchAiSkillDetail(sourceSkillId)
-      .then((detail) => {
-        if (skillUsageReadmeRequestRef.current !== requestId) return
-        setSkillUsageDetail(detail)
-      })
-      .catch((error) => {
-        if (skillUsageReadmeRequestRef.current !== requestId) return
-        setSkillUsageDetail(null)
-        setSkillUsageReadmeError(friendlyError(error))
-      })
-      .finally(() => {
-        if (skillUsageReadmeRequestRef.current === requestId) setSkillUsageReadmeLoading(false)
-      })
+    setSkillUsageReadmeLoading(false)
   }, [isSkillUsageWorkspace, sourceSkillId, sourceSkillReadmeMd])
 
   const toggleFileDir = useCallback((path: string) => {
@@ -5959,9 +5942,9 @@ export function AiProjectEditorPage({
     }, reduceMotion ? 0 : 560)
   }
 
-  async function sendPrompt() {
-    const prompt = input.trim()
-    const images = composeImagesRef.current
+  async function sendPrompt(promptOverride?: string) {
+    const prompt = (promptOverride ?? input).trim()
+    const images = promptOverride === undefined ? composeImagesRef.current : []
     if ((!prompt && !images.length) || running || !workspaceId) return
     if (!streamConnected && !await waitUntilConnected(5_000)) {
       notifyError('工作区连接失败，请稍后重试')
@@ -6119,7 +6102,7 @@ export function AiProjectEditorPage({
       skillCategory: isSkillAuthoringWorkspace ? cachedForm?.skillCategory || 'OTHER' : '',
       visibility: cachedForm?.visibility ?? '',
       allowRemix: cachedForm?.allowRemix ?? true,
-      allowUsageSnapshots: cachedForm?.allowUsageSnapshots ?? false,
+      allowStateSharing: cachedForm?.allowStateSharing ?? false,
       ...pickPublishEntry(latestFiles),
     })
     const hasExistingCover = applyExistingPublishCover(latestProject?.cover_url)
@@ -6228,7 +6211,7 @@ export function AiProjectEditorPage({
           entry_path: publishEntry.entryPath,
           cover_path: coverPath,
           allowRemix: publishForm.allowRemix,
-          allowUsageSnapshots: publishForm.allowUsageSnapshots,
+          allow_state_sharing: publishForm.allowStateSharing,
         })
       setPublishResult(result)
       lastPublishedSignatureRef.current = publishSignature
@@ -6307,6 +6290,19 @@ export function AiProjectEditorPage({
     void workspaceRef.current?.requestFullscreen?.()
   }
 
+  if (project && (isSkillAuthoringWorkspace || isSkillUsageWorkspace)) {
+    return (
+      <section className="ai-project-editor ai-retired-skill-page" aria-label="Skill 已下架">
+        <div>
+          <Sparkles size={28} aria-hidden="true" />
+          <h1>该功能已下架</h1>
+          <p>Skills 已停止提供编辑和发布，当前只支持 AI 应用。</p>
+          <a href="/create">返回创作中心</a>
+        </div>
+      </section>
+    )
+  }
+
   const sendDisabled = !workspaceId || (!running && (!streamConnected || (!input.trim() && composeImages.length === 0)))
   const publishPostId = publishResult?.post_public_id ?? publishResult?.postPublicId ?? publishResult?.post_id
   const publishedRenderUrl = publishResult && 'render_url' in publishResult ? publishResult.render_url : ''
@@ -6340,7 +6336,7 @@ export function AiProjectEditorPage({
               onClick={openSubscriptionWindow}
             >
               <img src="/inspiration.svg" alt="" aria-hidden="true" />
-              <b>{lycheeBalanceText}</b>
+              <b className="aha-inspiration-number">{lycheeBalanceText}</b>
             </button>
             {!showConversationStarterContent && !isSkillUsageWorkspace ? (
               <button
@@ -6395,7 +6391,7 @@ export function AiProjectEditorPage({
               onClick={openSubscriptionWindow}
             >
               <img src="/inspiration.svg" alt="" aria-hidden="true" />
-              <span>{lycheeBalanceText}</span>
+              <span className="aha-inspiration-number">{lycheeBalanceText}</span>
             </button>
           </div>
         </header>
@@ -6426,6 +6422,14 @@ export function AiProjectEditorPage({
         </div>
 
         <div className="ai-editor-compose-area">
+          {retryableFailurePrompt ? (
+            <div className="ai-editor-run-retry">
+              <button type="button" disabled={running} onClick={() => void sendPrompt(retryableFailurePrompt)}>
+                <RefreshCw size={15} aria-hidden="true" />
+                <span>{running ? '正在重试' : '重试'}</span>
+              </button>
+            </div>
+          ) : null}
           {mobileChrome.mobileViewport
             && !mobileChrome.conversationOpen
             && !showConversationStarterContent
@@ -6844,8 +6848,8 @@ export function AiProjectEditorPage({
               onClick={openSubscriptionWindow}
             >
               <img src="/inspiration.svg" alt="" aria-hidden="true" />
-              <span>{lycheeBalanceText}</span>
-              <span className="ai-editor-toolbar-tooltip">订阅与灵感</span>
+              <span className="aha-inspiration-number">{lycheeBalanceText}</span>
+              <span className="ai-editor-toolbar-tooltip">会员与灵感</span>
             </button>
           </div>
 
@@ -7331,26 +7335,11 @@ export function AiProjectEditorPage({
                 </div>
               </fieldset>
             ) : (
-              <fieldset className="ai-publish-tags">
-                <legend>标签</legend>
-                <div>
-                  {publishTagOptions.map((option) => {
-                    const active = publishForm.galleryTag === option.value
-                    return (
-                      <button
-                        type="button"
-                        role="radio"
-                        aria-checked={active}
-                        className={active ? 'is-active' : ''}
-                        onClick={() => setPublishForm((current) => ({ ...current, galleryTag: option.value }))}
-                        key={option.value}
-                      >
-                        <span>{option.label}</span>
-                      </button>
-                    )
-                  })}
-                </div>
-              </fieldset>
+              <AiToolCategorySelector
+                value={publishForm.galleryTag}
+                disabled={publishing}
+                onChange={(galleryTag) => setPublishForm((current) => ({ ...current, galleryTag }))}
+              />
             )}
             <fieldset className="ai-publish-visibility-fieldset">
               <legend>权限</legend>
@@ -7393,16 +7382,16 @@ export function AiProjectEditorPage({
             {!isSkillAuthoringWorkspace ? (
               <label className="ai-publish-remix-setting">
                 <span>
-                  <strong>允许分享体验结果</strong>
-                  <small>开启后，用户可以把当前页面保存为只读快照并分享。</small>
+                  <strong>允许分享应用状态</strong>
+                  <small>开启后，用户可以由应用内的分享按钮生成固定版本链接。</small>
                 </span>
                 <input
                   type="checkbox"
-                  checked={publishForm.allowUsageSnapshots}
+                  checked={publishForm.allowStateSharing}
                   disabled={publishing}
                   onChange={(event) => {
-                    const allowUsageSnapshots = event.currentTarget.checked
-                    setPublishForm((current) => ({ ...current, allowUsageSnapshots }))
+                    const allowStateSharing = event.currentTarget.checked
+                    setPublishForm((current) => ({ ...current, allowStateSharing }))
                   }}
                 />
                 <i aria-hidden="true" />
