@@ -1,19 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import {
-  Check,
-  ChevronDown,
   Code2,
   FileText,
   FolderOpen,
   Loader2,
   Ellipsis,
+  Pencil,
   Plus,
   Search,
-  Sparkles,
   X,
 } from 'lucide-react'
 import {
-  createAiWorkspace,
   deleteAiWorkspace,
   fetchAiWorkspace,
   fetchAiWorkspaces,
@@ -34,22 +31,12 @@ type CreateCenterUser = {
   isCreator?: boolean
 } | null
 
-type CreateWorkspaceKind = 'CREATION'
-type WorkspaceKindFilter = 'all'
 const WORKSPACE_PAGE_SIZE = 30
 const WORKSPACE_LIST_CACHE_TTL_MS = 60 * 1000
 const defaultWorkspaceKinds: AiWorkspaceKind[] = ['CREATION']
 
-const workspaceKindFilterOptions: Array<{ value: WorkspaceKindFilter; label: string }> = [
-  { value: 'all', label: 'AI 应用' },
-]
-
-function projectEditorHref(workspaceId: string, options: { welcomeTutorial?: boolean } = {}) {
-  const base = `/create/projects/${encodeURIComponent(workspaceId)}/editor`
-  const query = new URLSearchParams()
-  if (options.welcomeTutorial) query.set('welcomeTutorial', '1')
-  const search = query.toString()
-  return search ? `${base}?${search}` : base
+function projectEditorHref(workspaceId: string) {
+  return `/create/projects/${encodeURIComponent(workspaceId)}/editor`
 }
 
 function compact(value: string | null | undefined, max: number) {
@@ -91,14 +78,6 @@ function statusGroup(status: AiWorkspaceStatus) {
   return 'idle'
 }
 
-function workspaceKindLabel(project: AiWorkspaceProject) {
-  return 'AI 工作区'
-}
-
-function workspaceKindsForFilter(_filter: WorkspaceKindFilter): AiWorkspaceKind[] {
-  return defaultWorkspaceKinds
-}
-
 type WorkspaceListCacheEntry = {
   at: number
   items: AiWorkspaceProject[]
@@ -106,8 +85,8 @@ type WorkspaceListCacheEntry = {
   nextPage: number
 }
 
-function workspaceListCacheKey(filter: WorkspaceKindFilter, keyword: string, pageIndex: number) {
-  return `${filter}::${keyword.trim().toLowerCase()}::${pageIndex}`
+function workspaceListCacheKey(keyword: string, pageIndex: number) {
+  return `${keyword.trim().toLowerCase()}::${pageIndex}`
 }
 
 function friendlyError(error: unknown) {
@@ -125,11 +104,6 @@ function redirectToLogin() {
   window.location.href = '/login'
 }
 
-function Avatar({ src, name }: { src?: string | null; name: string }) {
-  const initial = name.trim().slice(0, 1).toUpperCase() || 'A'
-  return src ? <img className="create-work-avatar" src={src} alt="" /> : <span className="create-work-avatar">{initial}</span>
-}
-
 async function fetchWorkspaceDetailsInBatches(items: AiWorkspaceProject[], batchSize = 6) {
   const details: AiWorkspaceProject[] = []
   for (let index = 0; index < items.length; index += batchSize) {
@@ -142,34 +116,8 @@ async function fetchWorkspaceDetailsInBatches(items: AiWorkspaceProject[], batch
   return details
 }
 
-function NewWorkspaceCard({
-  disabled,
-  creating,
-  onCreate,
-}: {
-  disabled?: boolean
-  creating: boolean
-  onCreate: () => void
-}) {
-  return (
-    <div className="create-new-workspace-stack">
-      <button className="create-new-web-card surface-workspace-create" type="button" onClick={onCreate} disabled={creating || disabled}>
-        <div className="aha-work-cover">
-          <div className="aha-work-cover-fallback">
-            {creating ? <Loader2 size={34} strokeWidth={1.9} /> : <Plus size={34} strokeWidth={1.9} />}
-            <span>{creating ? '正在新建工作区' : '新建 AI 工作区'}</span>
-          </div>
-        </div>
-        <strong>{creating ? '正在新建工作区' : '新建 AI 工作区'}</strong>
-        <p>第一步：给工作区起一个昵称。</p>
-      </button>
-    </div>
-  )
-}
-
 function WorkspaceCard({
   project,
-  currentUser,
   opening,
   onOpen,
   onTakeOffline,
@@ -177,7 +125,6 @@ function WorkspaceCard({
   onDelete,
 }: {
   project: AiWorkspaceProject
-  currentUser: CreateCenterUser
   opening: boolean
   onOpen: (project: AiWorkspaceProject) => void
   onTakeOffline: (project: AiWorkspaceProject) => void
@@ -185,9 +132,8 @@ function WorkspaceCard({
   onDelete: (project: AiWorkspaceProject) => void
 }) {
   const [menuOpen, setMenuOpen] = useState(false)
-  const menuRef = useRef<HTMLDivElement>(null)
+  const menuRef = useRef<HTMLSpanElement>(null)
   const group = statusGroup(project.status)
-  const excerpt = compact(project.description || project.last_message, 100)
   const coverUrl = normalizeBackendDocumentUrl(project.cover_url) ?? project.cover_url
   const menuId = `workspace-actions-${project.workspace_id}`
   const handleOpenKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -237,47 +183,50 @@ function WorkspaceCard({
           ) : (
             <div className="aha-work-cover-fallback">
               {group === 'running' ? <Code2 size={34} /> : <FileText size={34} />}
-              <span>AI 工作区</span>
             </div>
           )}
+          <button
+            type="button"
+            className="create-work-edit"
+            disabled={opening}
+            onClick={(event) => {
+              event.stopPropagation()
+              onOpen(project)
+            }}
+            onKeyDown={(event) => event.stopPropagation()}
+          >
+            <Pencil size={14} aria-hidden="true" />
+            <span>编辑</span>
+          </button>
         </div>
-        <h2>{compact(project.title, 34) || '未命名工作区'}</h2>
-        {excerpt ? <p>{excerpt}</p> : <p>进入工作区后，可以向 AI 发送第一条需求。</p>}
-      </div>
-
-      <footer className="create-work-footer">
-        <span className="create-work-left">
-          <span className="aha-work-author">
-            <Avatar src={currentUser?.avatarUrl} name={currentUser?.name || '我'} />
-            <em>{currentUser?.name || '我'}</em>
-          </span>
-        </span>
-        <span className="create-work-right">
-          <small className="create-work-kind">{workspaceKindLabel(project)}</small>
+        <div className="create-work-summary">
+          <h2 title={project.title || '未命名工作区'}>{compact(project.title, 34) || '未命名工作区'}</h2>
           <time dateTime={project.updated_at}>{dateLabel(project.updated_at)}</time>
-          <span className="create-work-menu" ref={menuRef}>
-            <button
-              className="create-work-menu-trigger"
-              type="button"
-              aria-label="工作区操作"
-              aria-haspopup="menu"
-              aria-expanded={menuOpen}
-              aria-controls={menuId}
-              title="更多操作"
-              onClick={() => setMenuOpen((current) => !current)}
-            >
-              <Ellipsis size={18} />
-            </button>
-            {menuOpen ? (
-              <span className="create-work-menu-popover" id={menuId} role="menu" aria-label={`${project.title || '工作区'}操作`}>
-                <button type="button" role="menuitem" onClick={() => runMenuAction(onTakeOffline)}>下线</button>
-                <button className="is-danger" type="button" role="menuitem" onClick={() => runMenuAction(onDelete)}>删除</button>
-                <button type="button" role="menuitem" onClick={() => runMenuAction(onRename)}>重命名</button>
-              </span>
-            ) : null}
-          </span>
+        </div>
+      </div>
+      <span className="create-work-actions">
+        <span className="create-work-menu" ref={menuRef}>
+          <button
+            className="create-work-menu-trigger"
+            type="button"
+            aria-label="工作区操作"
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+            aria-controls={menuId}
+            title="更多操作"
+            onClick={() => setMenuOpen((current) => !current)}
+          >
+            <Ellipsis size={18} />
+          </button>
+          {menuOpen ? (
+            <span className="create-work-menu-popover" id={menuId} role="menu" aria-label={`${project.title || '工作区'}操作`}>
+              <button type="button" role="menuitem" onClick={() => runMenuAction(onTakeOffline)}>下线</button>
+              <button className="is-danger" type="button" role="menuitem" onClick={() => runMenuAction(onDelete)}>删除</button>
+              <button type="button" role="menuitem" onClick={() => runMenuAction(onRename)}>重命名</button>
+            </span>
+          ) : null}
         </span>
-      </footer>
+      </span>
     </article>
   )
 }
@@ -294,8 +243,6 @@ export function CreationCenterPage({
   const [activeView, setActiveView] = useState<'workspace' | 'earnings'>(initialView)
   const [query, setQuery] = useState('')
   const [creatorQuery, setCreatorQuery] = useState('')
-  const [workspaceKindFilter, setWorkspaceKindFilter] = useState<WorkspaceKindFilter>('all')
-  const [workspaceKindFilterOpen, setWorkspaceKindFilterOpen] = useState(false)
   const [debouncedQuery, setDebouncedQuery] = useState('')
   const [workspaces, setWorkspaces] = useState<AiWorkspaceProject[]>([])
   const [loading, setLoading] = useState(false)
@@ -303,10 +250,6 @@ export function CreationCenterPage({
   const [hasMoreWorkspaces, setHasMoreWorkspaces] = useState(false)
   const [nextWorkspacePage, setNextWorkspacePage] = useState(1)
   const [error, setError] = useState('')
-  const [createDialogOpen, setCreateDialogOpen] = useState(false)
-  const [createWorkspaceKind, setCreateWorkspaceKind] = useState<CreateWorkspaceKind>('CREATION')
-  const [createTitle, setCreateTitle] = useState('新建 AI 工作区')
-  const [creating, setCreating] = useState(false)
   const [openingWorkspaceId, setOpeningWorkspaceId] = useState('')
   const [offlineTarget, setOfflineTarget] = useState<AiWorkspaceProject | null>(null)
   const [offlining, setOfflining] = useState(false)
@@ -319,7 +262,6 @@ export function CreationCenterPage({
   const workspaceDetailCacheRef = useRef(new Map<string, AiWorkspaceProject>())
   const workspaceListCacheRef = useRef(new Map<string, WorkspaceListCacheEntry>())
   const loadRequestRef = useRef(0)
-  const workspaceKindFilterRef = useRef<HTMLDivElement>(null)
   const workspaceLoadMoreRef = useRef<HTMLDivElement>(null)
 
   function mergeWorkspaceProject(base: AiWorkspaceProject, detail: AiWorkspaceProject) {
@@ -358,7 +300,7 @@ export function CreationCenterPage({
     if (append) setLoadingMore(true)
     else setLoading(true)
     setError('')
-    const cacheKey = workspaceListCacheKey(workspaceKindFilter, debouncedQuery, pageIndex)
+    const cacheKey = workspaceListCacheKey(debouncedQuery, pageIndex)
     const cached = workspaceListCacheRef.current.get(cacheKey)
     if (cached && Date.now() - cached.at < WORKSPACE_LIST_CACHE_TTL_MS) {
       applyWorkspacePage(cached.items, cached.hasMore, cached.nextPage, append)
@@ -366,8 +308,7 @@ export function CreationCenterPage({
       else setLoading(false)
       return
     }
-    const workspaceKinds = workspaceKindsForFilter(workspaceKindFilter)
-    Promise.all(workspaceKinds.map((workspaceKind) => fetchAiWorkspaces({
+    Promise.all(defaultWorkspaceKinds.map((workspaceKind) => fetchAiWorkspaces({
       keyword: debouncedQuery,
       sort: 'updated_desc',
       workspace_kind: workspaceKind,
@@ -422,7 +363,7 @@ export function CreationCenterPage({
         if (append) setLoadingMore(false)
         else setLoading(false)
       })
-  }, [authReady, currentUser, debouncedQuery, workspaceKindFilter])
+  }, [authReady, currentUser, debouncedQuery])
 
   useEffect(() => {
     loadProjects(0, false)
@@ -430,7 +371,7 @@ export function CreationCenterPage({
 
   const showCreatorView = Boolean(currentUser)
   const selectedView = showCreatorView ? activeView : 'workspace'
-  const showWorkspaceFilter = selectedView === 'workspace'
+  const showWorkspaceActions = selectedView === 'workspace'
 
   const loadMoreProjects = useCallback(() => {
     if (loading || loadingMore || !hasMoreWorkspaces) return
@@ -461,52 +402,13 @@ export function CreationCenterPage({
       .sort((left, right) => dateSortValue(right.updated_at) - dateSortValue(left.updated_at))
   }, [query, workspaces])
 
-  function openCreateDialog() {
+  function openNewWorkspace() {
     if (!authReady) return
     if (!currentUser) {
       redirectToLogin()
       return
     }
-    if (creating) return
-    setCreateWorkspaceKind('CREATION')
-    setCreateTitle('新建 AI 工作区')
-    setCreateDialogOpen(true)
-    setError('')
-  }
-
-  async function createWorkspace() {
-    if (!authReady) return
-    if (!currentUser) {
-      redirectToLogin()
-      return
-    }
-    const title = createTitle.trim()
-    if (creating) return
-    setCreating(true)
-    setError('')
-    const nextWindow = window.open('', '_blank')
-    try {
-      const workspace = await createAiWorkspace({
-        title: title || '新建 AI 工作区',
-        ai_enabled: true,
-        workspace_kind: createWorkspaceKind,
-      })
-      clearWorkspaceListCache()
-      setWorkspaces((current) => [workspace, ...current.filter((item) => item.workspace_id !== workspace.workspace_id)])
-      setCreateDialogOpen(false)
-      setCreateTitle('新建 AI 工作区')
-      setCreateWorkspaceKind('CREATION')
-      const href = projectEditorHref(workspace.workspace_id, {
-        welcomeTutorial: true,
-      })
-      if (nextWindow) nextWindow.location.href = href
-      else window.location.href = href
-    } catch (err) {
-      nextWindow?.close()
-      setError(friendlyError(err))
-    } finally {
-      setCreating(false)
-    }
+    window.open(projectEditorHref('new'), '_blank', 'noopener,noreferrer')
   }
 
   async function openWorkspace(project: AiWorkspaceProject) {
@@ -586,9 +488,8 @@ export function CreationCenterPage({
     }
   }
 
-  const hasWorkspaceFilter = workspaceKindFilter !== 'all'
-  const emptyTitle = query.trim() || hasWorkspaceFilter ? '没有匹配的工作区' : '暂无AI工作区'
-  const emptyBody = query.trim() || hasWorkspaceFilter ? '换一个关键词或筛选条件试试。' : ''
+  const emptyTitle = query.trim() ? '没有匹配的工作区' : '暂无AI工作区'
+  const emptyBody = query.trim() ? '换一个关键词试试。' : ''
 
   useEffect(() => {
     if (!showCreatorView && activeView === 'earnings') setActiveView('workspace')
@@ -604,46 +505,23 @@ export function CreationCenterPage({
     if (showCreatorView) setActiveView(initialView)
   }, [initialView, showCreatorView])
 
-  const selectedWorkspaceKindOption = workspaceKindFilterOptions.find((option) => option.value === workspaceKindFilter) ?? workspaceKindFilterOptions[0]
   const searchValue = selectedView === 'earnings' ? creatorQuery : query
   const searchPlaceholder = selectedView === 'earnings' ? '搜索作品' : '搜索工作区'
 
-  useEffect(() => {
-    if (!workspaceKindFilterOpen) return undefined
-    function closeOnOutsidePointer(event: PointerEvent) {
-      const target = event.target
-      if (target instanceof Node && workspaceKindFilterRef.current?.contains(target)) return
-      setWorkspaceKindFilterOpen(false)
-    }
-    function closeOnEscape(event: globalThis.KeyboardEvent) {
-      if (event.key === 'Escape') setWorkspaceKindFilterOpen(false)
-    }
-    document.addEventListener('pointerdown', closeOnOutsidePointer)
-    document.addEventListener('keydown', closeOnEscape)
-    return () => {
-      document.removeEventListener('pointerdown', closeOnOutsidePointer)
-      document.removeEventListener('keydown', closeOnEscape)
-    }
-  }, [workspaceKindFilterOpen])
-
-  useEffect(() => {
-    if (!showWorkspaceFilter) setWorkspaceKindFilterOpen(false)
-  }, [showWorkspaceFilter])
-
   return (
     <section className="create-center-page" aria-label="创作中心">
-      <header className="create-center-toolbar">
+      <header className={`create-center-toolbar${showWorkspaceActions ? ' is-workspace-view' : ''}${showCreatorView ? ' has-view-switch' : ''}`}>
         {showCreatorView ? (
           <div className="create-center-view-switch" role="tablist" aria-label="创作中心视图">
             <button type="button" className={activeView === 'workspace' ? 'is-active is-workspace-tab' : 'is-workspace-tab'} aria-selected={activeView === 'workspace'} role="tab" onClick={() => setActiveView('workspace')}>
               工作区
             </button>
             <button type="button" className={activeView === 'earnings' ? 'is-active is-earnings-tab' : 'is-earnings-tab'} aria-selected={activeView === 'earnings'} role="tab" onClick={() => setActiveView('earnings')}>
-              作品收益
+              作品详情
             </button>
           </div>
         ) : null}
-        <div className={showWorkspaceFilter ? 'create-center-search-shell has-kind-filter' : 'create-center-search-shell'}>
+        <div className="create-center-search-shell">
           <label className="create-center-search">
             <Search size={18} />
             <input
@@ -657,43 +535,16 @@ export function CreationCenterPage({
             />
           </label>
         </div>
-        {showWorkspaceFilter ? (
-          <div className="create-center-kind-filter" ref={workspaceKindFilterRef}>
-            <button
-              type="button"
-              className="create-center-kind-filter-trigger"
-              aria-haspopup="listbox"
-              aria-expanded={workspaceKindFilterOpen}
-              onClick={() => setWorkspaceKindFilterOpen((open) => !open)}
-            >
-              <span>筛选</span>
-              <strong>{selectedWorkspaceKindOption.label}</strong>
-              <ChevronDown size={16} aria-hidden="true" />
-            </button>
-            {workspaceKindFilterOpen ? (
-              <div className="create-center-kind-filter-menu" role="listbox" aria-label="筛选工作区类型">
-                {workspaceKindFilterOptions.map((option) => {
-                  const active = option.value === workspaceKindFilter
-                  return (
-                    <button
-                      type="button"
-                      role="option"
-                      aria-selected={active}
-                      className={active ? 'is-active' : ''}
-                      key={option.value}
-                      onClick={() => {
-                        setWorkspaceKindFilter(option.value)
-                        setWorkspaceKindFilterOpen(false)
-                      }}
-                    >
-                      <span>{option.label}</span>
-                      {active ? <Check size={14} aria-hidden="true" /> : null}
-                    </button>
-                  )
-                })}
-              </div>
-            ) : null}
-          </div>
+        {showWorkspaceActions ? (
+          <button
+            type="button"
+            className="create-center-new-workspace"
+            disabled={!authReady}
+            onClick={openNewWorkspace}
+          >
+            <Plus size={17} aria-hidden="true" />
+            <span>新建工作区</span>
+          </button>
         ) : null}
       </header>
 
@@ -725,11 +576,9 @@ export function CreationCenterPage({
       {notice ? <div className="aha-toast is-fixed" role="status">{notice}</div> : null}
 
       <div className="create-project-grid" aria-label="工作区列表">
-        <NewWorkspaceCard disabled={!authReady} creating={creating} onCreate={openCreateDialog} />
         {visibleProjects.map((project) => (
           <WorkspaceCard
             project={project}
-            currentUser={currentUser}
             opening={openingWorkspaceId === project.workspace_id}
             onOpen={(item) => void openWorkspace(item)}
             onTakeOffline={openOfflineDialog}
@@ -764,59 +613,6 @@ export function CreationCenterPage({
           <strong>{emptyTitle}</strong>
           {emptyBody ? <span>{emptyBody}</span> : null}
         </section>
-      ) : null}
-
-      {createDialogOpen ? (
-        <div className="create-delete-overlay" role="presentation" onMouseDown={() => !creating && setCreateDialogOpen(false)}>
-          <section
-            className="create-delete-dialog create-workspace-dialog"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="create-workspace-title"
-            onMouseDown={(event) => event.stopPropagation()}
-          >
-            <button type="button" aria-label="关闭" onClick={() => setCreateDialogOpen(false)} disabled={creating}>
-              <X size={18} />
-            </button>
-            <h2 id="create-workspace-title">新建 AI 工作区</h2>
-            <label>
-              <span>昵称</span>
-              <input
-                value={createTitle}
-                maxLength={120}
-                autoFocus
-                onChange={(event) => setCreateTitle(event.currentTarget.value)}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter') void createWorkspace()
-                }}
-              />
-            </label>
-            <div className="create-workspace-type-options" role="radiogroup" aria-label="网页类型">
-              <button
-                className={`create-workspace-type-option ${createWorkspaceKind === 'CREATION' ? 'is-selected' : ''}`}
-                type="button"
-                role="radio"
-                aria-checked={createWorkspaceKind === 'CREATION'}
-                onClick={() => {
-                  setCreateWorkspaceKind('CREATION')
-                  setCreateTitle((current) => current.trim() ? current : '新建 AI 工作区')
-                }}
-              >
-                <Sparkles size={24} />
-                <span>
-                  <strong>AI 应用</strong>
-                  <small>创建拥有多种 AI 能力的应用。</small>
-                </span>
-              </button>
-            </div>
-            <footer>
-              <button type="button" onClick={() => setCreateDialogOpen(false)} disabled={creating}>取消</button>
-              <button type="button" onClick={() => void createWorkspace()} disabled={creating || !createTitle.trim()}>
-                {creating ? '创建中' : '开始创建'}
-              </button>
-            </footer>
-          </section>
-        </div>
       ) : null}
 
       {renameTarget ? (

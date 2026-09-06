@@ -26,6 +26,7 @@ import {
 import { SendSpinner } from './SendSpinner'
 import { AhaToast, type AhaToastKind } from './AhaToast'
 import { UserErrorMeta } from './components/UserErrorMeta'
+import { isMobileClassDevice } from './lib/device'
 import { getApiErrorCode, getApiErrorStatus, toUserError, type UserError } from './lib/userError'
 
 type PaymentStep = 'confirm' | 'qr' | 'redirecting' | 'success' | 'failed'
@@ -62,10 +63,7 @@ function planCssId(planId: string) {
 }
 
 function isMobileDevice() {
-  if (typeof window === 'undefined') return false
-  const mobileViewport = window.matchMedia('(max-width: 900px)').matches
-  const mobileUserAgent = /Android|iPhone|iPad|iPod|Mobile/i.test(window.navigator.userAgent)
-  return mobileViewport || mobileUserAgent
+  return isMobileClassDevice()
 }
 
 function normalizeStatus(status: PaymentOrderStatus | null | undefined) {

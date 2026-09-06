@@ -1,0 +1,227 @@
+.ai-editor-conversation-starters {
+  position: absolute;
+  top: calc(100% + 20px);
+  right: 0;
+  left: 0;
+  display: grid;
+  width: 100%;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  transform: translateY(0);
+  transform-origin: top center;
+  transition:
+    opacity .2s ease,
+    visibility 0s linear 0s,
+    transform .32s cubic-bezier(.22, 1, .36, 1);
+}
+
+.ai-editor-conversation-starters.is-hidden-by-input {
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(-14px);
+  transition-delay: 0s, .32s, 0s;
+}
+
+.ai-editor-conversation-starters button {
+  --starter-color: #7767d8;
+  --starter-soft: #eeebff;
+  min-width: 0;
+  min-height: 56px;
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  padding: 4px 14px 4px 8px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 14px;
+  background: #f0f1f3;
+  color: var(--ai-ink);
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+  box-shadow: none;
+  transition: background .16s ease, color .16s ease, transform .16s ease;
+}
+
+.ai-editor-conversation-starters button.is-game {
+  --starter-color: #ef8e3c;
+  --starter-soft: #fff0df;
+}
+
+.ai-editor-conversation-starters button.is-dashboard {
+  --starter-color: #3b9c83;
+  --starter-soft: #e1f5ef;
+}
+
+.ai-editor-conversation-starters button.is-portfolio {
+  --starter-color: #4e83d1;
+  --starter-soft: #e6effc;
+}
+
+.ai-editor-conversation-starters button.is-marketing {
+  --starter-color: #e36373;
+  --starter-soft: #fde9ec;
+}
+
+.ai-editor-conversation-starters button.is-free {
+  --starter-color: #9264d8;
+  --starter-soft: #f0e9fb;
+}
+
+.ai-editor-conversation-starters button:hover,
+.ai-editor-conversation-starters button:focus-visible,
+.ai-editor-conversation-starters button.is-selected {
+  outline: 0;
+  background: #e7e9ec;
+  transform: translateX(3px);
+}
+
+.ai-editor-conversation-starters button:disabled {
+  cursor: default;
+}
+
+.ai-editor-conversation-starter-visual {
+  width: 50px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  background: transparent;
+  color: var(--starter-color);
+}
+
+.ai-editor-conversation-starter-visual svg {
+  width: 48px;
+  max-height: 40px;
+  height: auto;
+  overflow: visible;
+}
+
+.ai-editor-conversation-starter-visual [data-app-device],
+.ai-editor-conversation-starter-visual [data-app-pulse],
+.ai-editor-conversation-starter-visual [data-app-bar],
+.ai-editor-conversation-starter-visual [data-app-dumbbell],
+.ai-editor-conversation-starter-visual [data-app-spark],
+.ai-editor-conversation-starter-visual [data-game-tank],
+.ai-editor-conversation-starter-visual [data-game-barrel],
+.ai-editor-conversation-starter-visual [data-game-tread],
+.ai-editor-conversation-starter-visual [data-game-shell],
+.ai-editor-conversation-starter-visual [data-game-muzzle],
+.ai-editor-conversation-starter-visual [data-dashboard-bar],
+.ai-editor-conversation-starter-visual [data-dashboard-line],
+.ai-editor-conversation-starter-visual [data-dashboard-dot],
+.ai-editor-conversation-starter-visual [data-portfolio-hero],
+.ai-editor-conversation-starter-visual [data-portfolio-project],
+.ai-editor-conversation-starter-visual [data-portfolio-spark],
+.ai-editor-conversation-starter-visual [data-portfolio-cursor],
+.ai-editor-conversation-starter-visual [data-marketing-megaphone],
+.ai-editor-conversation-starter-visual [data-marketing-wave],
+.ai-editor-conversation-starter-visual [data-marketing-spark],
+.ai-editor-conversation-starter-visual [data-free-orbit],
+.ai-editor-conversation-starter-visual [data-free-star] {
+  will-change: transform, opacity;
+}
+
+.ai-editor-conversation-starter-visual .starter-surface {
+  fill: color-mix(in srgb, var(--starter-color) 12%, white);
+  stroke: color-mix(in srgb, var(--starter-color) 22%, white);
+  stroke-width: 1.5;
+}
+
+.ai-editor-conversation-starter-visual .starter-accent {
+  fill: var(--starter-color);
+}
+
+.ai-editor-conversation-starter-visual .starter-strong {
+  fill: color-mix(in srgb, var(--starter-color) 72%, #232631);
+}
+
+.ai-editor-conversation-starter-visual .starter-muted {
+  fill: color-mix(in srgb, var(--starter-color) 20%, white);
+}
+
+.ai-editor-conversation-starter-visual .starter-line,
+.ai-editor-conversation-starter-visual .starter-grid,
+.ai-editor-conversation-starter-visual .starter-orbit,
+.ai-editor-conversation-starter-visual .starter-wave {
+  fill: none;
+  stroke: var(--starter-color);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.ai-editor-conversation-starter-visual .starter-line,
+.ai-editor-conversation-starter-visual .starter-wave {
+  stroke-width: 3;
+}
+
+.ai-editor-conversation-starter-visual .starter-grid,
+.ai-editor-conversation-starter-visual .starter-orbit {
+  stroke-width: 1.3;
+  opacity: .32;
+}
+
+.ai-editor-conversation-starter-visual .starter-chart-line {
+  fill: none;
+  stroke: color-mix(in srgb, var(--starter-color) 72%, #232631);
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.ai-editor-conversation-starter-visual .starter-track,
+.ai-editor-conversation-starter-visual .starter-dot {
+  fill: color-mix(in srgb, var(--starter-color) 35%, #252934);
+}
+
+.ai-editor-conversation-starter-visual .starter-spark,
+.ai-editor-conversation-starter-visual .starter-cursor {
+  fill: color-mix(in srgb, var(--starter-color) 62%, #ffd35a);
+}
+
+.ai-editor-conversation-starter-copy {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.ai-editor-conversation-starter-copy > span {
+  display: block;
+  overflow: hidden;
+  color: var(--ai-ink);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:root[data-theme="night"] .ai-editor-conversation-starters button {
+  --starter-soft: color-mix(in srgb, var(--starter-color) 16%, #202329);
+  background: #24272c;
+  box-shadow: none;
+}
+
+:root[data-theme="night"] .ai-editor-conversation-starters button:hover,
+:root[data-theme="night"] .ai-editor-conversation-starters button:focus-visible,
+:root[data-theme="night"] .ai-editor-conversation-starters button.is-selected {
+  background: #2d3137;
+  box-shadow: none;
+}
+
+:root[data-theme="night"] .ai-editor-conversation-starter-visual .starter-surface {
+  fill: color-mix(in srgb, var(--starter-color) 14%, #202329);
+  stroke: color-mix(in srgb, var(--starter-color) 25%, #202329);
+}
+
+:root[data-theme="night"] .ai-editor-conversation-starter-visual .starter-muted {
+  fill: color-mix(in srgb, var(--starter-color) 24%, #202329);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ai-editor-conversation-starters,
+  .ai-editor-conversation-starters button {
+    transition: none;
+  }
+}

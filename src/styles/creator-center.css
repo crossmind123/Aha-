@@ -261,50 +261,30 @@
 .creator-work-lychee {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  height: 14px;
+  gap: 3px;
   color: var(--aha-muted);
   white-space: nowrap;
   margin: 10px 2px 0;
   justify-self: end;
 }
 
-.creator-work-share-setting {
-  grid-column: 1 / -1;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-top: 12px;
-  color: var(--aha-muted);
-  font-size: 12px;
-  font-weight: 700;
-}
-
-.creator-work-share-setting input {
-  width: 16px;
-  height: 16px;
-  accent-color: var(--aha-red);
-}
-
 .creator-work-lychee img {
-  width: 22px;
-  height: 22px;
+  display: block;
+  width: 14px;
+  height: 14px;
   flex: 0 0 auto;
   object-fit: contain;
 }
 
 .creator-work-lychee strong {
+  height: 14px;
+  display: inline-flex;
+  align-items: center;
   color: #171717;
-  font-size: 16px;
-  line-height: 1.15;
-  font-weight: 760;
-}
-
-.creator-work-lychee em {
-  color: var(--aha-muted);
-  font-style: normal;
   font-size: 13px;
-  font-weight: 760;
+  line-height: 14px;
+  font-weight: 700;
 }
 
 .creator-center-empty,
@@ -922,8 +902,4 @@
 :root[data-theme="night"] .creator-center-state button {
   background: #f5f2ec;
   color: #111216;
-}
-
-:root[data-theme="night"] .creator-work-lychee em {
-  color: #c8c0b4;
 }

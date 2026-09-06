@@ -15,7 +15,6 @@ import {
   fetchCreatorOverview,
   fetchCreatorPayoutAccount,
   fetchCreatorWorks,
-  invalidatePostDetailCache,
   submitCreatorPayoutRequest,
   updateCreatorPayoutAccount,
   type CreatorEarningResponse,
@@ -29,7 +28,6 @@ import {
   type CreatorRepresentativeWorkOption,
   type CreatorRepresentativeWorkSource,
 } from '../../lib/creatorApplicationApi'
-import { updateAiToolShareSetting } from '../../lib/toolStateShareApi'
 import { AhaToast, type AhaToastKind } from '../../AhaToast'
 import { UserErrorMeta } from '../../components/UserErrorMeta'
 import { useInfiniteSentinel } from '../../hooks/useInfiniteSentinel'
@@ -113,19 +111,21 @@ function CreatorMoneyTextValue({ text }: { text: string | null | undefined }) {
   )
 }
 
-function CreatorWorkCard({
-  work,
-  shareSettingBusy,
-  onShareSettingChange,
-}: {
-  work: CreatorWorkResponse
-  shareSettingBusy: boolean
-  onShareSettingChange: (work: CreatorWorkResponse, enabled: boolean) => void
-}) {
+function CreatorWorkCard({ work }: { work: CreatorWorkResponse }) {
   const coverUrl = workCoverUrl(work)
+  const routeId = String(work.postPublicId ?? work.post_public_id ?? work.postId ?? work.post_id ?? '').trim()
+  const href = routeId ? `/works/${encodeURIComponent(routeId)}` : undefined
   return (
     <article className="create-work-card creator-work-card">
-      <div className="create-work-open" role="group" aria-label={work.title}>
+      <a
+        className="create-work-open"
+        href={href}
+        aria-label={`查看作品：${work.title || '未命名作品'}`}
+        aria-disabled={!href || undefined}
+        onClick={(event) => {
+          if (!href) event.preventDefault()
+        }}
+      >
         <div className="aha-work-cover">
           {coverUrl ? (
             <img src={coverUrl} alt="" loading="lazy" />
@@ -138,22 +138,16 @@ function CreatorWorkCard({
         </div>
         <div className="creator-work-summary">
           <h2><span>{compact(work.title, 72) || '未命名作品'}</span></h2>
-          <span className="creator-work-lychee">
+          <span
+            className="creator-work-lychee"
+            aria-label={`消耗 ${formatNumber(work.consumedLychee)} 灵感`}
+            title={`${formatNumber(work.consumedLychee)} 灵感`}
+          >
             <img src="/inspiration.svg" alt="" aria-hidden="true" />
             <strong className="creator-serif-number aha-inspiration-number">{formatNumber(work.consumedLychee)}</strong>
-            <em>灵感</em>
           </span>
-          <label className="creator-work-share-setting" onClick={(event) => event.stopPropagation()}>
-            <span>允许分享应用状态</span>
-            <input
-              type="checkbox"
-              checked={Boolean(work.allowStateSharing)}
-              disabled={shareSettingBusy}
-              onChange={(event) => onShareSettingChange(work, event.currentTarget.checked)}
-            />
-          </label>
         </div>
-      </div>
+      </a>
     </article>
   )
 }
@@ -210,7 +204,6 @@ export function CreatorCenterPage({
   const [worksLoadingMore, setWorksLoadingMore] = useState(false)
   const [worksHasMore, setWorksHasMore] = useState(false)
   const [worksNextPage, setWorksNextPage] = useState(1)
-  const [shareSettingBusyId, setShareSettingBusyId] = useState('')
   const [forbidden, setForbidden] = useState(false)
   const [error, setError] = useState<string | UserError>('')
   const [applicationOpen, setApplicationOpen] = useState(false)
@@ -360,23 +353,6 @@ export function CreatorCenterPage({
     if (!keyword) return aiTools
     return aiTools.filter((work) => work.title.toLowerCase().includes(keyword))
   }, [activeQuery, works])
-
-  async function changeShareSetting(work: CreatorWorkResponse, enabled: boolean) {
-    if (!work.toolId || shareSettingBusyId) return
-    setShareSettingBusyId(work.toolId)
-    setError('')
-    try {
-      const result = await updateAiToolShareSetting(work.toolId, enabled)
-      setWorks((current) => current.map((item) => item.toolId === work.toolId
-        ? { ...item, allowStateSharing: result.allowStateSharing }
-        : item))
-      invalidatePostDetailCache(work.postPublicId ?? work.postId)
-    } catch (err) {
-      setError(creatorUserError(err))
-    } finally {
-      setShareSettingBusyId('')
-    }
-  }
 
   function openPayoutDialog() {
     setPayoutSubmitted(false)
@@ -898,8 +874,6 @@ export function CreatorCenterPage({
           <CreatorWorkCard
             work={work}
             key={work.toolId}
-            shareSettingBusy={shareSettingBusyId === work.toolId}
-            onShareSettingChange={changeShareSetting}
           />
         ))}
         <div className="creator-work-sentinel" ref={creatorWorksLoadMoreRef} aria-hidden="true" />

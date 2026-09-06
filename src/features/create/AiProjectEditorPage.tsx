@@ -31,6 +31,10 @@ import {
 } from 'lucide-react'
 import { useMobileWorkspaceChrome } from './useMobileWorkspaceChrome'
 import {
+  WorkspaceStarterCards,
+  type WorkspaceStarterOption,
+} from './WorkspaceStarterCards'
+import {
   ACCOUNT_BALANCE_CHANGED_EVENT,
   fetchMe,
   normalizeBackendDocumentUrl,
@@ -423,25 +427,24 @@ const visibilityOptions: Array<{ value: AiToolVisibility; label: string; icon: t
   { value: 'PUBLIC', label: '公开', icon: Globe },
 ]
 
-type WorkspaceStarterOption = {
-  id: 'app-idea' | 'business-site' | 'skill-idea' | 'work-method'
-  label: string
-  prompt: string
-  icon: 'idea' | 'website' | 'skill' | 'method'
-}
-
 const aiAppStarterOptions: WorkspaceStarterOption[] = [
   {
-    id: 'app-idea',
-    label: '我有一个想法，帮我做成 AI 应用',
-    prompt: '我有一个想法，请帮我把它做成一个真正可以使用的 AI 应用。\n\n1. 我想解决的问题是：【请填写】\n2. 主要使用它的人是：【请填写】\n3. 我希望用户能够用它完成：【请填写】',
-    icon: 'idea',
+    id: 'fitness-app',
+    label: '做一个记录健身训练数据的应用',
+    prompt: '请帮我设计并开发一个记录健身训练数据的网页应用。需要包含训练计划、动作记录（组数、次数、重量）、训练日历、历史记录和数据趋势图表；支持新增、编辑与删除训练记录，并提供清晰的空状态和完整示例数据。整体采用简洁专业的运动风格，优先保证桌面端体验，所有按钮与交互都需要可以实际使用。',
+    kind: 'app',
   },
   {
-    id: 'business-site',
-    label: '帮我为我的业务做一个官网',
-    prompt: '请帮我为我的业务设计并制作一个清晰、可信、可以实际使用的官网。\n\n1. 我的业务或品牌是：【请填写】\n2. 我最想向访客介绍的是：【请填写】\n3. 我希望访客进入官网后完成：【请填写】',
-    icon: 'website',
+    id: 'tank-game',
+    label: '做一个坦克大战，支持双人游玩',
+    prompt: '请帮我设计并开发一个俯视角像素风坦克大战网页游戏，支持两名玩家使用同一键盘游玩。玩家一使用 WASD 移动、空格键射击，玩家二使用方向键移动、Enter 键射击；游戏需要包含可破坏砖墙、不可破坏障碍、生命值、得分、胜负判定、重新开始和操作说明。整体采用复古街机像素风，并确保双人控制、碰撞检测、炮弹攻击和完整游戏循环都可以实际运行。',
+    kind: 'game',
+  },
+  {
+    id: 'personal-portfolio',
+    label: '制作炫酷高级的个人作品展示主页',
+    prompt: '请帮我设计并开发一个炫酷高级的个人作品展示网站。首页需要包含个人介绍、核心能力、精选项目、个人经历和联系方式；项目卡片需要展示封面、项目简介、个人职责、技术栈与成果，并支持打开完整项目详情。视觉采用高级暗色风格、克制的动态光效和流畅的页面过渡，排版精致、信息层级清楚，所有导航与交互都需要可以实际使用，并填充完整示例内容。',
+    kind: 'portfolio',
   },
 ]
 
@@ -450,27 +453,15 @@ const skillAuthoringStarterOptions: WorkspaceStarterOption[] = [
     id: 'skill-idea',
     label: '我有一个 Skill 想法，帮我做出来',
     prompt: '我有一个 Skill 想法，请帮我把它做成可以反复使用的 Skill。\n\n1. 我希望 AI 帮我完成：【请填写】\n2. 每次使用时，我会提供：【请填写】\n3. 我希望 AI 最终交付：【请填写】',
-    icon: 'skill',
+    kind: 'skill',
   },
   {
     id: 'work-method',
     label: '把我的工作方法做成 Skill',
     prompt: '请帮我把一套已有的工作方法整理成可以反复调用的 Skill。\n\n1. 这套方法主要用于：【请填写】\n2. 我通常按照这些步骤执行：【请填写】\n3. 执行时必须遵守的标准是：【请填写】',
-    icon: 'method',
+    kind: 'method',
   },
 ]
-
-function WorkspaceStarterIcon({ icon }: { icon: WorkspaceStarterOption['icon'] }) {
-  const starterIcon = icon === 'website'
-    ? <Globe size={18} aria-hidden="true" />
-    : icon === 'skill'
-      ? <Sparkles size={18} aria-hidden="true" />
-      : icon === 'method'
-        ? <BookOpen size={18} aria-hidden="true" />
-        : <BrainCircuit size={18} aria-hidden="true" />
-
-  return <span className={`ai-editor-conversation-starter-icon is-${icon}`}>{starterIcon}</span>
-}
 
 const skillCategoryOptions: Array<{ value: AiSkillCategory; label: string }> = [
   { value: 'ECOMMERCE_IMAGE', label: '电商出图' },
@@ -587,7 +578,7 @@ function shouldRevokePublishCoverUrl(cover: PublishCoverDraft | null): cover is 
 }
 
 function titleFromProjectId(projectId: string) {
-  if (projectId === 'new') return '未命名工作区'
+  if (projectId === 'new') return '新建 AI 工作区'
   return 'AI 工作区'
 }
 
@@ -3569,7 +3560,7 @@ export function AiProjectEditorPage({
   const promptOptimizeRetryRef = useRef<{ prompt: string; requestId: string } | null>(null)
   const [mobileVoiceListening, setMobileVoiceListening] = useState(false)
   const [conversationIntroExiting, setConversationIntroExiting] = useState(false)
-  const [selectedStarterId, setSelectedStarterId] = useState<WorkspaceStarterOption['id'] | ''>('')
+  const [selectedStarterId, setSelectedStarterId] = useState('')
   const [events, setEvents] = useState<AiWorkspaceEvent[]>([])
   const [agentState, dispatchAgent] = useReducer(workspaceAgentReducer, undefined, () => createWorkspaceAgentState())
   const [files, setFiles] = useState<AiWorkspaceFile[]>([])
@@ -3597,6 +3588,7 @@ export function AiProjectEditorPage({
   const [previewReloadNonce, setPreviewReloadNonce] = useState(0)
   const [previewVersion, setPreviewVersion] = useState('')
   const [loadingProject, setLoadingProject] = useState(false)
+  const [creatingDraftWorkspace, setCreatingDraftWorkspace] = useState(false)
   const [nowMs, setNowMs] = useState(() => Date.now())
   const [lycheeBalance, setLycheeBalance] = useState<number | null>(null)
   const [lycheeLoading, setLycheeLoading] = useState(false)
@@ -3643,11 +3635,11 @@ export function AiProjectEditorPage({
   const threadRef = useRef<HTMLDivElement | null>(null)
   const workspaceRef = useRef<HTMLElement | null>(null)
   const previewFrameRef = useRef<HTMLIFrameElement | null>(null)
-  const createdNewRef = useRef(false)
   const firstCreatedTutorialRequestedRef = useRef(
-    projectId === 'new'
-      || (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('welcomeTutorial') === '1'),
+    typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('welcomeTutorial') === '1',
   )
+  const draftWorkspaceRequestRef = useRef<Promise<AiWorkspaceProject> | null>(null)
+  const sendSubmissionLockRef = useRef(false)
   const publishLockRef = useRef(false)
   const lastPublishedSignatureRef = useRef('')
   const workspaceFileInputRef = useRef<HTMLInputElement | null>(null)
@@ -3921,8 +3913,7 @@ export function AiProjectEditorPage({
       ? skillAuthoringStarterOptions
       : []
   const conversationIntroVisible = Boolean(
-    project
-    && workspaceId
+    (projectId === 'new' || (project && workspaceId))
     && !loadingProject
     && !hasStartedConversation
     && !hasExistingAiAppFiles
@@ -4825,16 +4816,8 @@ export function AiProjectEditorPage({
     dispatchAgent({ type: 'reset' })
 
     if (projectId === 'new') {
-      if (createdNewRef.current) return
-      createdNewRef.current = true
-      setLoadingProject(true)
-      createAiWorkspace({ title: '未命名工作区', ai_enabled: true })
-        .then((workspace) => {
-          window.history.replaceState({}, '', projectEditorHref(workspace.workspace_id))
-          void loadWorkspace(workspace.workspace_id)
-        })
-        .catch((error) => notifyError(friendlyError(error), error))
-        .finally(() => setLoadingProject(false))
+      setWorkspaceId('')
+      setLoadingProject(false)
       return
     }
     void loadWorkspace(projectId)
@@ -5169,6 +5152,16 @@ export function AiProjectEditorPage({
     setComposeImages(nextImages)
     if (selected.length > remainingSlots) showNotice?.(`最多添加 ${composeImageMaxCount} 张图片`, 'error')
     if (ignoredCount > 0) showNotice?.('已跳过非图片文件')
+  }
+
+  function handleWorkspaceImageSelection(files: FileList | null) {
+    if (workspaceId) {
+      void uploadWorkspaceImages(files)
+      return
+    }
+    addComposeImageFiles(files)
+    setImageMenuOpen(false)
+    if (imageInputRef.current) imageInputRef.current.value = ''
   }
 
   function removeComposeImage(id: string) {
@@ -5942,12 +5935,49 @@ export function AiProjectEditorPage({
     }, reduceMotion ? 0 : 560)
   }
 
+  async function ensureDraftWorkspace() {
+    if (workspaceId) return workspaceId
+    if (projectId !== 'new') throw new Error('AI_WORKSPACE_ID_REQUIRED')
+    let request = draftWorkspaceRequestRef.current
+    if (!request) {
+      setCreatingDraftWorkspace(true)
+      request = createAiWorkspace({
+        title: '新建 AI 工作区',
+        ai_enabled: true,
+        workspace_kind: 'CREATION',
+      })
+      draftWorkspaceRequestRef.current = request
+    }
+    try {
+      const workspace = await request
+      setWorkspaceId(workspace.workspace_id)
+      setProject(workspace)
+      window.history.replaceState({}, '', projectEditorHref(workspace.workspace_id))
+      return workspace.workspace_id
+    } finally {
+      if (draftWorkspaceRequestRef.current === request) draftWorkspaceRequestRef.current = null
+      setCreatingDraftWorkspace(false)
+    }
+  }
+
   async function sendPrompt(promptOverride?: string) {
     const prompt = (promptOverride ?? input).trim()
     const images = promptOverride === undefined ? composeImagesRef.current : []
-    if ((!prompt && !images.length) || running || !workspaceId) return
+    if ((!prompt && !images.length) || running || sendSubmissionLockRef.current) return
+    sendSubmissionLockRef.current = true
+    let activeWorkspaceId = workspaceId
+    if (!activeWorkspaceId) {
+      try {
+        activeWorkspaceId = await ensureDraftWorkspace()
+      } catch (error) {
+        notifyError(`工作区创建失败：${friendlyError(error)}`, error)
+        sendSubmissionLockRef.current = false
+        return
+      }
+    }
     if (!streamConnected && !await waitUntilConnected(5_000)) {
       notifyError('工作区连接失败，请稍后重试')
+      sendSubmissionLockRef.current = false
       return
     }
     const imageDrafts = [...images]
@@ -5973,7 +6003,7 @@ export function AiProjectEditorPage({
       if (imageDrafts.length) {
         const uploadFiles = imageDrafts.map((image) => image.file)
         const uploadPaths = uniqueWorkspaceImageUploadPaths(uploadFiles)
-        const uploadResult = await uploadAiWorkspaceFiles(workspaceId, {
+        const uploadResult = await uploadAiWorkspaceFiles(activeWorkspaceId, {
           files: uploadFiles,
           paths: uploadPaths,
           extract_zip: false,
@@ -5985,7 +6015,7 @@ export function AiProjectEditorPage({
         if (!imagePaths.length) throw new Error('图片上传后没有返回文件路径')
         const firstPath = imagePaths[0]
         appendLocalLog(`图片已上传到 ${defaultImageUploadTargetPath}`)
-        await refreshFiles(workspaceId, firstPath, 'token')
+        await refreshFiles(activeWorkspaceId, firstPath, 'token')
       }
       const finalPrompt = composePromptWithImagePaths(prompt, imagePaths)
       const uploadedAttachments = imagePaths.map((path, index) => ({
@@ -6017,7 +6047,7 @@ export function AiProjectEditorPage({
       }
       const messageReasoningEffort = reasoningOptions.length ? selectedReasoningEffort || undefined : undefined
       if (!streamConnected && !await waitUntilConnected(5_000)) throw new Error('工作区连接失败，请稍后重试')
-      const result = await sendAiWorkspaceMessage(workspaceId, {
+      const result = await sendAiWorkspaceMessage(activeWorkspaceId, {
         prompt: finalPrompt,
         model_tier: fixedWorkspaceModelTier,
         reasoning_effort: messageReasoningEffort,
@@ -6026,7 +6056,7 @@ export function AiProjectEditorPage({
         context_paths: promptContextPaths.length ? promptContextPaths : undefined,
       })
       const acceptedReasoningEffort = result.reasoning_effort || messageReasoningEffort || ''
-      writeWorkspaceReasoningEffort(workspaceId, acceptedReasoningEffort)
+      writeWorkspaceReasoningEffort(activeWorkspaceId, acceptedReasoningEffort)
       if (acceptedReasoningEffort) setSelectedReasoningEffort(acceptedReasoningEffort)
       if (typeof result.remaining_lychee_count === 'number' && Number.isFinite(result.remaining_lychee_count)) {
         setLycheeBalance(result.remaining_lychee_count)
@@ -6043,17 +6073,19 @@ export function AiProjectEditorPage({
       setComposeImages(imageDrafts)
       const rawError = error instanceof Error ? error.message : String(error)
       if (rawError.includes('AI_WORKSPACE_CONTEXT_PATH_NOT_FOUND') || rawError.includes('AI_WORKSPACE_CONTEXT_PATH_TYPE_MISMATCH')) {
-        void refreshFiles(workspaceId, undefined, 'token')
+        void refreshFiles(activeWorkspaceId, undefined, 'token')
       }
       if (rawError.includes('AI_WORKSPACE_MODEL_INVALID') || rawError.includes('AI_WORKSPACE_REASONING_EFFORT_INVALID')) {
         try {
           const payload = await fetchAiWorkspaceModelOptions()
-          applyWorkspaceModelOptions(workspaceId, payload, { forceDefaults: true })
+          applyWorkspaceModelOptions(activeWorkspaceId, payload, { forceDefaults: true })
         } catch (refreshError) {
           setReasoningOptionsError(friendlyError(refreshError))
         }
       }
       notifyError(`发送失败：${friendlyError(error)}`, error)
+    } finally {
+      sendSubmissionLockRef.current = false
     }
   }
 
@@ -6303,7 +6335,12 @@ export function AiProjectEditorPage({
     )
   }
 
-  const sendDisabled = !workspaceId || (!running && (!streamConnected || (!input.trim() && composeImages.length === 0)))
+  const sendDisabled = creatingDraftWorkspace
+    || (!running && (
+      (!workspaceId && projectId !== 'new')
+      || (Boolean(workspaceId) && !streamConnected)
+      || (!input.trim() && composeImages.length === 0)
+    ))
   const publishPostId = publishResult?.post_public_id ?? publishResult?.postPublicId ?? publishResult?.post_id
   const publishedRenderUrl = publishResult && 'render_url' in publishResult ? publishResult.render_url : ''
   const publishedHref = publishPostId
@@ -6584,7 +6621,7 @@ export function AiProjectEditorPage({
                   aria-label={mobileChrome.mobileViewport ? '上传图片或文件' : '添加图片、文件或生成图片'}
                   aria-haspopup="menu"
                   aria-expanded={imageMenuOpen}
-                  disabled={!workspaceId || fileUploading || imageUploading || imageGenerating}
+                  disabled={creatingDraftWorkspace || fileUploading || imageUploading || imageGenerating}
                   onClick={() => setImageMenuOpen((open) => !open)}
                 >
                   {fileUploading || imageUploading || imageGenerating ? <Loader2 className="ai-editor-spinner" size={16} aria-hidden="true" /> : <Plus size={17} aria-hidden="true" />}
@@ -6664,10 +6701,10 @@ export function AiProjectEditorPage({
                         type="file"
                         accept="image/*"
                         multiple
-                        onChange={(event) => void uploadWorkspaceImages(event.currentTarget.files)}
+                        onChange={(event) => handleWorkspaceImageSelection(event.currentTarget.files)}
                       />
                     </label>
-                    <button type="button" role="menuitem" onClick={openWorkspaceFilePicker}>
+                    <button type="button" role="menuitem" disabled={!workspaceId} onClick={openWorkspaceFilePicker}>
                       <FileText size={15} aria-hidden="true" />
                       <span>上传文件，ZIP</span>
                     </button>
@@ -6678,7 +6715,7 @@ export function AiProjectEditorPage({
                       onChange={(event) => void uploadWorkspaceFiles(event.currentTarget.files)}
                     />
                     {!mobileChrome.mobileViewport ? (
-                      <button type="button" role="menuitem" onClick={openImageGenerateDialog}>
+                      <button type="button" role="menuitem" disabled={!workspaceId} onClick={openImageGenerateDialog}>
                         <Sparkles size={15} aria-hidden="true" />
                         <span>AI生成图片</span>
                       </button>
@@ -6747,34 +6784,27 @@ export function AiProjectEditorPage({
               <button
                 type={running ? 'button' : 'submit'}
                 className={`ai-editor-send ${running ? 'is-stopping' : ''}`}
-                aria-label={running ? '停止' : '发送'}
+                aria-label={running ? '停止' : creatingDraftWorkspace ? '正在创建工作区' : '发送'}
                 disabled={sendDisabled}
                 onClick={running ? () => void stopRun() : undefined}
               >
-                {running ? <span className="ai-editor-stop-square" aria-hidden="true" /> : <ArrowUp size={19} />}
+                {running
+                  ? <span className="ai-editor-stop-square" aria-hidden="true" />
+                  : creatingDraftWorkspace
+                    ? <Loader2 className="ai-editor-spinner" size={18} aria-hidden="true" />
+                    : <ArrowUp size={19} />}
               </button>
             </span>
           </footer>
           </form>
           {showConversationStarterContent ? (
-            <div
-              className={`ai-editor-conversation-starters${conversationStarterTemplatesHidden ? ' is-hidden-by-input' : ''}`}
-              aria-label="开始创作"
-              aria-hidden={conversationStarterTemplatesHidden}
-            >
-              {conversationStarterOptions.map((option) => (
-                <button
-                  type="button"
-                  className={selectedStarterId === option.id ? 'is-selected' : ''}
-                  disabled={conversationIntroExiting || conversationStarterTemplatesHidden}
-                  onClick={() => selectConversationStarter(option)}
-                  key={option.id}
-                >
-                  <WorkspaceStarterIcon icon={option.icon} />
-                  <span>{option.label}</span>
-                </button>
-              ))}
-            </div>
+            <WorkspaceStarterCards
+              options={conversationStarterOptions}
+              selectedId={selectedStarterId}
+              disabled={conversationIntroExiting}
+              hidden={conversationStarterTemplatesHidden}
+              onSelect={selectConversationStarter}
+            />
           ) : null}
         </div>
       </aside>

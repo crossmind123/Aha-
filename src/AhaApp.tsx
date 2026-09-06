@@ -78,6 +78,7 @@ import {
 } from './lib/aiRuntimeBridge'
 import { bindLycheeDbBridge } from './lib/lycheeDbBridge'
 import { prepareAuthRedirect } from './lib/authRedirect'
+import { isMobileClassDevice } from './lib/device'
 import { AHA_DEFAULT_CAMPUS_ID, AHA_DEFAULT_PLACE_ID, AHA_PUBLISH_CONTEXT } from './lib/publishContext'
 import { getApiErrorCode, getApiErrorStatus, logDevelopmentError, toUserError, type UserError } from './lib/userError'
 import { AhaToast, type AhaToastKind } from './AhaToast'
@@ -296,10 +297,16 @@ function postTitle(post: ApiPost) {
   return compact(source, 34) || '未命名作品'
 }
 
-function postDescription(post: ApiPost) {
+function postFullDescription(post: ApiPost) {
   const aiTool = postAiTool(post)
   const aiSkill = postAiSkill(post)
-  return compact(sourceStringField(aiSkill, 'description', 'description') || sourceStringField(aiTool, 'description', 'description') || post.excerpt || post.plain_body || stripHtml(post.body || post.html || ''), 120)
+  return (sourceStringField(aiSkill, 'description', 'description') || sourceStringField(aiTool, 'description', 'description') || post.excerpt || post.plain_body || stripHtml(post.body || post.html || ''))
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+function postDescription(post: ApiPost) {
+  return compact(postFullDescription(post), 120)
 }
 
 function buildPostShareText(title: string, url: string) {
@@ -883,11 +890,11 @@ function useGalleryColumnCount(containerRef: { readonly current: HTMLElement | n
 }
 
 function useMobileWorkspaceViewport() {
-  const [mobile, setMobile] = useState(() => window.matchMedia('(max-width: 900px)').matches)
+  const [mobile, setMobile] = useState(() => isMobileClassDevice() && window.matchMedia('(max-width: 900px)').matches)
 
   useEffect(() => {
     const query = window.matchMedia('(max-width: 900px)')
-    const sync = () => setMobile(query.matches)
+    const sync = () => setMobile(isMobileClassDevice() && query.matches)
     sync()
     query.addEventListener('change', sync)
     return () => query.removeEventListener('change', sync)
@@ -897,11 +904,11 @@ function useMobileWorkspaceViewport() {
 }
 
 function useMobileHomeViewport() {
-  const [mobile, setMobile] = useState(() => window.matchMedia('(max-width: 560px)').matches)
+  const [mobile, setMobile] = useState(() => isMobileClassDevice() && window.matchMedia('(max-width: 560px)').matches)
 
   useEffect(() => {
     const query = window.matchMedia('(max-width: 560px)')
-    const sync = () => setMobile(query.matches)
+    const sync = () => setMobile(isMobileClassDevice() && query.matches)
     sync()
     query.addEventListener('change', sync)
     return () => query.removeEventListener('change', sync)
@@ -2291,6 +2298,7 @@ function WorkDetailPage({
   const [skillUsing, setSkillUsing] = useState(false)
   const [remixCreating, setRemixCreating] = useState(false)
   const [previewViewport, setPreviewViewport] = useState<WorkPreviewViewport>('desktop')
+  const [descriptionExpanded, setDescriptionExpanded] = useState(false)
   const remixRequestIdRef = useRef('')
   const remixWorkspaceIdRef = useRef('')
   const experienceRequestRef = useRef<{
@@ -2312,6 +2320,7 @@ function WorkDetailPage({
     setLoading(true)
     setError('')
     setPreviewViewport('desktop')
+    setDescriptionExpanded(false)
     fetchPostDetail(postIdValue)
       .then((detail) => {
         setPost(detail)
@@ -2461,7 +2470,12 @@ function WorkDetailPage({
   const author = postAuthor(activePost)
   const authorAvatar = postAuthorAvatar(activePost)
   const authorIsCertifiedCreator = postAuthorIsCertifiedCreator(activePost)
-  const description = postDescription(activePost)
+  const description = postFullDescription(activePost)
+  const descriptionCharacters = Array.from(description)
+  const descriptionCanExpand = descriptionCharacters.length > 100
+  const visibleDescription = descriptionCanExpand && !descriptionExpanded
+    ? descriptionCharacters.slice(0, 100).join('')
+    : description
   const workLocked = !shareId && authReady && !currentUser
   const shareError = experienceError ? toUserError(experienceError) : null
   const shareRequiresLogin = Boolean(
@@ -2819,7 +2833,18 @@ function WorkDetailPage({
             <div className="aha-work-detail-metadata">
               {description ? (
                 <div className="aha-work-header-description">
-                  <p>{description}</p>
+                  <p>
+                    <span>{visibleDescription}{descriptionCanExpand && !descriptionExpanded ? '…' : ''}</span>
+                    {descriptionCanExpand ? (
+                      <button
+                        type="button"
+                        aria-expanded={descriptionExpanded}
+                        onClick={() => setDescriptionExpanded((current) => !current)}
+                      >
+                        {descriptionExpanded ? '收起' : '展开'}
+                      </button>
+                    ) : null}
+                  </p>
                 </div>
               ) : null}
               {remixedFrom ? (
@@ -2869,7 +2894,7 @@ function WorkDetailPage({
                       onClick={() => void openFreshExperience()}
                     >
                       <ExternalLink size={18} />
-                      <span>{experienceOpening ? '正在创建新会话' : shareId ? '重新体验' : '在新页体验'}</span>
+                      <span>{experienceOpening ? '正在创建新会话' : shareId ? '重新体验' : '访问'}</span>
                     </button>
                   ) : (
                     <a

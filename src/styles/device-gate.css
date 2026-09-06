@@ -1,0 +1,53 @@
+.aha-desktop-experience-gate {
+  min-height: 100dvh;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 34px;
+  padding: 40px 28px;
+  background: #f7f7f8;
+  color: #17181b;
+  text-align: center;
+}
+
+.aha-desktop-experience-gate img {
+  width: min(184px, 52vw);
+  height: auto;
+}
+
+.aha-desktop-experience-gate div {
+  display: grid;
+  gap: 12px;
+}
+
+.aha-desktop-experience-gate h1,
+.aha-desktop-experience-gate p {
+  margin: 0;
+}
+
+.aha-desktop-experience-gate h1 {
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -.02em;
+}
+
+.aha-desktop-experience-gate p {
+  max-width: 300px;
+  color: #777b84;
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+:root[data-theme="night"] .aha-desktop-experience-gate {
+  background: #15171b;
+  color: #f5f6f8;
+}
+
+:root[data-theme="night"] .aha-desktop-experience-gate img {
+  content: url('/aha-logo-horizontal-night.svg');
+}
+
+:root[data-theme="night"] .aha-desktop-experience-gate p {
+  color: #979ca7;
+}
+
