@@ -1,0 +1,54 @@
+.ai-workspace-publish-dialog {
+  --publish-scroll-thumb: rgba(25, 26, 31, .24);
+  --publish-scroll-thumb-hover: rgba(25, 26, 31, .42);
+  overscroll-behavior: contain;
+}
+
+.ai-workspace-publish-dialog,
+.ai-workspace-publish-dialog textarea {
+  scrollbar-width: thin;
+  scrollbar-color: var(--publish-scroll-thumb) transparent;
+}
+
+@supports selector(::-webkit-scrollbar) {
+  .ai-workspace-publish-dialog,
+  .ai-workspace-publish-dialog textarea {
+    scrollbar-width: auto;
+    scrollbar-color: auto;
+  }
+
+  .ai-workspace-publish-dialog::-webkit-scrollbar,
+  .ai-workspace-publish-dialog textarea::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  .ai-workspace-publish-dialog::-webkit-scrollbar-track,
+  .ai-workspace-publish-dialog textarea::-webkit-scrollbar-track {
+    margin-block: 16px;
+    background: transparent;
+  }
+
+  .ai-workspace-publish-dialog::-webkit-scrollbar-thumb,
+  .ai-workspace-publish-dialog textarea::-webkit-scrollbar-thumb {
+    border-radius: 999px;
+    background: var(--publish-scroll-thumb);
+  }
+
+  .ai-workspace-publish-dialog::-webkit-scrollbar-thumb:hover,
+  .ai-workspace-publish-dialog textarea::-webkit-scrollbar-thumb:hover {
+    background: var(--publish-scroll-thumb-hover);
+  }
+
+  .ai-workspace-publish-dialog::-webkit-scrollbar-button,
+  .ai-workspace-publish-dialog textarea::-webkit-scrollbar-button {
+    display: none;
+    width: 0;
+    height: 0;
+  }
+}
+
+:root[data-theme="night"] .ai-workspace-publish-dialog {
+  --publish-scroll-thumb: rgba(245, 242, 236, .25);
+  --publish-scroll-thumb-hover: rgba(245, 242, 236, .45);
+}

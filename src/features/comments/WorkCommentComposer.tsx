@@ -1,6 +1,9 @@
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Folder, ImagePlus, Loader2, X } from 'lucide-react'
-import { fetchMyPosts, normalizeBackendDocumentUrl, postRouteId, type ApiPost } from '../../lib/api'
+import { normalizeBackendDocumentUrl, postRouteId, type ApiPost } from '../../lib/api'
+import { fetchCommentWorks } from '../../lib/galleryApi'
+import { toUserError, type UserError } from '../../lib/userError'
+import { UserErrorMeta } from '../../components/UserErrorMeta'
 import { postConsumedLychee } from './commentWorkMetrics'
 
 export type WorkCommentSubmitInput = {
@@ -51,10 +54,10 @@ function publicToolFromPost(post: ApiPost): PublicToolOption | null {
   const contentType = String(post.content_type ?? post.contentType ?? '').toUpperCase()
   const tool = post.ai_tool ?? post.aiTool
   const visibility = sourceText(tool, 'visibility').toUpperCase()
-  const toolStatus = sourceText(tool, 'status').toUpperCase()
+  const toolStatus = sourceText(tool, 'publication_status', 'publicationStatus', 'status').toUpperCase()
   const toolId = sourceText(tool, 'tool_id', 'toolId')
   const postStatus = String(post.status ?? '').toUpperCase()
-  if (contentType === 'AI_SKILL' || !toolId) return null
+  if (contentType !== 'AI_TOOL' || !toolId) return null
   if (postStatus && postStatus !== 'APPROVED') return null
   if (toolStatus && toolStatus !== 'PUBLISHED') return null
   if (visibility && visibility !== 'PUBLIC') return null
@@ -81,8 +84,9 @@ export function WorkCommentComposer({ autoFocus = false, className = '', current
   const [toolPickerOpen, setToolPickerOpen] = useState(false)
   const [toolOptions, setToolOptions] = useState<PublicToolOption[]>([])
   const [toolsLoading, setToolsLoading] = useState(false)
-  const [toolsLoaded, setToolsLoaded] = useState(false)
-  const [toolsError, setToolsError] = useState('')
+  const [toolsPage, setToolsPage] = useState(0)
+  const [toolsHasMore, setToolsHasMore] = useState(false)
+  const [toolsError, setToolsError] = useState<UserError | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const formRef = useRef<HTMLFormElement | null>(null)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
@@ -119,20 +123,23 @@ export function WorkCommentComposer({ autoFocus = false, className = '', current
   const canSubmit = Boolean(text.trim() || images.length || selectedTool)
   const remainingImages = MAX_COMMENT_IMAGES - images.length
 
-  async function loadPublicTools(force = false) {
-    if (toolsLoading || (toolsLoaded && !force)) return
+  async function loadPublicTools(append = false) {
+    if (toolsLoading) return
     setToolsLoading(true)
-    setToolsError('')
+    setToolsError(null)
+    if (!append) setToolOptions([])
     try {
-      const page = await fetchMyPosts({ status: 'APPROVED', page: 0, size: 50, fresh: true })
+      const pageIndex = append ? toolsPage : 0
+      const page = await fetchCommentWorks(pageIndex)
+      if (!mountedRef.current) return
       const options = page.items.map(publicToolFromPost).filter((item): item is PublicToolOption => Boolean(item))
-      setToolOptions(options)
-      setSelectedTool((current) => current && options.some((item) => item.toolId === current.toolId) ? current : null)
-      setToolsLoaded(true)
-    } catch {
-      setToolsError('应用列表读取失败，请稍后重试')
+      setToolOptions((current) => append ? [...current, ...options.filter((item) => !current.some((other) => other.toolId === item.toolId))] : options)
+      setToolsPage(pageIndex + 1)
+      setToolsHasMore(page.has_next)
+    } catch (error) {
+      if (mountedRef.current) setToolsError(toUserError(error, '应用列表读取失败，请稍后重试'))
     } finally {
-      setToolsLoading(false)
+      if (mountedRef.current) setToolsLoading(false)
     }
   }
 
@@ -187,7 +194,11 @@ export function WorkCommentComposer({ autoFocus = false, className = '', current
       })
       if (!mountedRef.current) return
       if (!submitted) {
-        if (selectedTool) void loadPublicTools(true)
+        if (selectedTool) {
+          setSelectedTool(null)
+          setToolPickerOpen(true)
+          void loadPublicTools()
+        }
         return
       }
       images.forEach((image) => URL.revokeObjectURL(image.previewUrl))
@@ -306,8 +317,8 @@ export function WorkCommentComposer({ autoFocus = false, className = '', current
         >
           <button className="aha-comment-tool-picker-close" type="button" onClick={() => setToolPickerOpen(false)} aria-label="关闭"><X size={14} /></button>
           {toolsLoading ? <p className="aha-comment-picker-state"><Loader2 size={18} /> 正在读取作品</p> : null}
-          {toolsError ? <p className="aha-comment-picker-state is-error">{toolsError}<button type="button" onClick={() => void loadPublicTools(true)}>重试</button></p> : null}
-          {!toolsLoading && !toolsError && !toolOptions.length ? <p className="aha-comment-picker-state">暂时没有可添加的公开应用</p> : null}
+          {toolsError ? <p className="aha-comment-picker-state is-error">{toolsError.message}<UserErrorMeta errorId={toolsError.errorId} /><button type="button" onClick={() => void loadPublicTools()}>重试</button></p> : null}
+          {!toolsLoading && !toolsError && !toolOptions.length ? <p className="aha-comment-picker-state">暂无已进入广场的作品</p> : null}
           <div className="aha-comment-tool-options">
             {toolOptions.map((tool) => (
               <button
@@ -323,6 +334,7 @@ export function WorkCommentComposer({ autoFocus = false, className = '', current
               </button>
             ))}
           </div>
+          {toolsHasMore && !toolsError ? <button type="button" disabled={toolsLoading} onClick={() => void loadPublicTools(true)}>加载更多作品</button> : null}
         </section>
       ) : null}
     </form>

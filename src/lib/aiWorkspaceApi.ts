@@ -238,10 +238,6 @@ export type PublishAiWorkspaceInput = {
   cover_path?: string
   allowRemix?: boolean
   allow_remix?: boolean
-  allowStateSharing?: boolean
-  allow_state_sharing?: boolean
-  allowUsageSnapshots?: boolean
-  allow_usage_snapshots?: boolean
 }
 
 export type PublishAiWorkspaceResponse = {
@@ -258,10 +254,6 @@ export type PublishAiWorkspaceResponse = {
   status: string
   allowRemix?: boolean
   remixAvailable?: boolean
-  allowStateSharing?: boolean
-  stateSharingAvailable?: boolean
-  allowUsageSnapshots?: boolean
-  usageSnapshotAvailable?: boolean
 }
 
 export type PublishAiSkillInput = {
@@ -1062,11 +1054,6 @@ export async function publishAiWorkspace(
   workspaceId: string,
   input: PublishAiWorkspaceInput,
 ): Promise<PublishAiWorkspaceResponse> {
-  const allowStateSharing = input.allowStateSharing
-    ?? input.allow_state_sharing
-    ?? input.allowUsageSnapshots
-    ?? input.allow_usage_snapshots
-    ?? false
   const response = (await apiFetch(workspacePath(workspaceId, '/publish'), {
     method: 'POST',
     body: JSON.stringify({
@@ -1079,8 +1066,6 @@ export async function publishAiWorkspace(
       source_dir: input.source_dir === undefined ? undefined : input.source_dir.trim(),
       cover_path: input.cover_path?.trim() || undefined,
       allowRemix: input.allowRemix ?? input.allow_remix ?? false,
-      // 线上旧版和新版后端都保留该兼容字段；新版会把它映射到应用内状态分享。
-      allowUsageSnapshots: allowStateSharing,
     }),
   })) as PublishAiWorkspaceResponse
   invalidateCreatorWorksCache()

@@ -1671,21 +1671,25 @@ body:has(.aha-app-shell),
   aspect-ratio: 16 / 9;
 }
 
-.aha-shared-readonly-banner {
+.aha-home-curated-grid.has-no-featured { grid-template-columns: 1fr; }
+
+.aha-gallery-sort {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin: 0 24px 12px;
-  padding: 10px 14px;
-  border: 1px solid color-mix(in srgb, #6d5bd0 24%, var(--aha-line));
-  border-radius: 12px;
-  background: color-mix(in srgb, #6d5bd0 8%, var(--aha-panel));
-  color: var(--aha-ink);
-  font-size: 13px;
+  gap: 6px;
+  flex-shrink: 0;
+  font-size: 12px;
+  color: var(--aha-muted);
 }
 
-.aha-shared-readonly-banner button,
+.aha-gallery-sort select {
+  border: 1px solid var(--aha-line);
+  border-radius: 8px;
+  padding: 6px;
+  color: var(--aha-ink);
+  background: var(--aha-panel);
+}
+
 .aha-gallery-category-error button {
   border: 0;
   background: transparent;
@@ -1738,15 +1742,6 @@ body:has(.aha-app-shell),
   margin-top: 4px;
   color: #5b4ac2;
   font-weight: 700;
-}
-
-@media (max-width: 720px) {
-  .aha-shared-readonly-banner {
-    align-items: flex-start;
-    flex-direction: column;
-    margin-right: 12px;
-    margin-left: 12px;
-  }
 }
 
 .aha-work-frame-wrap.is-auth-locked,

@@ -239,10 +239,6 @@ export type CreatorWorkResponse = {
   total_consumed_tokens?: number | null
   allowRemix?: boolean
   allow_remix?: boolean
-  allowStateSharing?: boolean
-  allow_state_sharing?: boolean
-  stateSharingAvailable?: boolean
-  state_sharing_available?: boolean
   remixAvailable?: boolean
   remix_available?: boolean
   remixCount?: number
@@ -434,10 +430,6 @@ export type ApiPostAiTool = {
   total_consumed_lychee?: number | null
   allowRemix?: boolean
   allow_remix?: boolean
-  allowStateSharing?: boolean
-  allow_state_sharing?: boolean
-  stateSharingAvailable?: boolean
-  state_sharing_available?: boolean
   remixAvailable?: boolean
   remix_available?: boolean
   remixCount?: number
@@ -537,10 +529,6 @@ export type ApiPost = {
   aiTool?: ApiPostAiTool | null
   ai_skill?: ApiPostAiSkill | null
   aiSkill?: ApiPostAiSkill | null
-  allow_state_sharing?: boolean
-  allowStateSharing?: boolean
-  state_sharing_available?: boolean
-  stateSharingAvailable?: boolean
   external_scripts?: string[] | null
   external_stylesheets?: string[] | null
   external_assets?: string[] | null
@@ -716,6 +704,8 @@ export type ApiNotificationSourceType =
   | 'HTML_DRAFT_JOB'
 
 export type ApiNotification = {
+  display_time?: string | null
+  comment_context?: import('./notificationContext').CommentNotificationContext | null
   id: string | number
   type: ApiNotificationType
   post_id: string | number | null
@@ -2426,7 +2416,7 @@ function writeLikedPostIdsCache(ids: Set<string>) {
   writeCache(likedPostIdsCacheKey(), Array.from(ids))
 }
 
-function normalizePageResponse<T>(payload: unknown, page: number, size: number): PageResponse<T> {
+export function normalizePageResponse<T>(payload: unknown, page: number, size: number): PageResponse<T> {
   if (Array.isArray(payload)) {
     return {
       items: payload as T[],
@@ -3261,8 +3251,6 @@ function normalizeCreatorWork(raw: CreatorWorkResponse): CreatorWorkResponse {
     consumedLychee: cleanNumber(raw.consumedLychee ?? raw.consumed_lychee, 0),
     totalConsumedTokens: raw.totalConsumedTokens ?? raw.total_consumed_tokens ?? null,
     allowRemix: cleanBoolean(raw.allowRemix ?? raw.allow_remix),
-    allowStateSharing: cleanBoolean(raw.allowStateSharing ?? raw.allow_state_sharing),
-    stateSharingAvailable: cleanBoolean(raw.stateSharingAvailable ?? raw.state_sharing_available),
     remixAvailable: cleanBoolean(raw.remixAvailable ?? raw.remix_available),
     remixCount: cleanNumber(raw.remixCount ?? raw.remix_count, 0),
     remixedFrom: raw.remixedFrom ?? raw.remixed_from ?? null,

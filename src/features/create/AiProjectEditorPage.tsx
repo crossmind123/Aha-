@@ -30,6 +30,7 @@ import {
   X,
 } from 'lucide-react'
 import { useMobileWorkspaceChrome } from './useMobileWorkspaceChrome'
+import './publish-dialog.css'
 import {
   WorkspaceStarterCards,
   type WorkspaceStarterOption,
@@ -79,8 +80,6 @@ import {
   type AiWorkspacePreviewToken,
   type AiWorkspaceProject,
   type AiSkillDetail,
-  type PublishAiSkillResponse,
-  type PublishAiWorkspaceResponse,
 } from '../../lib/aiWorkspaceApi'
 import {
   bindLycheeAiRuntimeBridge,
@@ -298,7 +297,6 @@ type PublishForm = {
   skillCategory: AiSkillCategory | ''
   visibility: AiToolVisibility | ''
   allowRemix: boolean
-  allowStateSharing: boolean
   sourceDir?: string
   entryPath?: string
 }
@@ -492,7 +490,6 @@ function publishFormSignature(workspaceId: string, form: PublishForm, cover: Pub
     skillCategory: form.skillCategory,
     visibility: form.visibility,
     allowRemix: form.allowRemix,
-    allowStateSharing: form.allowStateSharing,
     sourceDir: form.sourceDir?.trim() ?? '',
     entryPath: form.entryPath?.trim() ?? '',
     cover: publishCoverSignature(cover),
@@ -530,7 +527,6 @@ function readCachedPublishForm(workspaceId: string): Omit<PublishForm, 'sourceDi
       skillCategory,
       visibility,
       allowRemix: typeof value.allowRemix === 'boolean' ? value.allowRemix : true,
-      allowStateSharing: typeof value.allowStateSharing === 'boolean' ? value.allowStateSharing : false,
     }
   } catch {
     return null
@@ -547,7 +543,6 @@ function cachePublishForm(workspaceId: string, form: PublishForm) {
       skillCategory: form.skillCategory,
       visibility: form.visibility,
       allowRemix: form.allowRemix,
-      allowStateSharing: form.allowStateSharing,
       savedAt: Date.now(),
     }))
   } catch {
@@ -3626,11 +3621,9 @@ export function AiProjectEditorPage({
     skillCategory: '',
     visibility: '',
     allowRemix: true,
-    allowStateSharing: false,
   })
   const [publishCover, setPublishCover] = useState<PublishCoverDraft | null>(null)
   const [coverDragActive, setCoverDragActive] = useState(false)
-  const [publishResult, setPublishResult] = useState<PublishAiWorkspaceResponse | PublishAiSkillResponse | null>(null)
   const shellRef = useRef<HTMLElement | null>(null)
   const threadRef = useRef<HTMLDivElement | null>(null)
   const workspaceRef = useRef<HTMLElement | null>(null)
@@ -5596,7 +5589,6 @@ export function AiProjectEditorPage({
       publishCoverRef.current = nextCover
       return nextCover
     })
-    setPublishResult(null)
     if (coverInputRef.current) coverInputRef.current.value = ''
   }
 
@@ -6105,7 +6097,6 @@ export function AiProjectEditorPage({
   async function openPublishDialog() {
     if (isSkillUsageWorkspace) return
     clearPublishCover()
-    setPublishResult(null)
     let latestProject = project
     let latestFiles = files
     if (workspaceId) {
@@ -6134,7 +6125,6 @@ export function AiProjectEditorPage({
       skillCategory: isSkillAuthoringWorkspace ? cachedForm?.skillCategory || 'OTHER' : '',
       visibility: cachedForm?.visibility ?? '',
       allowRemix: cachedForm?.allowRemix ?? true,
-      allowStateSharing: cachedForm?.allowStateSharing ?? false,
       ...pickPublishEntry(latestFiles),
     })
     const hasExistingCover = applyExistingPublishCover(latestProject?.cover_url)
@@ -6243,18 +6233,17 @@ export function AiProjectEditorPage({
           entry_path: publishEntry.entryPath,
           cover_path: coverPath,
           allowRemix: publishForm.allowRemix,
-          allow_state_sharing: publishForm.allowStateSharing,
         })
-      setPublishResult(result)
       lastPublishedSignatureRef.current = publishSignature
       clearPublishCover()
       setPublishOpen(false)
       showNotice?.(isSkillAuthoringWorkspace ? 'Skill 已发布' : '工具已发布')
-      if (result.post_id !== undefined && result.post_id !== null) {
-        const nextPostId = result.post_public_id ?? result.postPublicId ?? result.post_id
-        window.location.href = `/works/${encodeURIComponent(String(nextPostId))}`
+      const postId = result.post_public_id ?? result.postPublicId ?? result.post_id
+      if (postId !== undefined && postId !== null && String(postId).trim()) {
+        window.location.assign(`/works/${encodeURIComponent(String(postId))}`)
         return
       }
+      showNotice?.('发布已成功，但未返回作品地址，请从创作中心查看。')
       void loadWorkspace(workspaceId)
     } catch (error) {
       notifyError(`发布失败：${friendlyError(error)}`, error)
@@ -6290,18 +6279,6 @@ export function AiProjectEditorPage({
       triggerBlobDownload(download.blob, download.filename)
     } catch (error) {
       notifyError(`打包下载失败：${friendlyError(error)}`, error)
-    }
-  }
-
-  async function copyPublishedUrl(url: string) {
-    const href = url.startsWith('http://') || url.startsWith('https://')
-      ? url
-      : new URL(url, window.location.origin).href
-    try {
-      await navigator.clipboard.writeText(href)
-      showNotice?.('链接已复制')
-    } catch (error) {
-      notifyError('复制链接失败，请重试', error)
     }
   }
 
@@ -6341,13 +6318,6 @@ export function AiProjectEditorPage({
       || (Boolean(workspaceId) && !streamConnected)
       || (!input.trim() && composeImages.length === 0)
     ))
-  const publishPostId = publishResult?.post_public_id ?? publishResult?.postPublicId ?? publishResult?.post_id
-  const publishedRenderUrl = publishResult && 'render_url' in publishResult ? publishResult.render_url : ''
-  const publishedHref = publishPostId
-    ? `${window.location.origin}/works/${encodeURIComponent(String(publishPostId))}`
-    : publishedRenderUrl
-      ? new URL(publishedRenderUrl, window.location.origin).href
-      : ''
 
   return (
     <section
@@ -7325,7 +7295,7 @@ export function AiProjectEditorPage({
       {publishOpen ? (
         <div className="ai-publish-overlay" role="presentation" onMouseDown={closePublishDialog}>
           <section
-            className="ai-publish-dialog surface-workspace-create"
+            className="ai-publish-dialog ai-workspace-publish-dialog surface-workspace-create"
             role="dialog"
             aria-modal="true"
             aria-labelledby="ai-publish-title"
@@ -7409,24 +7379,6 @@ export function AiProjectEditorPage({
               />
               <i aria-hidden="true" />
             </label>
-            {!isSkillAuthoringWorkspace ? (
-              <label className="ai-publish-remix-setting">
-                <span>
-                  <strong>允许分享应用状态</strong>
-                  <small>开启后，用户可以由应用内的分享按钮生成固定版本链接。</small>
-                </span>
-                <input
-                  type="checkbox"
-                  checked={publishForm.allowStateSharing}
-                  disabled={publishing}
-                  onChange={(event) => {
-                    const allowStateSharing = event.currentTarget.checked
-                    setPublishForm((current) => ({ ...current, allowStateSharing }))
-                  }}
-                />
-                <i aria-hidden="true" />
-              </label>
-            ) : null}
             <div className="ai-publish-cover-wrap">
               <label
                 className={`ai-publish-cover-upload${coverDragActive ? ' is-drag-active' : ''}`}
@@ -7476,21 +7428,6 @@ export function AiProjectEditorPage({
                 </button>
               ) : null}
             </div>
-            {publishResult ? (
-              <section className="ai-publish-result">
-                <span>已发布 {publishResult.file_count} 个文件，{formatFileSize(publishResult.total_bytes)}</span>
-                <div>
-                  <a href={publishedHref} target="_blank" rel="noreferrer">
-                    <ExternalLink size={16} />
-                    <span>打开</span>
-                  </a>
-                  <button type="button" onClick={() => void copyPublishedUrl(publishedHref)}>
-                    <Copy size={16} />
-                    <span>复制链接</span>
-                  </button>
-                </div>
-              </section>
-            ) : null}
             <footer>
               <button type="button" onClick={closePublishDialog} disabled={publishing}>取消</button>
               <button type="button" onClick={() => void submitPublish()} disabled={publishing}>

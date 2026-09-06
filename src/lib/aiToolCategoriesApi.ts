@@ -9,14 +9,6 @@ export type AiToolCategoryOption = {
 let categoryCache: AiToolCategoryOption[] | null = null
 let categoryRequest: Promise<AiToolCategoryOption[]> | null = null
 
-const CATEGORY_DISPLAY_NAME_ALIASES: Readonly<Record<string, string>> = {
-  应用美学: '设计美学',
-}
-
-function categoryDisplayName(name: string) {
-  return CATEGORY_DISPLAY_NAME_ALIASES[name] ?? name
-}
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value && typeof value === 'object' && !Array.isArray(value))
 }
@@ -25,7 +17,7 @@ function normalizeCategory(value: unknown): AiToolCategoryOption | null {
   if (!isRecord(value)) return null
   const id = typeof value.id === 'string' ? value.id.trim() : ''
   const rawName = typeof value.name === 'string' ? value.name.trim() : ''
-  const name = categoryDisplayName(rawName)
+  const name = rawName
   const rawSortOrder = value.sort_order ?? value.sortOrder
   const sortOrder = typeof rawSortOrder === 'number' && Number.isFinite(rawSortOrder)
     ? rawSortOrder

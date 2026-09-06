@@ -58,11 +58,8 @@ import {
   type UserMe,
 } from './lib/api'
 import {
-  fetchAiTools,
   remixAiSkill,
   remixAiTool,
-  runAiToolRuntimeChat,
-  runAiToolRuntimeImage,
   sendAiWorkspaceMessage,
   uploadAiWorkspaceFiles,
   useAiSkill,
@@ -70,13 +67,6 @@ import {
   type AiToolSummary,
   type AiWorkspaceReasoningEffort,
 } from './lib/aiWorkspaceApi'
-import {
-  bindLycheeAiRuntimeBridge,
-  isLycheeRuntimeAuthError,
-  lycheeRuntimePayloadWithRequestId,
-  type LycheeRuntimeRequestMessage,
-} from './lib/aiRuntimeBridge'
-import { bindLycheeDbBridge } from './lib/lycheeDbBridge'
 import { prepareAuthRedirect } from './lib/authRedirect'
 import { isMobileClassDevice } from './lib/device'
 import { AHA_DEFAULT_CAMPUS_ID, AHA_DEFAULT_PLACE_ID, AHA_PUBLISH_CONTEXT } from './lib/publishContext'
@@ -97,14 +87,13 @@ import {
   type WorkCommentSubmitInput,
 } from './features/comments/WorkCommentComposer'
 import { WorkCommentItem, type WorkComment as AhaComment } from './features/comments/WorkCommentItem'
-import {
-  bindLycheeShareRuntimeBridge,
-  createAiToolAccessSession,
-  createToolShareAccessSession,
-  fetchToolStateShare,
-  isToolAccessSessionExpired,
-  type AiToolAccessSession,
-} from './lib/toolStateShareApi'
+import { createAiToolAccessSession } from './lib/appSharingApi'
+import { currentAppPath } from './lib/appLinks'
+import { fetchHomePosts, isPublicAppPost, type HomePosts } from './lib/galleryApi'
+import { WorkPreviewFrame } from './features/gallery/WorkPreviewFrame'
+import { useWorkExperience } from './features/gallery/useWorkExperience'
+import { notificationTimeLabel } from './lib/notificationContext'
+import { NotificationCommentPreview } from './features/notifications/NotificationCommentPreview'
 
 const AccountRoutes = lazy(() => import('./AccountPages').then((module) => ({ default: module.AccountRoutes })))
 const AuthDialog = lazy(() => import('./features/auth/AuthDialog').then((module) => ({ default: module.AuthDialog })))
@@ -470,20 +459,6 @@ function absoluteUrl(value: string) {
   }
 }
 
-function workFrameSandbox() {
-  return [
-    'allow-scripts',
-    'allow-forms',
-    'allow-popups',
-    'allow-popups-to-escape-sandbox',
-    'allow-downloads',
-    'allow-modals',
-    'allow-pointer-lock',
-    'allow-orientation-lock',
-    'allow-presentation',
-  ].filter(Boolean).join(' ')
-}
-
 function postAiTool(post: ApiPost) {
   return post.ai_tool ?? post.aiTool ?? null
 }
@@ -540,31 +515,6 @@ function postAllowRemix(post: ApiPost) {
     if (value !== null) return value
   }
   return false
-}
-
-function postStateSharingAvailable(post: ApiPost) {
-  for (const source of [post, postAiTool(post)]) {
-    const value = sourceBooleanField(source, 'state_sharing_available', 'stateSharingAvailable')
-    if (value !== null) return value
-  }
-  return false
-}
-
-type WorkHistorySession = AiToolAccessSession & {
-  postId: string
-}
-
-function readWorkHistorySession(postId: string, toolId: string): AiToolAccessSession | null {
-  const value = window.history.state?.ahaWorkExperienceSession as WorkHistorySession | undefined
-  if (!value || value.postId !== postId || value.toolId !== toolId || isToolAccessSessionExpired(value)) return null
-  return value
-}
-
-function writeWorkHistorySession(postId: string, session: AiToolAccessSession) {
-  window.history.replaceState({
-    ...(window.history.state ?? {}),
-    ahaWorkExperienceSession: { ...session, postId },
-  }, '', window.location.href)
 }
 
 function postRemixAvailable(post: ApiPost) {
@@ -634,119 +584,6 @@ function workRemixIdentity(post: ApiPost, renderUrl: string): { workType: 'AI_TO
 
 function workRenderUrl(post: ApiPost) {
   return postRenderUrl(post)
-}
-
-function aiToolRuntimePayload(request: LycheeRuntimeRequestMessage) {
-  const payload = lycheeRuntimePayloadWithRequestId(request)
-  delete payload.toolId
-  delete payload.tool_id
-  return payload
-}
-
-function WorkPreviewFrame({
-  src,
-  title,
-  contentType,
-  toolId,
-  canUseRuntime,
-  usageSessionId,
-  stateSharingEnabled = false,
-  sharedShareId = '',
-  readOnly = false,
-  showNotice,
-  refreshCurrentUser,
-  className = 'aha-work-frame',
-}: {
-  src: string
-  title: string
-  contentType: string
-  toolId: string
-  canUseRuntime: boolean
-  usageSessionId?: string
-  stateSharingEnabled?: boolean
-  sharedShareId?: string
-  readOnly?: boolean
-  showNotice: ShowNotice
-  refreshCurrentUser: () => void
-  className?: string
-}) {
-  const frameRef = useRef<HTMLIFrameElement | null>(null)
-  const frameSrc = absoluteUrl(src)
-
-  useEffect(() => {
-    const iframe = frameRef.current
-    if (!iframe || !frameSrc || !toolId || readOnly) return undefined
-    return bindLycheeAiRuntimeBridge({
-      iframe,
-      previewUrl: frameSrc,
-      scope: 'tool',
-      runRequest: async (request) => {
-        if (!canUseRuntime) throw new Error('UNAUTHORIZED')
-        const payload = aiToolRuntimePayload(request)
-        return request.capability === 'image'
-          ? await runAiToolRuntimeImage(toolId, payload)
-          : await runAiToolRuntimeChat(toolId, payload)
-      },
-      onBalanceUpdate: () => window.setTimeout(refreshCurrentUser, 0),
-      onError: (error, message) => {
-        const userError = toUserError(error, 'AI 请求失败，请稍后重试')
-        if (isLycheeRuntimeAuthError(error)) {
-          showNotice({ ...userError, message: '请先登录后再使用 AI。' }, 'error')
-        } else if (message === '余额不足') {
-          showNotice({ ...userError, message: '余额不足' }, 'error')
-        }
-      },
-    })
-  }, [canUseRuntime, frameSrc, readOnly, refreshCurrentUser, showNotice, toolId])
-
-  useEffect(() => {
-    const iframe = frameRef.current
-    if (!iframe || contentType !== 'AI_TOOL' || !frameSrc || !toolId || readOnly) return undefined
-    return bindLycheeDbBridge({
-      iframe,
-      renderUrl: frameSrc,
-      mode: { kind: 'tool', toolId },
-    })
-  }, [contentType, frameSrc, readOnly, toolId])
-
-  useEffect(() => {
-    const iframe = frameRef.current
-    if (!iframe || contentType !== 'AI_TOOL' || !frameSrc) return undefined
-    if (sharedShareId) {
-      return bindLycheeShareRuntimeBridge({
-        iframe,
-        renderUrl: frameSrc,
-        mode: { kind: 'shared', shareId: sharedShareId },
-      })
-    }
-    if (!toolId || !usageSessionId) return undefined
-    return bindLycheeShareRuntimeBridge({
-      iframe,
-      renderUrl: frameSrc,
-      mode: { kind: 'normal', toolId, usageSessionId, enabled: stateSharingEnabled },
-    })
-  }, [contentType, frameSrc, sharedShareId, stateSharingEnabled, toolId, usageSessionId])
-
-  if (!src) {
-    return (
-      <div className="aha-frame-empty">
-        <Code2 size={42} />
-        <span>这个作品暂时没有可预览的网页内容。</span>
-      </div>
-    )
-  }
-
-  return (
-    <iframe
-      ref={frameRef}
-      className={className}
-      title={title}
-      allow="fullscreen; autoplay; clipboard-read; clipboard-write; gamepad; accelerometer; gyroscope; magnetometer; xr-spatial-tracking"
-      allowFullScreen
-      sandbox={workFrameSandbox()}
-      src={frameSrc}
-    />
-  )
 }
 
 function mapComment(comment: ApiComment): AhaComment {
@@ -941,18 +778,19 @@ function appendUniqueNotifications(current: ApiNotification[], incoming: ApiNoti
 }
 
 function notificationPostId(notification: ApiNotification) {
-  const targetPostId = notification.post_id ?? notification.postId
+  const targetPostId = notification.comment_context?.post_public_id ?? notification.comment_context?.post_id ?? notification.post_id ?? notification.postId
   return targetPostId == null ? '' : String(targetPostId)
 }
 
 function notificationCommentQuery(notification: ApiNotification) {
-  const targetCommentId = notification.comment_id ?? notification.commentId
+  const targetCommentId = notification.comment_context?.comment_id ?? notification.comment_id ?? notification.commentId
   return targetCommentId == null ? '' : `?${HIGHLIGHT_COMMENT_PARAM}=${encodeURIComponent(String(targetCommentId))}`
 }
 
 function notificationFallbackTargetUrl(notification: ApiNotification) {
+  if (notification.comment_context && notificationPostId(notification)) return `/works/${encodeURIComponent(notificationPostId(notification))}${notificationCommentQuery(notification)}`
   const directUrl = notification.target_url ?? notification.targetUrl
-  if (directUrl && directUrl.startsWith('/')) return directUrl
+  if (directUrl && directUrl.startsWith('/') && !directUrl.startsWith('//')) return directUrl
 
   const targetPostId = notificationPostId(notification)
   if (!targetPostId) return ''
@@ -1045,18 +883,6 @@ type PublicPublishedWorkIndex = Map<string, AiToolSummary>
 
 function postPublicPublishedWork(post: ApiPost, publicWorkIndex: PublicPublishedWorkIndex) {
   return publicWorkIndex.get(postDetailRouteId(post)) ?? publicWorkIndex.get(postId(post))
-}
-
-function indexPublicPublishedWorks(items: AiToolSummary[]) {
-  const publicWorkIndex = new Map<string, AiToolSummary>()
-  items
-    .filter((tool) => String(tool.visibility).toUpperCase() === 'PUBLIC')
-    .forEach((tool) => {
-      publicWorkIndex.set(String(tool.post_id), tool)
-      const publicId = tool.post_public_id ?? tool.postPublicId
-      if (publicId) publicWorkIndex.set(String(publicId), tool)
-    })
-  return publicWorkIndex
 }
 
 function sourceStringField(source: unknown, snakeCaseKey: string, camelCaseKey: string) {
@@ -1210,10 +1036,6 @@ function aiToolGalleryTag(source: unknown) {
   return sourceStringField(source, 'gallery_tag', 'galleryTag')
 }
 
-function aiToolVisibility(source: unknown) {
-  return sourceStringField(source, 'visibility', 'visibility').toUpperCase()
-}
-
 function postGalleryCategory(post: ApiPost, publicWorkIndex: PublicPublishedWorkIndex) {
   const aiTool = postPublicPublishedWork(post, publicWorkIndex) ?? postAiTool(post)
   return aiToolCategory(aiTool) || String(post.category ?? '').trim()
@@ -1222,14 +1044,6 @@ function postGalleryCategory(post: ApiPost, publicWorkIndex: PublicPublishedWork
 function postGalleryTag(post: ApiPost, publicWorkIndex: PublicPublishedWorkIndex) {
   const aiTool = postPublicPublishedWork(post, publicWorkIndex) ?? postAiTool(post)
   return aiToolGalleryTag(aiTool) || (post.gallery_tag ?? post.galleryTag ?? '').trim()
-}
-
-function isVisibleWorkPost(post: ApiPost, publicWorkIndex: PublicPublishedWorkIndex) {
-  if (!isWorkPost(post)) return false
-  const contentType = String(post.content_type ?? post.contentType ?? '').toUpperCase()
-  if (contentType === 'AI_SKILL') return false
-  if (contentType !== 'AI_TOOL') return true
-  return Boolean(postPublicPublishedWork(post, publicWorkIndex) || aiToolVisibility(postAiTool(post)) === 'PUBLIC')
 }
 
 function isAiToolPost(post: ApiPost) {
@@ -1538,6 +1352,13 @@ function NotificationPanel({
   const [error, setError] = useState<string | UserError>('')
   const [markingAll, setMarkingAll] = useState(false)
   const [clearing, setClearing] = useState(false)
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    if (!open) return
+    setNow(Date.now())
+    const timer = window.setInterval(() => setNow(Date.now()), 60_000)
+    return () => window.clearInterval(timer)
+  }, [open])
   const unreadCount = items.filter((item) => !item.read).length
   const hasItems = items.length > 0
   const busy = loading || markingAll || clearing
@@ -1692,9 +1513,10 @@ function NotificationPanel({
                 const primaryText = userInteraction
                   ? notificationDisplayText(item, item.content, item.title || '新的互动')
                   : notificationDisplayText(item, item.title, '新的通知')
+                const cover = normalizeBackendDocumentUrl(item.comment_context?.post_cover_url)
                 return (
                   <article
-                    className={`${item.read ? '' : 'is-unread'}${notificationFallbackTargetUrl(item) ? ' is-clickable' : ''}${userInteraction ? ' is-user-interaction' : ''}`}
+                    className={`${item.read ? '' : 'is-unread'}${notificationFallbackTargetUrl(item) ? ' is-clickable' : ''}${userInteraction ? ' is-user-interaction' : ''}${cover ? ' has-work-cover' : ''}`}
                     key={String(item.id)}
                     role={notificationFallbackTargetUrl(item) ? 'button' : undefined}
                     tabIndex={notificationFallbackTargetUrl(item) ? 0 : undefined}
@@ -1709,13 +1531,15 @@ function NotificationPanel({
                       <Avatar src={avatarUrl} name={userInteraction ? actorName : 'Aha'} className="aha-notification-avatar-image" />
                       {!item.read ? <i className="aha-notification-dot" aria-hidden="true" /> : null}
                     </span>
-                    <div>
+                    <div className="aha-notification-copy">
                       <strong>{primaryText}</strong>
                       {!userInteraction ? (
                         <p>{notificationDisplayText(item, item.content, '打开 Aha！灵光一现查看最新动态。')}</p>
                       ) : null}
-                      <time dateTime={item.created_at}>{dateLabel(item.created_at)}</time>
+                      <NotificationCommentPreview context={item.comment_context} />
+                      <time dateTime={item.created_at}>{notificationTimeLabel(item, now)}</time>
                     </div>
+                    {cover ? <img className="aha-notification-work-cover" src={cover} alt="作品封面" loading="lazy" /> : null}
                   </article>
                 )
               })}
@@ -1740,6 +1564,10 @@ function GalleryPage({
   openDetailInCurrentPage?: boolean
 }) {
   const [query, setQuery] = useState('')
+  const [home, setHome] = useState<HomePosts | null>(null)
+  const [homeSort, setHomeSort] = useState<'latest' | 'hot'>('latest')
+  const galleryRequests = useRef(new Map<string, symbol>())
+  useEffect(() => () => { galleryRequests.current.clear() }, [query, homeSort, currentUser?.id])
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false)
   const searchInputRef = useRef<HTMLInputElement | null>(null)
   const mobileSearchTriggerRef = useRef<HTMLButtonElement | null>(null)
@@ -1765,30 +1593,9 @@ function GalleryPage({
     () => activeState.posts.filter((post) => channelMatches(post, activeChannel, activeState.publicWorkIndex, categoryDirectory.categories)),
     [activeChannel, activeState.posts, activeState.publicWorkIndex, categoryDirectory.categories],
   )
-  const recommendationVisiblePosts = useMemo(
-    () => recommendationState.posts.filter((post) => channelMatches(post, '推荐', recommendationState.publicWorkIndex, categoryDirectory.categories)),
-    [categoryDirectory.categories, recommendationState.posts, recommendationState.publicWorkIndex],
-  )
   const useHomeEditorial = mode === 'home' && !query.trim()
-  const homeCuratedPosts = useMemo(() => {
-    const curated = recommendationVisiblePosts.filter(isWorkPost).slice(0, 5)
-    const selectedIds = new Set(curated.map(postId))
-    if (curated.length < 5) {
-      recommendationVisiblePosts.forEach((post) => {
-        const id = postId(post)
-        if (curated.length >= 5 || selectedIds.has(id)) return
-        curated.push(post)
-        selectedIds.add(id)
-      })
-    }
-    return curated
-  }, [recommendationVisiblePosts])
-  const homeExplorePosts = useMemo(() => {
-    if (!useHomeEditorial) return []
-    if (activeChannel !== '推荐') return visiblePosts
-    const curatedIds = new Set(homeCuratedPosts.map(postId))
-    return recommendationVisiblePosts.filter((post) => !curatedIds.has(postId(post)))
-  }, [activeChannel, homeCuratedPosts, recommendationVisiblePosts, useHomeEditorial, visiblePosts])
+  const homeCuratedPosts = home ? [...(home.todayFeatured ? [home.todayFeatured] : []), ...home.recommendations] : []
+  const homeExplorePosts = activeChannel === '推荐' ? recommendationState.posts : visiblePosts
   const workGridItems = useMemo(
     () => buildWorkGridItems(visiblePosts),
     [visiblePosts],
@@ -1798,9 +1605,13 @@ function GalleryPage({
   const loadPosts = useCallback((channel: GalleryChannel = activeChannel, page = 0, append = false) => {
     if (isMyApps && (!authReady || !currentUser)) return
     const activeQuery = query.trim()
+    const requestId = Symbol()
+    galleryRequests.current.set(channel, requestId)
+    const isCurrent = () => galleryRequests.current.get(channel) === requestId
 
     setChannelStates((current) => setGalleryLoadState(current, channel, (state) => ({
       ...state,
+      posts: append ? state.posts : [],
       loading: !append,
       loadingMore: append,
       error: '',
@@ -1820,7 +1631,7 @@ function GalleryPage({
         size: 20,
       })
       return {
-        posts: postPage.items.filter((post) => isWorkPost(post) && !isAiSkillPost(post) && workMatchesKeyword(post, new Map(), activeQuery)),
+        posts: postPage.items.filter((post) => isPublicAppPost(post) && workMatchesKeyword(post, new Map(), activeQuery)),
         publicWorkIndex: new Map<string, AiToolSummary>(),
         hasMore: postPage.has_next,
         nextPage: page + 1,
@@ -1828,40 +1639,19 @@ function GalleryPage({
     }
 
     async function loadRecommendation() {
-      const postPage = await (activeQuery
-        ? searchPosts({ keyword: activeQuery, sort: 'latest', page, size: 50 })
-        : fetchPosts({ sort: 'latest', page, size: 50 }))
-      let publicWorkIndex = new Map<string, AiToolSummary>()
-      try {
-        const publishedWorkPage = await fetchAiTools({ page: 0, size: 50 })
-        publicWorkIndex = indexPublicPublishedWorks(publishedWorkPage.items)
-      } catch (error) {
-        logDevelopmentError('[gallery] public AI work index failed', error)
+      if (!activeQuery) {
+        const result = await fetchHomePosts({ campusId: AHA_DEFAULT_CAMPUS_ID, sort: homeSort, page, size: 20 })
+        if (isCurrent() && !append) setHome(result)
+        return { posts: result.feed.items, publicWorkIndex: new Map<string, AiToolSummary>(), hasMore: result.feed.has_next, nextPage: page + 1 }
       }
-      return {
-        posts: postPage.items.filter((post) => isBrainstormPost(post) || isVisibleWorkPost(post, publicWorkIndex)),
-        publicWorkIndex,
-        hasMore: postPage.has_next,
-        nextPage: page + 1,
-      }
+      const result = await searchPosts({ keyword: activeQuery, sort: 'latest', page, size: 20 })
+      return { posts: result.items.filter(isPublicAppPost), publicWorkIndex: new Map<string, AiToolSummary>(), hasMore: result.has_next, nextPage: page + 1 }
     }
 
     async function loadMyApps() {
       const postPage = await fetchMyLikedPosts({ page, size: 20 })
       return {
-        posts: postPage.items.filter((post) => isWorkPost(post) && !isAiSkillPost(post) && workMatchesKeyword(post, new Map(), activeQuery)),
-        publicWorkIndex: new Map<string, AiToolSummary>(),
-        hasMore: postPage.has_next,
-        nextPage: page + 1,
-      }
-    }
-
-    async function loadDemands() {
-      const postPage = await (activeQuery
-        ? searchPosts({ keyword: activeQuery, sort: 'latest', page, size: 50 })
-        : fetchPosts({ sort: 'latest', page, size: 50 }))
-      return {
-        posts: postPage.items.filter(isBrainstormPost),
+        posts: postPage.items.filter((post) => isPublicAppPost(post) && workMatchesKeyword(post, new Map(), activeQuery)),
         publicWorkIndex: new Map<string, AiToolSummary>(),
         hasMore: postPage.has_next,
         nextPage: page + 1,
@@ -1869,27 +1659,11 @@ function GalleryPage({
     }
 
     async function loadCategory() {
-      const selectedCategory = categoryDirectory.categories.find((item) => item.name === channel)
-      if (!selectedCategory) return {
-        posts: [],
-        publicWorkIndex: new Map<string, AiToolSummary>(),
-        hasMore: false,
-        nextPage: page + 1,
-      }
-      const galleryTag = selectedCategory.id as AiToolGalleryTag
-      const toolPage = await fetchAiTools({ gallery_tag: galleryTag, page, size: 20 })
-      const publicWorkIndex = indexPublicPublishedWorks(toolPage.items)
-      const publicTools = Array.from(publicWorkIndex.values())
-      const details = await Promise.allSettled(publicTools.map((tool) => fetchPostDetail(String(tool.post_public_id ?? tool.postPublicId ?? tool.post_id))))
-      return {
-        posts: details.flatMap((detail) => {
-          if (detail.status !== 'fulfilled') return []
-          return isVisibleWorkPost(detail.value, publicWorkIndex) && workMatchesKeyword(detail.value, publicWorkIndex, activeQuery) ? [detail.value] : []
-        }),
-        publicWorkIndex,
-        hasMore: toolPage.has_next,
-        nextPage: page + 1,
-      }
+      const category = categoryDirectory.categories.find((item) => item.name === channel)
+      if (!category) return { posts: [], publicWorkIndex: new Map<string, AiToolSummary>(), hasMore: false, nextPage: page + 1 }
+      const params = { gallery_tag: category.id as AiToolGalleryTag, sort: 'latest' as const, page, size: 20 }
+      const result = await (activeQuery ? searchPosts({ ...params, keyword: activeQuery }) : fetchPosts(params))
+      return { posts: result.items.filter(isPublicAppPost), publicWorkIndex: new Map<string, AiToolSummary>(), hasMore: result.has_next, nextPage: page + 1 }
     }
 
     const request = isMyApps
@@ -1898,11 +1672,10 @@ function GalleryPage({
         ? loadFeatured()
       : channel === '推荐'
         ? loadRecommendation()
-        : channel === '需求发布'
-          ? loadDemands()
-          : loadCategory()
+        : loadCategory()
     request
       .then((result) => {
+        if (!isCurrent()) return
         setChannelStates((current) => setGalleryLoadState(current, channel, (state) => ({
           ...state,
           posts: append ? appendUniquePosts(state.posts, result.posts) : result.posts,
@@ -1914,6 +1687,7 @@ function GalleryPage({
         })))
       })
       .catch((err) => {
+        if (!isCurrent()) return
         setChannelStates((current) => setGalleryLoadState(current, channel, (state) => ({
           ...state,
           error: toUserError(err, '作品读取失败，请稍后重试'),
@@ -1921,13 +1695,14 @@ function GalleryPage({
         })))
       })
       .finally(() => {
+        if (!isCurrent()) return
         setChannelStates((current) => setGalleryLoadState(current, channel, (state) => ({
           ...state,
           loading: false,
           loadingMore: false,
         })))
       })
-  }, [activeChannel, authReady, categoryDirectory.categories, currentUser, isFeatured, isMyApps, query])
+  }, [activeChannel, authReady, categoryDirectory.categories, currentUser, homeSort, isFeatured, isMyApps, query])
 
   useEffect(() => {
     if (availableChannels.includes(activeChannel)) return
@@ -1941,24 +1716,9 @@ function GalleryPage({
   }, [authReady, currentUser, isMyApps])
 
   useEffect(() => {
-    if (activeChannel !== '推荐') return
-    const timer = window.setTimeout(() => loadPosts('推荐', 0, false), query.trim() ? 280 : 0)
+    const timer = window.setTimeout(() => loadPosts(activeChannel, 0, false), query.trim() ? 280 : 0)
     return () => window.clearTimeout(timer)
   }, [activeChannel, loadPosts, query])
-
-  useEffect(() => {
-    if (activeChannel === '推荐') return
-    const state = channelStates[activeChannel]
-    if (state?.loading || state?.query === query.trim()) return
-    const timer = window.setTimeout(() => loadPosts(activeChannel, 0, false), 280)
-    return () => window.clearTimeout(timer)
-  }, [activeChannel, channelStates, loadPosts, query])
-
-  useEffect(() => {
-    if (activeChannel === '推荐') return
-    const state = channelStates[activeChannel]
-    if (!state?.loaded && !state?.loading) loadPosts(activeChannel, 0, false)
-  }, [activeChannel, channelStates, loadPosts])
 
   useEffect(() => {
     document.title = mode === 'featured'
@@ -2020,9 +1780,6 @@ function GalleryPage({
     } else {
       pendingHomeExploreChannelRef.current = null
     }
-    const state = channelStates[channel]
-    if (state?.loaded || state?.loading) return
-    loadPosts(channel, 0, false)
   }
 
   function closeMobileSearch() {
@@ -2031,7 +1788,7 @@ function GalleryPage({
     window.requestAnimationFrame(() => mobileSearchTriggerRef.current?.focus())
   }
 
-  const showHomeEditorial = useHomeEditorial && homeCuratedPosts.length > 0
+  const showHomeEditorial = useHomeEditorial && Boolean(home)
   const activeListFeedback = activeState.error ? (
     <ErrorState error={activeState.error} retry={retryActiveChannel} />
   ) : !activeState.loading && visiblePosts.length === 0 && !activeState.hasMore && !activeState.loadingMore ? (
@@ -2055,6 +1812,7 @@ function GalleryPage({
         onValueChange={setQuery}
         onSearch={() => loadPosts(activeChannel, 0, false)}
       />
+      {mode === 'home' && activeChannel === '推荐' && !query.trim() ? <label className="aha-gallery-sort">排序 <select value={homeSort} onChange={(event) => { setHome(null); setHomeSort(event.target.value as 'latest' | 'hot') }}><option value="latest">最新</option><option value="hot">最热</option></select></label> : null}
     </div>
   )
 
@@ -2130,14 +1888,15 @@ function GalleryPage({
         </div>
       ) : null}
 
-      {activeState.loading && mode !== 'home' ? <LoadingState label="正在加载作品" /> : null}
-      {!showHomeEditorial ? activeListFeedback : null}
+      {activeState.loading && !showHomeEditorial ? <LoadingState label="正在加载作品" /> : null}
+      {!showHomeEditorial || activeState.error ? activeListFeedback : null}
       {showHomeEditorial ? (
         <HomeRecommendationLayout
-          posts={homeCuratedPosts}
+          featured={home?.todayFeatured ?? null}
+          recommendations={home?.recommendations ?? []}
           explorePosts={homeExplorePosts}
-          exploreFallback={activeListFeedback}
-          exploreLoading={activeChannel !== '推荐' && activeState.loading}
+          exploreFallback={activeState.error ? null : activeListFeedback}
+          exploreLoading={activeState.loading}
           exploreSectionRef={homeExploreRef}
           getPostKey={postId}
           renderCard={(post, index, variant) => (
@@ -2193,19 +1952,16 @@ function WorkCard({
   openDetailInCurrentPage?: boolean
 }) {
   const cover = postCover(post)
-  const isDemand = isBrainstormPost(post)
   const totalConsumedLychee = postTotalConsumedLychee(post)
-  const canRemix = !isDemand && postAllowRemix(post) && postRemixAvailable(post)
-  const href = isDemand
-    ? `/brainstorm/${encodeURIComponent(postId(post))}`
-    : `/works/${encodeURIComponent(postDetailRouteId(post))}`
-  const requiresLogin = !isDemand && !currentUser
+  const canRemix = postAllowRemix(post) && postRemixAvailable(post)
+  const href = `/works/${encodeURIComponent(postDetailRouteId(post))}`
+  const requiresLogin = !currentUser
   return (
     <AhaLink
       href={requiresLogin ? '/login' : href}
       className={`aha-work-card tone-${index % 5}${variant ? ` is-home-${variant}` : ''}`}
-      target={!openDetailInCurrentPage && !isDemand && currentUser ? '_blank' : undefined}
-      rel={!openDetailInCurrentPage && !isDemand && currentUser ? 'noreferrer' : undefined}
+      target={!openDetailInCurrentPage && currentUser ? '_blank' : undefined}
+      rel={!openDetailInCurrentPage && currentUser ? 'noreferrer' : undefined}
       onClick={() => {
         rememberHomeScrollPosition()
         if (requiresLogin) prepareAuthRedirect(href, '请先登录')
@@ -2220,8 +1976,8 @@ function WorkCard({
           />
         ) : (
           <div className="aha-work-cover-fallback">
-            {isDemand ? <Lightbulb size={34} /> : <Code2 size={34} />}
-            <span>{isDemand ? '需求发布' : 'AI 作品'}</span>
+            <Code2 size={34} />
+            <span>AI 应用</span>
           </div>
         )}
       </div>
@@ -2256,7 +2012,6 @@ function WorkCard({
 function WorkDetailPage({
   postIdValue,
   highlightedCommentId,
-  shareId = '',
   returnHref = '/',
   currentUser,
   authReady,
@@ -2267,7 +2022,6 @@ function WorkDetailPage({
 }: {
   postIdValue: string
   highlightedCommentId?: string | null
-  shareId?: string
   returnHref?: string
   currentUser: AhaUser | null
   authReady: boolean
@@ -2289,11 +2043,7 @@ function WorkDetailPage({
   const [commentLikeBusyIds, setCommentLikeBusyIds] = useState<Set<string>>(() => new Set())
   const [activeReplyId, setActiveReplyId] = useState('')
   const [activeHighlightCommentId, setActiveHighlightCommentId] = useState(highlightedCommentId ?? '')
-  const [usageSession, setUsageSession] = useState<AiToolAccessSession | null>(null)
-  const [sharedExperience, setSharedExperience] = useState<{ shareId: string; renderUrl: string } | null>(null)
-  const [experienceLoading, setExperienceLoading] = useState(false)
   const [experienceOpening, setExperienceOpening] = useState(false)
-  const [experienceError, setExperienceError] = useState<string | UserError>('')
   const [experienceRetry, setExperienceRetry] = useState(0)
   const [skillUsing, setSkillUsing] = useState(false)
   const [remixCreating, setRemixCreating] = useState(false)
@@ -2301,14 +2051,11 @@ function WorkDetailPage({
   const [descriptionExpanded, setDescriptionExpanded] = useState(false)
   const remixRequestIdRef = useRef('')
   const remixWorkspaceIdRef = useRef('')
-  const experienceRequestRef = useRef<{
-    key: string
-    promise: Promise<{ session: AiToolAccessSession | null; shared: { shareId: string; renderUrl: string } | null }>
-  } | null>(null)
   const mobileWorkspace = useMobileWorkspaceViewport()
   const pendingContentType = post ? postContentType(post) : ''
   const pendingRenderUrl = post ? workRenderUrl(post) : ''
   const pendingToolId = post && pendingContentType === 'AI_TOOL' ? workAiToolId(post, pendingRenderUrl) : ''
+  const { session: usageSession, loading: experienceLoading, error: experienceError } = useWorkExperience(postIdValue, pendingToolId, currentUser?.id, authReady, experienceRetry)
 
   const closeInlineReply = useCallback(() => {
     setActiveReplyId('')
@@ -2364,74 +2111,6 @@ function WorkDetailPage({
   }, [loadComments, loadDetail])
 
   useEffect(() => {
-    setUsageSession(null)
-    setSharedExperience(null)
-    setExperienceError('')
-    if (!authReady || !pendingToolId || (!shareId && !currentUser)) {
-      setExperienceLoading(false)
-      return undefined
-    }
-
-    if (!shareId) {
-      const retainedSession = readWorkHistorySession(postIdValue, pendingToolId)
-      if (retainedSession) {
-        setUsageSession(retainedSession)
-        setExperienceLoading(false)
-        return undefined
-      }
-    }
-
-    let alive = true
-    setExperienceLoading(true)
-    const requestKey = shareId
-      ? `share:${shareId}:${currentUser?.id ?? 'anonymous'}:${experienceRetry}`
-      : `normal:${postIdValue}:${pendingToolId}:${currentUser?.id ?? ''}:${experienceRetry}`
-    const existingRequest = experienceRequestRef.current?.key === requestKey
-      ? experienceRequestRef.current
-      : null
-    const request = existingRequest ?? {
-      key: requestKey,
-      promise: shareId
-        ? (async () => {
-            const share = await fetchToolStateShare(shareId)
-            let renderUrl = share.renderUrl || share.directUrl || ''
-            if (currentUser) {
-              try {
-                const access = await createToolShareAccessSession(shareId)
-                renderUrl = access.directUrl || renderUrl
-              } catch (reason) {
-                if (!renderUrl) throw reason
-              }
-            }
-            if (!renderUrl) throw new Error('TOOL_SHARE_RENDER_URL_MISSING')
-            return { session: null, shared: { shareId, renderUrl } }
-          })()
-        : createAiToolAccessSession(pendingToolId).then((session) => ({ session, shared: null })),
-    }
-    experienceRequestRef.current = request
-    request.promise
-      .then((result) => {
-        if (!alive) return
-        setUsageSession(result.session)
-        setSharedExperience(result.shared)
-        if (result.session) writeWorkHistorySession(postIdValue, result.session)
-      })
-      .catch((reason) => {
-        if (!alive) return
-        setExperienceError(toUserError(reason, shareId
-          ? '分享状态读取失败，请稍后重试'
-          : '体验会话创建失败，请稍后重试'))
-      })
-      .finally(() => {
-        if (experienceRequestRef.current === request) experienceRequestRef.current = null
-        if (alive) setExperienceLoading(false)
-      })
-    return () => {
-      alive = false
-    }
-  }, [authReady, currentUser?.id, experienceRetry, pendingToolId, postIdValue, shareId])
-
-  useEffect(() => {
     setActiveHighlightCommentId(highlightedCommentId ?? '')
   }, [highlightedCommentId])
 
@@ -2458,14 +2137,13 @@ function WorkDetailPage({
   const skillReadmeMd = sourceStringField(aiSkill, 'readme_md', 'readmeMd')
   const runtimeToolId = workAiToolId(activePost, renderUrl)
   const experienceRenderUrl = activeContentType === 'AI_TOOL'
-    ? sharedExperience?.renderUrl || usageSession?.renderUrl || ''
+    ? usageSession?.renderUrl || ''
     : renderUrl
-  const stateSharingAvailable = postStateSharingAvailable(activePost)
   const remixIdentity = workRemixIdentity(activePost, renderUrl)
   const totalConsumedLychee = postTotalConsumedLychee(activePost)
   const allowRemix = postAllowRemix(activePost)
   const remixAvailable = postRemixAvailable(activePost)
-  const canRemix = Boolean(!shareId && allowRemix && remixAvailable && remixIdentity)
+  const canRemix = Boolean(allowRemix && remixAvailable && remixIdentity)
   const remixedFrom = postRemixedFrom(activePost)
   const author = postAuthor(activePost)
   const authorAvatar = postAuthorAvatar(activePost)
@@ -2476,14 +2154,7 @@ function WorkDetailPage({
   const visibleDescription = descriptionCanExpand && !descriptionExpanded
     ? descriptionCharacters.slice(0, 100).join('')
     : description
-  const workLocked = !shareId && authReady && !currentUser
-  const shareError = experienceError ? toUserError(experienceError) : null
-  const shareRequiresLogin = Boolean(
-    shareId
-    && !currentUser
-    && shareError
-    && (shareError.status === 401 || ['UNAUTHORIZED', 'AUTH_REQUIRED'].includes(shareError.code)),
-  )
+  const workLocked = authReady && !currentUser
 
   if (isSkillPost) {
     return <RetiredSkillPage />
@@ -2500,8 +2171,7 @@ function WorkDetailPage({
     const nextWindow = window.open('', '_blank')
     setExperienceOpening(true)
     try {
-      const session = await createAiToolAccessSession(runtimeToolId)
-      writeWorkHistorySession(postIdValue, session)
+      const session = await createAiToolAccessSession(runtimeToolId, currentAppPath())
       if (nextWindow) nextWindow.location.href = session.renderUrl
       else window.location.href = session.renderUrl
     } catch (reason) {
@@ -2617,9 +2287,8 @@ function WorkDetailPage({
   }
 
   async function copyShareLink() {
-    const url = `${window.location.origin}/works/${encodeURIComponent(routePostId)}${shareId ? `?shareId=${encodeURIComponent(shareId)}` : ''}`
     try {
-      await navigator.clipboard.writeText(buildPostShareText(postTitle(activePost), url))
+      await navigator.clipboard.writeText(buildPostShareText(postTitle(activePost), window.location.href))
       showNotice('分享内容已复制')
     } catch (err) {
       showNotice(toUserError(err, '复制失败'), 'error')
@@ -2783,25 +2452,14 @@ function WorkDetailPage({
             </section>
           ) : (
             <div className={`aha-work-preview-section is-${previewViewport}`}>
-              {shareId ? (
-                <div className="aha-shared-readonly-banner">
-                  <span>正在查看固定版本，此状态只读。</span>
-                  <button
-                    type="button"
-                    onClick={() => navigate(`/works/${encodeURIComponent(routePostId)}`)}
-                  >
-                    查看原应用 / 重新体验
-                  </button>
-                </div>
-              ) : null}
               <ResizableWorkPreviewFrame
                 viewport={previewViewport}
-                className={`aha-work-frame-wrap${workLocked || shareRequiresLogin ? ' is-auth-locked' : ''}`}
+                className={`aha-work-frame-wrap${workLocked ? ' is-auth-locked' : ''}`}
               >
-                {workLocked || shareRequiresLogin ? (
+                {workLocked ? (
                   <WorkAuthLock onLogin={openWorkLogin} />
                 ) : experienceLoading ? (
-                  <div className="aha-work-auth-pending">{shareId ? '正在恢复分享状态' : '正在创建体验会话'}</div>
+                  <div className="aha-work-auth-pending">正在创建体验会话</div>
                 ) : experienceError ? (
                   <div className="aha-frame-empty">
                     <AlertCircle size={34} />
@@ -2815,11 +2473,7 @@ function WorkDetailPage({
                     title={`${postTitle(post)} 作品预览`}
                     contentType={activeContentType}
                     toolId={runtimeToolId}
-                    canUseRuntime={!shareId}
-                    usageSessionId={usageSession?.usageSessionId}
-                    stateSharingEnabled={stateSharingAvailable}
-                    sharedShareId={shareId}
-                    readOnly={Boolean(shareId)}
+                    canUseRuntime={Boolean(currentUser)}
                     showNotice={showNotice}
                     refreshCurrentUser={refreshCurrentUser}
                   />
@@ -2894,7 +2548,7 @@ function WorkDetailPage({
                       onClick={() => void openFreshExperience()}
                     >
                       <ExternalLink size={18} />
-                      <span>{experienceOpening ? '正在创建新会话' : shareId ? '重新体验' : '访问'}</span>
+                      <span>{experienceOpening ? '正在创建新会话' : '访问'}</span>
                     </button>
                   ) : (
                     <a
@@ -4104,13 +3758,15 @@ export function AhaApp() {
   else if (workMatch || legacyWorkMatch) {
     const workSearchParams = new URLSearchParams(route.search)
     const highlightedCommentId = workSearchParams.get(HIGHLIGHT_COMMENT_PARAM)
-    const shareId = workSearchParams.get('shareId')?.trim() || ''
     const returnHref = workSearchParams.get('from') === 'create-earnings' ? '/create?view=earnings' : '/'
-    content = (
+    const retiredShare = workSearchParams.has('shareId') || workSearchParams.has('share_id')
+    content = retiredShare ? (
+      <EmptyState icon={<Share2 size={26} />} title="此状态分享已下线" body="旧快照无法恢复，请打开原应用并使用应用页面链接分享。" action={<AhaLink href={route.pathname} className="aha-primary-link">打开原应用</AhaLink>} />
+    ) : (
       <WorkDetailPage
+        key={decodeURIComponent((workMatch ?? legacyWorkMatch)?.[1] ?? '')}
         postIdValue={decodeURIComponent((workMatch ?? legacyWorkMatch)?.[1] ?? '')}
         highlightedCommentId={highlightedCommentId}
-        shareId={shareId}
         returnHref={returnHref}
         currentUser={currentUser}
         authReady={authReady}

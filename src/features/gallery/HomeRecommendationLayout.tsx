@@ -4,7 +4,8 @@ import type { ApiPost } from '../../lib/api'
 export type HomeGalleryCardVariant = 'featured' | 'compact' | 'explore'
 
 type Props = {
-  posts: ApiPost[]
+  featured: ApiPost | null
+  recommendations: ApiPost[]
   explorePosts?: ApiPost[]
   exploreFallback?: ReactNode
   exploreLoading?: boolean
@@ -14,7 +15,8 @@ type Props = {
 }
 
 export function HomeRecommendationLayout({
-  posts,
+  featured,
+  recommendations,
   explorePosts,
   exploreFallback,
   exploreLoading = false,
@@ -22,22 +24,19 @@ export function HomeRecommendationLayout({
   getPostKey,
   renderCard,
 }: Props) {
-  const featured = posts[0]
-  const secondary = posts.slice(1, 5)
-  const exploreStartIndex = 1 + secondary.length
-  const explore = explorePosts ?? posts.slice(exploreStartIndex)
-
-  if (!featured) return null
+  const secondary = recommendations.slice(0, 4)
+  const exploreStartIndex = (featured ? 1 : 0) + secondary.length
+  const explore = explorePosts ?? []
 
   return (
     <div className="aha-home-editorial">
-      <section className="aha-home-curated" aria-label="推荐作品">
-        <div className={`aha-home-curated-grid${secondary.length ? '' : ' is-solo'}`}>
-          <div className="aha-home-featured-card" aria-label="今日精选作品">
+      {featured || secondary.length ? <section className="aha-home-curated" aria-label="推荐作品">
+        <div className={`aha-home-curated-grid${secondary.length ? '' : ' is-solo'}${featured ? '' : ' has-no-featured'}`}>
+          {featured ? <div className="aha-home-featured-card" aria-label="今日精选作品">
             <div className="aha-home-featured-slide" key={getPostKey(featured)}>
               {renderCard(featured, 0, 'featured')}
             </div>
-          </div>
+          </div> : null}
           {secondary.length ? (
             <div className="aha-home-secondary-list" aria-label="更多推荐作品">
               {secondary.map((post, index) => (
@@ -48,7 +47,7 @@ export function HomeRecommendationLayout({
             </div>
           ) : null}
         </div>
-      </section>
+      </section> : null}
 
       <section ref={exploreSectionRef} className="aha-home-explore" aria-label="浏览更多作品">
         {explore.length ? (

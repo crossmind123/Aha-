@@ -44,7 +44,6 @@ import { takeAuthPrompt, takeAuthReturnTo } from './lib/authRedirect'
 import { AhaToast } from './AhaToast'
 import { CreatorCertificationBadge } from './components/CreatorCertificationBadge'
 import { useInfiniteSentinel } from './hooks/useInfiniteSentinel'
-import { MyStateSharesPanel } from './features/stateShares/MyStateSharesPanel'
 import { getApiErrorCode, safeUserErrorMessage, toUserError } from './lib/userError'
 
 const PROFILE_PAGE_SIZE = 30
@@ -609,7 +608,7 @@ type AccountItem = {
   aiTreasureEngineer: boolean
 }
 
-type ProfileMainTab = 'published' | 'liked' | 'shares' | 'settings'
+type ProfileMainTab = 'published' | 'liked' | 'settings'
 type ProfileItemKindTab = 'html' | 'quick'
 
 type ProfileColumnItem = {
@@ -2265,7 +2264,7 @@ function PublishedPage({
     : activeKind === 'html' ? '暂无发布的 AI 作品' : '暂无发布的需求'
   const activeHasMore = activeTab === 'liked' ? likedHasMore : publishedHasMore
   const activeLoadingMore = activeTab === 'liked' ? likedLoadingMore : publishedLoadingMore
-  const listOpen = !mobileContent || listExpanded || activeTab === 'settings' || activeTab === 'shares'
+  const listOpen = !mobileContent || listExpanded || activeTab === 'settings'
   const editingRemovedUrls = editingItem ? editRemovedUrls[editingItem.id] ?? [] : []
   const editingExistingImageUrls = editingItem
     ? editingItem.imageUrls.filter((url) => !editingRemovedUrls.includes(url))
@@ -2583,7 +2582,6 @@ function PublishedPage({
           {([
             ['published', '作品'],
             ['liked', '收藏'],
-            ['shares', '我的分享'],
             ['settings', '设置'],
           ] as const).map(([tab, label]) => (
             <button
@@ -2620,7 +2618,6 @@ function PublishedPage({
           </div>
         </>
       ) : null}
-      {activeTab === 'shares' ? <MyStateSharesPanel /> : null}
       {activeTab === 'settings' ? (
         <div className="profile-settings-stack">
           <section className="profile-info-panel profile-settings-section">

@@ -1,0 +1,19 @@
+.aha-notification-list article.has-work-cover {
+  grid-template-columns: 42px minmax(0, 1fr) 56px;
+}
+.aha-notification-list .aha-notification-copy { min-width: 0; }
+.aha-notification-list .aha-notification-comment-preview {
+  display: block;
+  margin: 6px 0 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.aha-notification-list .aha-notification-work-cover {
+  width: 56px;
+  height: 56px;
+  border-radius: 8px;
+  object-fit: cover;
+  align-self: center;
+}
+.aha-notification-comment-preview.is-unavailable { opacity: .6; }
