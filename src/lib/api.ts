@@ -1974,6 +1974,11 @@ export async function apiRawFetch(path: string, init: ApiRequestInit = {}, retry
   try {
     res = await fetch(primaryUrl, fetchInit)
   } catch (error) {
+    if (externalSignal?.aborted) {
+      if (timeoutId) clearTimeout(timeoutId)
+      clearExternalAbort?.()
+      throw error
+    }
     const failures: Array<{ url: string; error: unknown }> = [{ url: primaryUrl, error }]
     const fallbackUrls = API_BASE_URL && path.startsWith('/api/')
       ? []

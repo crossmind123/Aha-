@@ -2021,8 +2021,12 @@ function WorkDetailPage({
 
   function openFreshExperience() {
     if (!runtimeToolId) return
-    const opened = window.open(buildFullscreenAppPath(runtimeToolId, currentAppPath()), '_blank', 'noopener,noreferrer')
-    if (!opened) showNotice('浏览器阻止了新页面，请允许弹出窗口后重试', 'error')
+    const opened = window.open(buildFullscreenAppPath(runtimeToolId, currentAppPath()), '_blank')
+    if (!opened) {
+      showNotice('浏览器阻止了新页面，请允许弹出窗口后重试', 'error')
+      return
+    }
+    opened.opener = null
   }
 
   async function toggleLike() {
