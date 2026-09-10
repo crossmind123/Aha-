@@ -35,6 +35,7 @@ type BridgeParams = {
   iframe: HTMLIFrameElement
   renderUrl: string
   mode: DataRuntimeMode
+  onError?: (error: unknown) => void
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -105,11 +106,13 @@ async function runDbRuntimeRequest(mode: DataRuntimeMode, request: DbRuntimeRequ
     case 'create':
       return apiFetch(`${base}/records`, {
         method: 'POST',
+        timeoutMs: 45_000,
         body: JSON.stringify({ data: payload.data }),
       })
     case 'list':
       return apiFetch(`${base}/records/query`, {
         method: 'POST',
+        timeoutMs: 45_000,
         body: JSON.stringify({
           where: payload.where,
           orderBy: payload.orderBy,
@@ -122,6 +125,7 @@ async function runDbRuntimeRequest(mode: DataRuntimeMode, request: DbRuntimeRequ
       if (!recordId) throw { code: 'BAD_REQUEST', message: '缺少记录 ID' }
       return apiFetch(`${base}/records/${encodeURIComponent(recordId)}`, {
         method: 'PATCH',
+        timeoutMs: 45_000,
         body: JSON.stringify({ data: payload.data }),
       })
     }
@@ -130,13 +134,15 @@ async function runDbRuntimeRequest(mode: DataRuntimeMode, request: DbRuntimeRequ
       if (!recordId) throw { code: 'BAD_REQUEST', message: '缺少记录 ID' }
       return apiFetch(`${base}/records/${encodeURIComponent(recordId)}`, {
         method: 'DELETE',
+        timeoutMs: 45_000,
       })
     }
     case 'getMine':
-      return apiFetch(`${base}/mine`)
+      return apiFetch(`${base}/mine`, { timeoutMs: 45_000 })
     case 'upsertMine':
       return apiFetch(`${base}/mine`, {
         method: 'PUT',
+        timeoutMs: 45_000,
         body: JSON.stringify({
           data: payload.data,
           where: payload.where,
@@ -147,12 +153,13 @@ async function runDbRuntimeRequest(mode: DataRuntimeMode, request: DbRuntimeRequ
   }
 }
 
-export function bindLycheeDbBridge({ iframe, renderUrl, mode }: BridgeParams) {
+export function bindLycheeDbBridge({ iframe, renderUrl, mode, onError }: BridgeParams) {
   const renderOrigin = runtimeOrigin(renderUrl)
   if (!renderOrigin) return () => undefined
   const iframeIsOpaque = iframe.hasAttribute('sandbox') && !iframe.sandbox.contains('allow-same-origin')
   const expectedOrigin = iframeIsOpaque ? 'null' : renderOrigin
   const responseOrigin = iframeIsOpaque ? '*' : renderOrigin
+  const responses = new Map<string, DbRuntimeResponse | null>()
 
   const sendResponse = (response: DbRuntimeResponse) => {
     iframe.contentWindow?.postMessage(response, responseOrigin)
@@ -165,27 +172,51 @@ export function bindLycheeDbBridge({ iframe, renderUrl, mode }: BridgeParams) {
     if (!isDbRuntimeRequest(event.data)) return
 
     const request = event.data
+    if (responses.has(request.requestId)) {
+      const cached = responses.get(request.requestId)
+      if (cached) sendResponse(cached)
+      return
+    }
+    if (responses.size >= 500) {
+      sendResponse({
+        type: 'lychee_db_runtime_response',
+        requestId: request.requestId,
+        ok: false,
+        code: 'APP_HOST_REQUEST_LIMIT_REACHED',
+        message: '请求数量已达上限，请重新打开应用。',
+      })
+      return
+    }
+    responses.set(request.requestId, null)
     try {
       const result = await runDbRuntimeRequest(mode, request)
-      sendResponse({
+      const response: DbRuntimeResponse = {
         type: 'lychee_db_runtime_response',
         requestId: request.requestId,
         ok: true,
         result,
-      })
+      }
+      responses.set(request.requestId, response)
+      sendResponse(response)
     } catch (error) {
       const normalized = normalizeBridgeError(error)
-      sendResponse({
+      onError?.(error)
+      const response: DbRuntimeResponse = {
         type: 'lychee_db_runtime_response',
         requestId: request.requestId,
         ok: false,
         code: normalized.code,
         message: normalized.message,
         errorId: normalized.errorId,
-      })
+      }
+      responses.set(request.requestId, response)
+      sendResponse(response)
     }
   }
 
   window.addEventListener('message', handler)
-  return () => window.removeEventListener('message', handler)
+  return () => {
+    window.removeEventListener('message', handler)
+    responses.clear()
+  }
 }

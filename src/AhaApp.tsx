@@ -1,6 +1,6 @@
+import { GalleryWorkCard } from './features/gallery/GalleryWorkCard'
 ﻿import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type MouseEvent, type ReactNode, type UIEvent } from 'react'
 import {
-  AlertCircle,
   ArrowLeft,
   Bell,
   Bookmark,
@@ -22,7 +22,6 @@ import {
   Search,
   Share2,
   Sparkles,
-  Trash2,
   UserRound,
   X,
 } from 'lucide-react'
@@ -77,7 +76,7 @@ import { CreatorCertificationBadge } from './components/CreatorCertificationBadg
 import { RemixPromptComposer } from './components/RemixPromptComposer'
 import { WorkPreviewViewportControls, type WorkPreviewViewport } from './components/WorkPreviewViewportControls'
 import { ResizableWorkPreviewFrame } from './components/ResizableWorkPreviewFrame'
-import { UserErrorMeta } from './components/UserErrorMeta'
+import { ErrorState } from './components/ErrorState'
 import { useAiToolCategories } from './hooks/useAiToolCategories'
 import { HomeRecommendationLayout, type HomeGalleryCardVariant } from './features/gallery/HomeRecommendationLayout'
 import { AnimatedCategoryTabs } from './features/gallery/AnimatedCategoryTabs'
@@ -87,13 +86,13 @@ import {
   type WorkCommentSubmitInput,
 } from './features/comments/WorkCommentComposer'
 import { WorkCommentItem, type WorkComment as AhaComment } from './features/comments/WorkCommentItem'
-import { createAiToolAccessSession } from './lib/appSharingApi'
-import { currentAppPath } from './lib/appLinks'
+import { buildFullscreenAppPath, currentAppPath } from './lib/appLinks'
 import { fetchHomePosts, isPublicAppPost, type HomePosts } from './lib/galleryApi'
 import { WorkPreviewFrame } from './features/gallery/WorkPreviewFrame'
 import { useWorkExperience } from './features/gallery/useWorkExperience'
-import { notificationTimeLabel } from './lib/notificationContext'
-import { NotificationCommentPreview } from './features/notifications/NotificationCommentPreview'
+import { Avatar } from './components/Avatar'
+import { NotificationCard } from './features/notifications/NotificationCard'
+import { notificationCommentQuery, notificationFallbackTargetUrl, notificationPostId } from './lib/notificationContext'
 
 const AccountRoutes = lazy(() => import('./AccountPages').then((module) => ({ default: module.AccountRoutes })))
 const AuthDialog = lazy(() => import('./features/auth/AuthDialog').then((module) => ({ default: module.AuthDialog })))
@@ -101,6 +100,7 @@ const AhaPage = lazy(() => import('./AhaPage').then((module) => ({ default: modu
 const FeedbackPage = lazy(() => import('./FeedbackPage').then((module) => ({ default: module.FeedbackPage })))
 const LegalPage = lazy(() => import('./LegalPage').then((module) => ({ default: module.LegalPage })))
 const SubscriptionPage = lazy(() => import('./SubscriptionPage').then((module) => ({ default: module.SubscriptionPage })))
+const FullscreenAppPage = lazy(() => import('./features/gallery/FullscreenAppPage').then((module) => ({ default: module.FullscreenAppPage })))
 const AiProjectEditorPage = lazy(() => import('./features/create/AiProjectEditorPage').then((module) => ({ default: module.AiProjectEditorPage })))
 const CreationCenterPage = lazy(() => import('./features/create/CreationCenterPage').then((module) => ({ default: module.CreationCenterPage })))
 const ACCOUNT_BALANCE_REFRESH_INTERVAL_MS = 3 * 60 * 1000
@@ -356,23 +356,6 @@ function dateLabel(value: string | null | undefined) {
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return '刚刚'
   return date.toLocaleDateString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit' })
-}
-
-function isUserInteractionNotification(notification: ApiNotification) {
-  return notification.type === 'POST_LIKED'
-    || notification.type === 'POST_COMMENTED'
-    || notification.type === 'COMMENT_LIKED'
-    || notification.type === 'COMMENT_REPLIED'
-    || notification.source_type === 'POST_LIKE'
-    || notification.source_type === 'COMMENT_LIKE'
-    || notification.source_type === 'COMMENT'
-}
-
-function notificationDisplayText(notification: ApiNotification, value: string | null | undefined, fallback: string) {
-  const text = value?.trim() || fallback
-  const isPostFavorite = notification.type === 'POST_LIKED' || notification.source_type === 'POST_LIKE'
-  if (!isPostFavorite) return text
-  return text.replace(/点赞/g, '收藏').replace(/获赞/g, '被收藏')
 }
 
 function numberLabel(value: number | null | undefined) {
@@ -777,28 +760,8 @@ function appendUniqueNotifications(current: ApiNotification[], incoming: ApiNoti
   return next
 }
 
-function notificationPostId(notification: ApiNotification) {
-  const targetPostId = notification.comment_context?.post_public_id ?? notification.comment_context?.post_id ?? notification.post_id ?? notification.postId
-  return targetPostId == null ? '' : String(targetPostId)
-}
-
-function notificationCommentQuery(notification: ApiNotification) {
-  const targetCommentId = notification.comment_context?.comment_id ?? notification.comment_id ?? notification.commentId
-  return targetCommentId == null ? '' : `?${HIGHLIGHT_COMMENT_PARAM}=${encodeURIComponent(String(targetCommentId))}`
-}
-
-function notificationFallbackTargetUrl(notification: ApiNotification) {
-  if (notification.comment_context && notificationPostId(notification)) return `/works/${encodeURIComponent(notificationPostId(notification))}${notificationCommentQuery(notification)}`
-  const directUrl = notification.target_url ?? notification.targetUrl
-  if (directUrl && directUrl.startsWith('/') && !directUrl.startsWith('//')) return directUrl
-
-  const targetPostId = notificationPostId(notification)
-  if (!targetPostId) return ''
-
-  return `/works/${encodeURIComponent(targetPostId)}${notificationCommentQuery(notification)}`
-}
-
 async function resolveNotificationTargetUrl(notification: ApiNotification) {
+  if (notification.post_context?.post_public_id?.trim() || notification.comment_context?.post_public_id?.trim()) return notificationFallbackTargetUrl(notification)
   const targetPostId = notificationPostId(notification)
   if (!targetPostId) return notificationFallbackTargetUrl(notification)
 
@@ -1118,11 +1081,6 @@ function setGalleryLoadState(
   }
 }
 
-function Avatar({ src, name, className = 'aha-avatar' }: { src?: string | null; name: string; className?: string }) {
-  const initial = name.trim().slice(0, 1).toUpperCase() || 'A'
-  return src ? <img className={className} src={src} alt="" /> : <span className={className}>{initial}</span>
-}
-
 function CommentComposer({
   currentUser,
   placeholder,
@@ -1193,19 +1151,6 @@ function EmptyState({
       <h2>{title}</h2>
       {body ? <p>{body}</p> : null}
       {action}
-    </section>
-  )
-}
-
-function ErrorState({ error, retry }: { error: string | UserError; retry?: () => void }) {
-  const normalized = toUserError(error)
-  return (
-    <section className="aha-empty aha-error-state">
-      <div><AlertCircle size={24} /></div>
-      <h2>页面没有加载成功</h2>
-      <p>{normalized.message}</p>
-      <UserErrorMeta errorId={normalized.errorId} />
-      {retry ? <button type="button" onClick={retry}>重试</button> : null}
     </section>
   )
 }
@@ -1351,7 +1296,6 @@ function NotificationPanel({
   const [items, setItems] = useState<ApiNotification[]>([])
   const [error, setError] = useState<string | UserError>('')
   const [markingAll, setMarkingAll] = useState(false)
-  const [clearing, setClearing] = useState(false)
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     if (!open) return
@@ -1361,7 +1305,7 @@ function NotificationPanel({
   }, [open])
   const unreadCount = items.filter((item) => !item.read).length
   const hasItems = items.length > 0
-  const busy = loading || markingAll || clearing
+  const busy = loading || markingAll
 
   useEffect(() => {
     if (!open) return
@@ -1421,27 +1365,26 @@ function NotificationPanel({
     }
   }, [hasItems, markingAll, refreshUnread, unreadCount])
 
-  const handleClear = useCallback(async () => {
-    if (!hasItems || clearing) return
-    setClearing(true)
-    setError('')
-    try {
-      if (unreadCount > 0) {
-        await markAllNotificationsRead()
-        await refreshUnread()
-      }
-      setItems([])
-      setHasMore(false)
-    } catch (err) {
-      setError(toUserError(err, '通知更新失败，请稍后重试'))
-    } finally {
-      setClearing(false)
-    }
-  }, [clearing, hasItems, refreshUnread, unreadCount])
-
   const handleNotificationClick = useCallback(async (item: ApiNotification) => {
+    const fallbackUrl = notificationFallbackTargetUrl(item)
+    if (!fallbackUrl) return
+    const openInNewWindow = Boolean(notificationPostId(item)) || /^\/(?:works|brainstorm)\//.test(fallbackUrl)
+    // Open during the click so async route resolution and read updates cannot block the popup.
+    const targetWindow = openInNewWindow ? window.open('', '_blank') : null
+    if (openInNewWindow && !targetWindow) {
+      setError('浏览器阻止了新页面，请允许弹出窗口后重试')
+      return
+    }
+    if (targetWindow) targetWindow.opener = null
     const targetUrl = await resolveNotificationTargetUrl(item)
-    if (!targetUrl) return
+    if (!targetUrl) {
+      targetWindow?.close()
+      return
+    }
+    if (targetWindow) {
+      if (targetWindow.closed) return
+      targetWindow.location.replace(targetUrl)
+    }
 
     if (!item.read) {
       setItems((current) => current.map((candidate) => (
@@ -1460,7 +1403,7 @@ function NotificationPanel({
     }
 
     close()
-    navigate(targetUrl)
+    if (!openInNewWindow) navigate(targetUrl)
   }, [close, refreshUnread])
 
   if (!open) return null
@@ -1478,10 +1421,6 @@ function NotificationPanel({
       <section className="aha-notification-panel" onMouseDown={(event) => event.stopPropagation()}>
         <header>
           <div className="aha-notification-actions">
-            <button type="button" onClick={handleClear} disabled={busy || !hasItems}>
-              <Trash2 size={15} />
-              <span>清空</span>
-            </button>
             <button type="button" onClick={handleMarkAllRead} disabled={busy || unreadCount === 0}>
               <CheckCheck size={16} />
               <span>一键已读</span>
@@ -1493,55 +1432,12 @@ function NotificationPanel({
         </header>
         <div className="aha-notification-body">
           {loading ? <LoadingState label="正在读取通知" /> : null}
-          {error ? (() => {
-            const normalized = toUserError(error)
-            return (
-              <div className="aha-panel-error">
-                <span>{normalized.message}</span>
-                <UserErrorMeta errorId={normalized.errorId} />
-              </div>
-            )
-          })() : null}
+          {error ? <AhaToast kind="error" error={error} /> : null}
           {!loading && !error && !hasItems ? <p className="aha-panel-empty">暂时没有通知。</p> : null}
           {!loading && hasItems ? (
             <div className="aha-notification-list" onScroll={handleNotificationScroll}>
               {items.map((item) => {
-                const userInteraction = isUserInteractionNotification(item)
-                const actorName = item.actor?.nickname?.trim() || '用户'
-                const actorAvatar = normalizeBackendDocumentUrl(item.actor?.avatar_url ?? null) ?? item.actor?.avatar_url ?? null
-                const avatarUrl = userInteraction ? actorAvatar : '/favicon.svg'
-                const primaryText = userInteraction
-                  ? notificationDisplayText(item, item.content, item.title || '新的互动')
-                  : notificationDisplayText(item, item.title, '新的通知')
-                const cover = normalizeBackendDocumentUrl(item.comment_context?.post_cover_url)
-                return (
-                  <article
-                    className={`${item.read ? '' : 'is-unread'}${notificationFallbackTargetUrl(item) ? ' is-clickable' : ''}${userInteraction ? ' is-user-interaction' : ''}${cover ? ' has-work-cover' : ''}`}
-                    key={String(item.id)}
-                    role={notificationFallbackTargetUrl(item) ? 'button' : undefined}
-                    tabIndex={notificationFallbackTargetUrl(item) ? 0 : undefined}
-                    onClick={() => void handleNotificationClick(item)}
-                    onKeyDown={(event) => {
-                      if (!notificationFallbackTargetUrl(item) || (event.key !== 'Enter' && event.key !== ' ')) return
-                      event.preventDefault()
-                      void handleNotificationClick(item)
-                    }}
-                  >
-                    <span className={`aha-notification-avatar ${userInteraction ? '' : 'is-official'}`}>
-                      <Avatar src={avatarUrl} name={userInteraction ? actorName : 'Aha'} className="aha-notification-avatar-image" />
-                      {!item.read ? <i className="aha-notification-dot" aria-hidden="true" /> : null}
-                    </span>
-                    <div className="aha-notification-copy">
-                      <strong>{primaryText}</strong>
-                      {!userInteraction ? (
-                        <p>{notificationDisplayText(item, item.content, '打开 Aha！灵光一现查看最新动态。')}</p>
-                      ) : null}
-                      <NotificationCommentPreview context={item.comment_context} />
-                      <time dateTime={item.created_at}>{notificationTimeLabel(item, now)}</time>
-                    </div>
-                    {cover ? <img className="aha-notification-work-cover" src={cover} alt="作品封面" loading="lazy" /> : null}
-                  </article>
-                )
+                return <NotificationCard key={String(item.id)} item={item} now={now} targetUrl={notificationFallbackTargetUrl(item)} onOpen={handleNotificationClick} />
               })}
               {loadingMore ? <p className="aha-notification-loading-more">正在加载更多通知...</p> : null}
             </div>
@@ -1882,10 +1778,7 @@ function GalleryPage({
       {galleryToolbar}
 
       {categoryDirectory.error ? (
-        <div className="aha-gallery-category-error">
-          <span>{toUserError(categoryDirectory.error).message}</span>
-          <button type="button" onClick={categoryDirectory.retry}>重试</button>
-        </div>
+        <AhaToast kind="error" error={categoryDirectory.error} actions={<button type="button" onClick={categoryDirectory.retry}>重试</button>} />
       ) : null}
 
       {activeState.loading && !showHomeEditorial ? <LoadingState label="正在加载作品" /> : null}
@@ -1956,57 +1849,18 @@ function WorkCard({
   const canRemix = postAllowRemix(post) && postRemixAvailable(post)
   const href = `/works/${encodeURIComponent(postDetailRouteId(post))}`
   const requiresLogin = !currentUser
-  return (
-    <AhaLink
-      href={requiresLogin ? '/login' : href}
-      className={`aha-work-card tone-${index % 5}${variant ? ` is-home-${variant}` : ''}`}
+  return <GalleryWorkCard
+    title={postTitle(post)} cover={cover} author={postAuthor(post)} avatar={postAuthorAvatar(post)}
+    certified={postAuthorIsCertifiedCreator(post)} canRemix={canRemix} index={index}
+    variant={variant} creatorBadgeIcon={creatorBadgeIcon}
+    inspiration={<LycheeMetric value={totalConsumedLychee ?? 0} />} comments={numberLabel(post.comment_count)}
+    renderLink={(className, children) => <AhaLink
+      href={requiresLogin ? '/login' : href} className={className}
       target={!openDetailInCurrentPage && currentUser ? '_blank' : undefined}
       rel={!openDetailInCurrentPage && currentUser ? 'noreferrer' : undefined}
-      onClick={() => {
-        rememberHomeScrollPosition()
-        if (requiresLogin) prepareAuthRedirect(href, '请先登录')
-      }}
-    >
-      <div className="aha-work-cover">
-        {cover ? (
-          <img
-            src={cover}
-            alt=""
-            loading="lazy"
-          />
-        ) : (
-          <div className="aha-work-cover-fallback">
-            <Code2 size={34} />
-            <span>AI 应用</span>
-          </div>
-        )}
-      </div>
-      <div className="aha-work-card-content">
-        {variant === 'featured' ? (
-          <div className="aha-home-card-title-row">
-            <h2>{postTitle(post)}</h2>
-            {canRemix ? <RemixAvailabilityBadge /> : null}
-          </div>
-        ) : <h2>{postTitle(post)}</h2>}
-        {variant !== 'featured' ? (
-          <footer>
-            <span className="aha-work-author">
-              <Avatar src={postAuthorAvatar(post)} name={postAuthor(post)} className="aha-mini-avatar" />
-              <em>{postAuthor(post)}</em>
-              {postAuthorIsCertifiedCreator(post) ? (
-                <CreatorCertificationBadge variant={variant || creatorBadgeIcon ? 'icon' : 'label'} />
-              ) : null}
-              {canRemix ? <RemixAvailabilityBadge /> : null}
-            </span>
-            <span className="aha-work-card-metrics">
-              <LycheeMetric value={totalConsumedLychee ?? 0} />
-              <span title="评论数"><MessageCircle size={15} /> {numberLabel(post.comment_count)}</span>
-            </span>
-          </footer>
-        ) : null}
-      </div>
-    </AhaLink>
-  )
+      onClick={() => { rememberHomeScrollPosition(); if (requiresLogin) prepareAuthRedirect(href, '请先登录') }}
+    >{children}</AhaLink>}
+  />
 }
 
 function WorkDetailPage({
@@ -2043,7 +1897,6 @@ function WorkDetailPage({
   const [commentLikeBusyIds, setCommentLikeBusyIds] = useState<Set<string>>(() => new Set())
   const [activeReplyId, setActiveReplyId] = useState('')
   const [activeHighlightCommentId, setActiveHighlightCommentId] = useState(highlightedCommentId ?? '')
-  const [experienceOpening, setExperienceOpening] = useState(false)
   const [experienceRetry, setExperienceRetry] = useState(0)
   const [skillUsing, setSkillUsing] = useState(false)
   const [remixCreating, setRemixCreating] = useState(false)
@@ -2055,7 +1908,7 @@ function WorkDetailPage({
   const pendingContentType = post ? postContentType(post) : ''
   const pendingRenderUrl = post ? workRenderUrl(post) : ''
   const pendingToolId = post && pendingContentType === 'AI_TOOL' ? workAiToolId(post, pendingRenderUrl) : ''
-  const { session: usageSession, loading: experienceLoading, error: experienceError } = useWorkExperience(postIdValue, pendingToolId, currentUser?.id, authReady, experienceRetry)
+  const { renderUrl: hostedRenderUrl, loading: experienceLoading, error: experienceError } = useWorkExperience(postIdValue, pendingToolId, currentUser?.id, authReady, experienceRetry)
 
   const closeInlineReply = useCallback(() => {
     setActiveReplyId('')
@@ -2137,7 +1990,7 @@ function WorkDetailPage({
   const skillReadmeMd = sourceStringField(aiSkill, 'readme_md', 'readmeMd')
   const runtimeToolId = workAiToolId(activePost, renderUrl)
   const experienceRenderUrl = activeContentType === 'AI_TOOL'
-    ? usageSession?.renderUrl || ''
+    ? hostedRenderUrl
     : renderUrl
   const remixIdentity = workRemixIdentity(activePost, renderUrl)
   const totalConsumedLychee = postTotalConsumedLychee(activePost)
@@ -2154,7 +2007,7 @@ function WorkDetailPage({
   const visibleDescription = descriptionCanExpand && !descriptionExpanded
     ? descriptionCharacters.slice(0, 100).join('')
     : description
-  const workLocked = authReady && !currentUser
+  const workLocked = authReady && !currentUser && isSkillPost
 
   if (isSkillPost) {
     return <RetiredSkillPage />
@@ -2166,20 +2019,10 @@ function WorkDetailPage({
     navigate('/login')
   }
 
-  async function openFreshExperience() {
-    if (!requireAuth('登录后才能体验作品') || !runtimeToolId || experienceOpening) return
-    const nextWindow = window.open('', '_blank')
-    setExperienceOpening(true)
-    try {
-      const session = await createAiToolAccessSession(runtimeToolId, currentAppPath())
-      if (nextWindow) nextWindow.location.href = session.renderUrl
-      else window.location.href = session.renderUrl
-    } catch (reason) {
-      nextWindow?.close()
-      showNotice(toUserError(reason, '体验会话创建失败，请稍后重试'), 'error')
-    } finally {
-      setExperienceOpening(false)
-    }
+  function openFreshExperience() {
+    if (!runtimeToolId) return
+    const opened = window.open(buildFullscreenAppPath(runtimeToolId, currentAppPath()), '_blank', 'noopener,noreferrer')
+    if (!opened) showNotice('浏览器阻止了新页面，请允许弹出窗口后重试', 'error')
   }
 
   async function toggleLike() {
@@ -2461,12 +2304,7 @@ function WorkDetailPage({
                 ) : experienceLoading ? (
                   <div className="aha-work-auth-pending">正在创建体验会话</div>
                 ) : experienceError ? (
-                  <div className="aha-frame-empty">
-                    <AlertCircle size={34} />
-                    <span>{toUserError(experienceError).message}</span>
-                    <UserErrorMeta errorId={toUserError(experienceError).errorId} />
-                    <button type="button" onClick={() => setExperienceRetry((current) => current + 1)}>重新尝试</button>
-                  </div>
+                  <AhaToast kind="error" error={experienceError} actions={<button type="button" onClick={() => setExperienceRetry((current) => current + 1)}>重新尝试</button>} />
                 ) : authReady && experienceRenderUrl ? (
                   <WorkPreviewFrame
                     src={experienceRenderUrl}
@@ -2476,6 +2314,9 @@ function WorkDetailPage({
                     canUseRuntime={Boolean(currentUser)}
                     showNotice={showNotice}
                     refreshCurrentUser={refreshCurrentUser}
+                    onAuthenticationRequired={openWorkLogin}
+                    onAccessRequired={() => showNotice('请先解锁作品，或确认当前账号具有使用权限', 'error')}
+                    onSessionInvalid={() => setExperienceRetry((current) => current + 1)}
                   />
                 ) : (
                   <div className="aha-work-auth-pending">{authReady ? '作品暂时无法体验' : '正在确认登录状态'}</div>
@@ -2544,11 +2385,11 @@ function WorkDetailPage({
                     <button
                       className="aha-visit-button"
                       type="button"
-                      disabled={!runtimeToolId || experienceOpening}
-                      onClick={() => void openFreshExperience()}
+                      disabled={!runtimeToolId}
+                      onClick={openFreshExperience}
                     >
                       <ExternalLink size={18} />
-                      <span>{experienceOpening ? '正在创建新会话' : '访问'}</span>
+                      <span>访问</span>
                     </button>
                   ) : (
                     <a
@@ -3082,15 +2923,7 @@ function BrainstormComposePage({
             ))}
           </div>
         ) : null}
-        {error ? (() => {
-          const normalized = toUserError(error)
-          return (
-            <div className="aha-compose-error">
-              <span>{normalized.message}</span>
-              <UserErrorMeta errorId={normalized.errorId} />
-            </div>
-          )
-        })() : null}
+        {error ? <AhaToast kind="error" error={error} /> : null}
         <footer className="aha-compose-actions">
           <button
             className="aha-compose-image-button"
@@ -3717,6 +3550,7 @@ export function AhaApp() {
   const authSuccessFallback = authRouteView ? '/' : `${route.pathname}${route.search}`
 
   const workMatch = route.pathname.match(/^\/works\/([^/]+)$/)
+  const fullscreenAppMatch = route.pathname.match(/^\/apps\/([^/]+)\/?$/)
   const legacyWorkMatch = route.pathname.match(/^\/memory\/page\/([^/]+)$/)
   const aiProjectEditorMatch = route.pathname.match(/^\/create\/projects\/([^/]+)\/editor$/)
   const isBrainstormCompose = route.pathname === '/brainstorm/new' || (route.pathname === '/brainstorm' && new URLSearchParams(route.search).get('compose') === '1')
@@ -3730,6 +3564,23 @@ export function AhaApp() {
         mode="home"
         currentUser={currentUser}
         openDetailInCurrentPage={mobileHomeViewport}
+      />
+    )
+  }
+  else if (fullscreenAppMatch) {
+    const toolId = decodeURIComponent(fullscreenAppMatch[1])
+    content = (
+      <FullscreenAppPage
+        key={toolId}
+        toolId={toolId}
+        currentUserId={currentUser?.id}
+        authReady={authReady}
+        onLoginRequired={(returnPath) => {
+          prepareAuthRedirect(returnPath, '请先登录')
+          navigate('/login')
+        }}
+        onNavigate={navigate}
+        refreshCurrentUser={refreshCurrentUser}
       />
     )
   }
@@ -3815,6 +3666,7 @@ export function AhaApp() {
   } else content = <NotFoundPage />
 
   const fullBleed = Boolean(aiProjectEditorMatch)
+    || Boolean(fullscreenAppMatch)
     || Boolean(workMatch || legacyWorkMatch)
     || route.pathname === '/feedback'
     || route.pathname.startsWith('/legal/')

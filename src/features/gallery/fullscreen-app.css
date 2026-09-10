@@ -1,0 +1,87 @@
+html:has(.aha-fullscreen-app),
+body:has(.aha-fullscreen-app),
+#root:has(.aha-fullscreen-app) {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+body:has(.aha-fullscreen-app) {
+  background: #fff;
+}
+
+.aha-fullscreen-app {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100dvh;
+  min-height: 100dvh;
+  overflow: hidden;
+  background: #fff;
+}
+
+.aha-fullscreen-app-frame {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  border: 0;
+  background: #fff;
+}
+
+.aha-fullscreen-app-state {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 12px;
+  padding: 28px;
+  color: #4d5058;
+  text-align: center;
+}
+
+.aha-fullscreen-app-state strong {
+  font-size: 16px;
+}
+
+.aha-fullscreen-app-state.is-error {
+  color: #26272b;
+}
+
+.aha-fullscreen-app-state.is-error > svg {
+  color: #c92b32;
+}
+
+.aha-fullscreen-app-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.aha-fullscreen-app-actions button {
+  min-height: 38px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 999px;
+  background: #171717;
+  color: #fff;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.aha-fullscreen-app .is-spinning {
+  animation: aha-fullscreen-app-spin .8s linear infinite;
+}
+
+@keyframes aha-fullscreen-app-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .aha-fullscreen-app .is-spinning { animation: none; }
+}

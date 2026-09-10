@@ -10,6 +10,9 @@ export function bindAppRouteBridge(iframe: HTMLIFrameElement, renderUrl: string)
     if (!['PUSH', 'REPLACE', 'POP', 'HASH', 'READY'].includes(action) || typeof rawPath !== 'string') return
     try {
       const appPath = normalizeAppPath(rawPath)
+      if (action === 'READY') {
+        iframe.contentWindow?.postMessage({ type: 'lychee_app_host_ready' }, expectedOrigin)
+      }
       if (pendingNavigation !== null) {
         if (appPath === pendingNavigation) pendingNavigation = null
         return

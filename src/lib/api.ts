@@ -1,3 +1,5 @@
+import type { ApiNotification } from './notificationContext'
+export type { ApiNotification, ApiNotificationType, ApiNotificationSourceType } from './notificationContext'
 import { makeClientId } from './clientId'
 import { AHA_DEFAULT_CAMPUS_ID, type AhaPublishContext } from './publishContext'
 import type { PaymentMembership } from './paymentApi'
@@ -679,66 +681,6 @@ export type ApiComment = {
   attached_work_unavailable?: boolean
   attachedWorkUnavailable?: boolean
   replies: ApiComment[]
-}
-
-export type ApiNotificationType =
-  | 'POST_LIKED'
-  | 'POST_COMMENTED'
-  | 'COMMENT_LIKED'
-  | 'COMMENT_REPLIED'
-  | 'FEEDBACK_PROCESSED'
-  | 'AI_IMAGE_COMPLETED'
-  | 'AI_IMAGE_FAILED'
-  | 'QUICK_POST_DRAFT_AI_IMAGE_COMPLETED'
-  | 'QUICK_POST_DRAFT_AI_IMAGE_FAILED'
-  | 'HTML_DRAFT_COMPLETED'
-  | 'HTML_DRAFT_FAILED'
-export type ApiNotificationSourceType =
-  | 'POST_LIKE'
-  | 'COMMENT_LIKE'
-  | 'COMMENT'
-  | 'POST'
-  | 'FEEDBACK'
-  | 'AI_IMAGE_JOB'
-  | 'QUICK_POST_DRAFT'
-  | 'HTML_DRAFT_JOB'
-
-export type ApiNotification = {
-  display_time?: string | null
-  comment_context?: import('./notificationContext').CommentNotificationContext | null
-  id: string | number
-  type: ApiNotificationType
-  post_id: string | number | null
-  postId?: string | number | null
-  comment_id: string | number | null
-  commentId?: string | number | null
-  draft_id?: string | number | null
-  draft_public_id?: string | null
-  source_draft_id?: string | number | null
-  source_type: ApiNotificationSourceType
-  source_id: string | number | null
-  source_public_id?: string | null
-  target_url?: string | null
-  targetUrl?: string | null
-  metadata?: Record<string, unknown> | null
-  feedback_id?: string | number | null
-  title: string
-  content: string
-  read: boolean
-  read_at: string | null
-  created_at: string
-  actor: {
-    id: string | number
-    nickname: string | null
-    avatar_url: string | null
-  } | null
-  comment_body?: string | null
-  comment_content?: string | null
-  body?: string | null
-  comment?: {
-    body?: string | null
-    content?: string | null
-  } | null
 }
 
 export type NotificationListParams = {
@@ -2383,7 +2325,9 @@ function invalidatePostCaches(postId?: string) {
     'post-comments:',
     'place-posts:',
     'my-posts:',
+    'my-app-posts-v2:',
     'my-liked-posts:',
+    'my-liked-app-posts-v2:',
     'map-places:',
     'place-detail:',
   ])
@@ -2397,7 +2341,7 @@ export function invalidatePostDetailCache(postId?: string | number | null) {
 }
 
 function invalidateUserCaches() {
-  removeCacheByMatch([`${USER_ME_CACHE_NAME}:`, 'my-posts:', 'my-liked-posts:', 'liked-post-ids:', 'html-draft-sessions:'])
+  removeCacheByMatch([`${USER_ME_CACHE_NAME}:`, 'my-posts:', 'my-app-posts-v2:', 'my-liked-posts:', 'my-liked-app-posts-v2:', 'liked-post-ids:', 'html-draft-sessions:'])
 }
 
 export function invalidateCreatorWorksCache() {
@@ -3194,7 +3138,7 @@ export async function fetchMyPosts(params: MyPostsParams = {}): Promise<PageResp
     page: params.page ?? 0,
     size: pageSize(params.size),
   })
-  const key = cacheKey('my-posts', { query })
+  const key = cacheKey('my-app-posts-v2', { query })
   const loader = () => fetchJson<PageResponse<ApiPost>>(`/api/posts/me?${query}`)
   if (!params.fresh) return cachedRequest(key, 5 * MINUTE, loader)
   const value = await loader()
@@ -3458,10 +3402,13 @@ export async function fetchMyLikedPosts(params: Omit<MyPostsParams, 'status'> = 
   const page = params.page ?? 0
   const size = pageSize(params.size)
   const query = buildQuery({ page, size })
-  const pageResponse = await cachedRequest(cacheKey('my-liked-posts', { query }), 5 * MINUTE, async () => {
+  const key = cacheKey('my-liked-app-posts-v2', { query })
+  const loader = async () => {
     const payload = await apiFetch(`/api/posts/me/likes?${query}`)
     return onlyApprovedPostPage(normalizePageResponse<ApiPost>(payload, page, size))
-  })
+  }
+  const pageResponse = params.fresh ? await loader() : await cachedRequest(key, 5 * MINUTE, loader)
+  if (params.fresh) writeCache(key, pageResponse)
   const approvedPageResponse = onlyApprovedPostPage(pageResponse)
   const likedIds = readLikedPostIdsCache()
   approvedPageResponse.items.forEach((post) => likedIds.add(String(post.id)))
@@ -3542,7 +3489,7 @@ export async function createPostComment(postId: string, body: string | CreateCom
     method: 'POST',
     body: requestBody,
   })) as ApiComment | null
-  removeCacheByMatch(['post-comments:', 'post-detail:', 'posts:', 'place-posts:', 'my-posts:'])
+  removeCacheByMatch(['post-comments:', 'post-detail:', 'posts:', 'place-posts:', 'my-posts:', 'my-app-posts-v2:'])
   return payload ? mapComment(payload) : null
 }
 

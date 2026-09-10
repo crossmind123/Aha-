@@ -22,6 +22,43 @@ export function currentAppPath() {
   return normalizeAppPath(new URLSearchParams(window.location.search).get('app_path'))
 }
 
+export function buildFullscreenAppPath(toolId: string, appPath: unknown = '/') {
+  const normalizedToolId = toolId.trim()
+  if (!normalizedToolId) throw new Error('应用标识无效')
+  const query = new URLSearchParams()
+  query.set('app_path', normalizeAppPath(appPath))
+  return `/apps/${encodeURIComponent(normalizedToolId)}?${query}`
+}
+
+export function buildWorkAppPath(postId: string, appPath: unknown = '/') {
+  const normalizedPostId = postId.trim()
+  if (!normalizedPostId) throw new Error('作品标识无效')
+  const query = new URLSearchParams()
+  query.set('app_path', normalizeAppPath(appPath))
+  return `/works/${encodeURIComponent(normalizedPostId)}?${query}`
+}
+
+export function validatePublishedRenderUrl(value: unknown, toolId: string) {
+  if (typeof value !== 'string' || !value.trim()) throw new Error('应用打开地址暂不可用')
+  let url: URL
+  try {
+    url = new URL(value)
+  } catch {
+    throw new Error('应用打开地址暂不可用')
+  }
+  const expectedHost = `${toolId.trim().toLowerCase()}.apps.aha-idea.com`
+  if (url.protocol !== 'https:' || url.username || url.password || url.hostname.toLowerCase() !== expectedHost) {
+    throw new Error('应用打开地址暂不可用')
+  }
+  return url.href
+}
+
+export function publishedRenderUrlForPath(renderUrl: unknown, toolId: string, appPath: unknown = '/') {
+  const baseUrl = new URL(validatePublishedRenderUrl(renderUrl, toolId))
+  const path = normalizeAppPath(appPath)
+  return new URL(path, `${baseUrl.origin}/`).href
+}
+
 export function validateShareUrl(value: unknown): string {
   if (typeof value !== 'string' || !value) throw new Error('分享链接暂不可用')
   const url = new URL(value)

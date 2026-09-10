@@ -1,15 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type SyntheticEvent, type WheelEvent as ReactWheelEvent } from 'react'
 import {
   ArrowUp,
-  Bookmark,
   Check,
   ChevronRight,
   Code2,
   Eye,
   ImagePlus,
-  Lightbulb,
-  MessageCircle,
   Pencil,
+  Settings2,
   Trash2,
   X,
 } from 'lucide-react'
@@ -42,7 +40,9 @@ import { requestGuideAfterRegister } from './lib/tutorial'
 import { getImageUploadSizeIssue } from './lib/uploadLimits'
 import { takeAuthPrompt, takeAuthReturnTo } from './lib/authRedirect'
 import { AhaToast } from './AhaToast'
-import { CreatorCertificationBadge } from './components/CreatorCertificationBadge'
+import { useFeedbackMessage } from './hooks/useFeedbackMessage'
+import { ProfileWorkCard } from './features/profile/ProfileWorkCard'
+import './features/profile/profile-page.css'
 import { useInfiniteSentinel } from './hooks/useInfiniteSentinel'
 import { getApiErrorCode, safeUserErrorMessage, toUserError } from './lib/userError'
 
@@ -599,8 +599,10 @@ type AccountItem = {
   imageUrls: string[]
   likes: number
   comments: number
+  consumedLychee?: number
+  canRemix?: boolean
   status: string
-  kind: 'quick' | 'html'
+  kind: 'html'
   rejectReason?: string | null
   detailRoute: string
   source: string
@@ -609,7 +611,7 @@ type AccountItem = {
 }
 
 type ProfileMainTab = 'published' | 'liked' | 'settings'
-type ProfileItemKindTab = 'html' | 'quick'
+
 
 type ProfileColumnItem = {
   item: AccountItem
@@ -744,23 +746,17 @@ function compactPostText(value: string | null | undefined, maxLength: number) {
   return text.length > maxLength ? `${text.slice(0, maxLength)}...` : text
 }
 
-function isRetiredSkillPost(post: ApiPost) {
-  return String(post.content_type ?? post.contentType ?? '').toUpperCase() === 'AI_SKILL'
+function isApplicationPost(post: ApiPost) {
+  return String(post.content_type ?? post.contentType ?? '').toUpperCase() === 'AI_TOOL'
 }
 
 function itemFromPost(post: ApiPost): AccountItem {
   const routeId = postRouteId(post)
-  const kind: AccountItem['kind'] = post.type === 'html'
-    ? 'html'
-    : post.content_type === 'HTML' || post.content_type === 'AI_TOOL'
-      ? 'html'
-      : 'quick'
-  const plainText = post.excerpt || post.plain_body || stripPostHtml(post.body || post.html) || (kind === 'html' ? '这个作品还没有介绍。' : '这个需求还没有补充。')
+  const kind: AccountItem['kind'] = 'html'
+  const plainText = post.excerpt || post.plain_body || stripPostHtml(post.body || post.html) || '这个作品还没有介绍。'
   const body = post.body || post.plain_body || post.excerpt || stripPostHtml(post.html) || plainText
   const status = post.status || 'PENDING'
-  const detailRoute = kind === 'html'
-    ? `/works/${encodeURIComponent(routeId)}`
-    : `/brainstorm/${encodeURIComponent(routeId)}`
+  const detailRoute = `/works/${encodeURIComponent(routeId)}`
   const source = typeof post.author === 'string' ? post.author : post.author?.nickname || '同学'
   const authorAvatarUrl = typeof post.author === 'string'
     ? null
@@ -778,18 +774,24 @@ function itemFromPost(post: ApiPost): AccountItem {
     ...(post.images ?? []),
     ...assetImages,
   ].filter((url): url is string => Boolean(url))))
+  const tool = post.ai_tool ?? post.aiTool
+  const consumedLychee = post.total_consumed_lychee ?? post.totalConsumedLychee ?? tool?.total_consumed_lychee ?? tool?.totalConsumedLychee ?? 0
+  const allowRemix = post.allow_remix ?? post.allowRemix ?? tool?.allow_remix ?? tool?.allowRemix ?? false
+  const remixAvailable = post.remix_available ?? post.remixAvailable ?? tool?.remix_available ?? tool?.remixAvailable ?? false
   return {
     id: String(post.id),
     routeId,
-    title: compactPostText(post.title || post.excerpt || post.plain_body || stripPostHtml(post.body || post.html), 34) || (kind === 'html' ? '未命名作品' : '未命名需求'),
+    title: compactPostText(post.title || post.excerpt || post.plain_body || stripPostHtml(post.body || post.html), 34) || '未命名作品',
     excerpt: compactPostText(plainText, 92),
     body,
     date: dateLabel(post.created_at),
     category: post.category || post.address || '作品',
     imageUrl: imageUrls[0] || null,
     imageUrls,
-    likes: post.like_count ?? 0,
+    likes: post.favorite_count ?? post.like_count ?? post.likeCount ?? 0,
     comments: post.comment_count ?? 0,
+    consumedLychee: Math.max(0, Math.floor(consumedLychee)),
+    canRemix: allowRemix && remixAvailable,
     status: postStatusLabels[status] || status,
     kind,
     rejectReason: post.reject_reason ?? null,
@@ -858,7 +860,7 @@ export function AuthPage({
     new URLSearchParams(window.location.search).get('inviteCode')?.trim().slice(0, 32) ?? ''
   ))
   const [visible, setVisible] = useState(false)
-  const [message, setMessage] = useState(takeAuthPrompt)
+  const [{ message, kind: messageKind }, setMessage] = useFeedbackMessage(takeAuthPrompt)
   const [submitting, setSubmitting] = useState(false)
   const [submitKind, setSubmitKind] = useState<'primary' | null>(null)
   const [smsSending, setSmsSending] = useState(false)
@@ -1046,7 +1048,7 @@ export function AuthPage({
     setSmsSending(true)
     try {
       await withCaptchaRetry((token) => sendSmsCode(phone.trim(), token, isReset ? 'reset_password' : 'register'))
-      setMessage('验证码已发送')
+      setMessage('验证码已发送', 'status')
       setSmsCooldown(60)
     } catch (error) {
       setMessage(formatAuthError(error))
@@ -1083,7 +1085,7 @@ export function AuthPage({
       } else if (isReset) {
         await withCaptchaRetry((token) => resetPasswordRequest(phone.trim(), smsCode.trim(), password, token))
         switchView('login')
-        setMessage('密码已重置，请登录')
+        setMessage('密码已重置，请登录', 'status')
         return
       } else {
         await withCaptchaRetry((token) => loginRequest(phone.trim(), password, token))
@@ -1188,7 +1190,7 @@ export function AuthPage({
                 <a href="/legal/privacy-policy">《隐私政策》</a>
               </div>
             ) : null}
-            {message && <p className="auth-route-message" role="status">{message}</p>}
+            {message && <AhaToast kind={messageKind}>{message}</AhaToast>}
             <button
               className="auth-route-submit"
               type="submit"
@@ -1247,9 +1249,10 @@ function ProfilePage({
   onThemeChange: (theme: ThemeMode) => void
 }) {
   const [user, setUser] = useState<AccountUser | null>(null)
+  const [activeTab, setActiveTab] = useState<ProfileMainTab>('published')
   const [published, setPublished] = useState<AccountItem[]>([])
   const [liked, setLiked] = useState<AccountItem[]>([])
-  const [approvedCount, setApprovedCount] = useState(0)
+  const [publishedCount, setPublishedCount] = useState(0)
   const [likedCount, setLikedCount] = useState(0)
   const [loading, setLoading] = useState(true)
   const [publishedLoadingMore, setPublishedLoadingMore] = useState(false)
@@ -1260,7 +1263,7 @@ function ProfilePage({
   const [likedNextPage, setLikedNextPage] = useState(1)
   const [postAction, setPostAction] = useState<PostActionState>(null)
   const [deleteTarget, setDeleteTarget] = useState<AccountItem | null>(null)
-  const [notice, setNotice] = useState('')
+  const [{ message: notice, kind: noticeKind }, setNotice] = useFeedbackMessage()
 
   useEffect(() => {
     if (!notice) return
@@ -1276,13 +1279,11 @@ function ProfilePage({
     }
     try {
       const currentPostsRequest = fetchMyPosts({ page: 0, size: PROFILE_PAGE_SIZE, fresh: true }).catch(() => null)
-      const likedPostsRequest = fetchMyLikedPosts({ page: 0, size: PROFILE_PAGE_SIZE }).catch(() => null)
-      const approvedPostsRequest = fetchMyPosts({ size: 1, status: 'APPROVED', fresh: true }).catch(() => null)
-      const [me, postsPage, likedPage, approvedPage] = await Promise.all([
+      const likedPostsRequest = fetchMyLikedPosts({ page: 0, size: PROFILE_PAGE_SIZE, fresh: true }).catch(() => null)
+      const [me, postsPage, likedPage] = await Promise.all([
         fetchMe(),
         currentPostsRequest,
         likedPostsRequest,
-        approvedPostsRequest,
       ])
       if (signal && !signal.alive) return
       if (!me) {
@@ -1290,9 +1291,9 @@ function ProfilePage({
         return
       }
       setUser(userFromApi(me))
-      setPublished(postsPage?.items?.filter((post) => !isRetiredSkillPost(post)).map(itemFromPost) ?? [])
-      setLiked(likedPage?.items?.filter((post) => !isRetiredSkillPost(post)).map(itemFromPost) ?? [])
-      setApprovedCount(approvedPage?.total_elements ?? 0)
+      setPublished(postsPage?.items?.filter(isApplicationPost).map(itemFromPost) ?? [])
+      setLiked(likedPage?.items?.filter(isApplicationPost).map(itemFromPost) ?? [])
+      setPublishedCount(postsPage?.total_elements ?? 0)
       setLikedCount(likedPage?.total_elements ?? 0)
       setPublishedHasMore(Boolean(postsPage?.has_next))
       setPublishedNextPage(1)
@@ -1313,7 +1314,7 @@ function ProfilePage({
       .then((page) => {
         setPublished((current) => {
           const existingIds = new Set(current.map((item) => item.id))
-          return [...current, ...page.items.filter((post) => !isRetiredSkillPost(post)).map(itemFromPost).filter((item) => !existingIds.has(item.id))]
+          return [...current, ...page.items.filter(isApplicationPost).map(itemFromPost).filter((item) => !existingIds.has(item.id))]
         })
         setPublishedHasMore(page.has_next)
         setPublishedNextPage((current) => current + 1)
@@ -1325,11 +1326,11 @@ function ProfilePage({
   const loadMoreLiked = useCallback(() => {
     if (loading || likedLoadingMore || !likedHasMore) return
     setLikedLoadingMore(true)
-    fetchMyLikedPosts({ page: likedNextPage, size: PROFILE_PAGE_SIZE })
+    fetchMyLikedPosts({ page: likedNextPage, size: PROFILE_PAGE_SIZE, fresh: true })
       .then((page) => {
         setLiked((current) => {
           const existingIds = new Set(current.map((item) => item.id))
-          return [...current, ...page.items.filter((post) => !isRetiredSkillPost(post)).map(itemFromPost).filter((item) => !existingIds.has(item.id))]
+          return [...current, ...page.items.filter(isApplicationPost).map(itemFromPost).filter((item) => !existingIds.has(item.id))]
         })
         setLikedHasMore(page.has_next)
         setLikedNextPage((current) => current + 1)
@@ -1393,7 +1394,7 @@ function ProfilePage({
             contentType: 'TEXT' as const,
           }
       await updatePost(item.routeId, updateBody)
-      setNotice('发布内容已更新')
+      setNotice('发布内容已更新', 'status')
       await loadProfile()
       return true
     } catch (error) {
@@ -1416,7 +1417,7 @@ function ProfilePage({
     try {
       await deletePost(item.routeId)
       setDeleteTarget(null)
-      setNotice('发布已删除')
+      setNotice('发布已删除', 'status')
       await loadProfile()
     } catch (error) {
       setNotice(toUserError(error, '删除失败，请稍后重试').message)
@@ -1431,7 +1432,7 @@ function ProfilePage({
       await unlikePost(item.routeId)
       setLiked((current) => current.filter((likedItem) => likedItem.id !== item.id))
       setLikedCount((current) => Math.max(0, current - 1))
-      setNotice('已取消收藏')
+      setNotice('已取消收藏', 'status')
     } catch (error) {
       setNotice(toUserError(error, '取消收藏失败，请稍后重试').message)
     } finally {
@@ -1448,19 +1449,22 @@ function ProfilePage({
   }
 
   return (
-    <main className="account-page profile-route-page">
+    <main className="account-page profile-route-page profile-redesign">
       <ProfileRouteBrand />
       <section className="profile-route-layout">
         <aside className="profile-route-sidebar" aria-label="账户概览">
-          {user && <ProfileCard user={user} approvedCount={approvedCount} likedCount={likedCount} onUserChange={handleUserChange} />}
+          {user && <ProfileCard user={user} publishedCount={publishedCount} likedCount={likedCount} onUserChange={handleUserChange} />}
         </aside>
         <section className="profile-route-main" aria-label="个人中心" tabIndex={-1}>
           {loading && !user ? null : null}
           {user && (
             <ProfileOverview
+              activeTab={activeTab}
+              onTabChange={setActiveTab}
+              likedCount={likedCount}
               accountActions={<AccountActions onDeleteAccount={deleteAccount} onLogout={logout} />}
               user={user}
-              approvedCount={approvedCount}
+              publishedCount={publishedCount}
               likedItems={liked}
               likedHasMore={likedHasMore}
               likedLoadingMore={likedLoadingMore}
@@ -1479,7 +1483,7 @@ function ProfilePage({
               onViewPost={viewPost}
             />
           )}
-          {notice ? <AhaToast variant="inline">{notice}</AhaToast> : null}
+          {notice ? <AhaToast kind={noticeKind} variant="inline">{notice}</AhaToast> : null}
         </section>
       </section>
       {deleteTarget ? createPortal((
@@ -1556,7 +1560,7 @@ function AccountActions({
       <button className="is-danger" type="button" disabled={working} onClick={() => setDeleteConfirmOpen(true)}>
         注销当前账号
       </button>
-      {message && <p className="profile-form-message" role="status">{message}</p>}
+      {message && <AhaToast kind="error">{message}</AhaToast>}
       {deleteConfirmOpen ? createPortal((
         <div className="create-delete-overlay account-delete-confirm-overlay" role="presentation" onMouseDown={(event) => {
           if (event.target === event.currentTarget && !working) setDeleteConfirmOpen(false)
@@ -1588,12 +1592,12 @@ function AccountActions({
 }
 
 function ProfileCard({
-  approvedCount,
+  publishedCount,
   likedCount,
   onUserChange,
   user,
 }: {
-  approvedCount: number
+  publishedCount: number
   likedCount: number
   onUserChange: (user: AccountUser) => void
   user: AccountUser
@@ -1717,29 +1721,9 @@ function ProfileCard({
         <Avatar user={user} saving={saving} onAvatarSelected={startAvatarCrop} />
         <div className="profile-route-user-main">
           <div className="profile-name-line">
-            {editingName ? (
-              <input
-                ref={nicknameInputRef}
-                value={nickname}
-                maxLength={64}
-                onChange={(event) => setNickname(event.currentTarget.value)}
-                onKeyDown={handleNameKey}
-              />
-            ) : (
-              <h2>{user.name}</h2>
-            )}
-            <button
-              type="button"
-              aria-label={editingName ? '保存昵称' : '编辑昵称'}
-              disabled={saving}
-              onClick={() => {
-                if (editingName) void saveNickname()
-                else {
-                  setMessage('')
-                  setEditingName(true)
-                }
-              }}
-            >
+            {editingName ? <input ref={nicknameInputRef} value={nickname} maxLength={64} onChange={(event) => setNickname(event.currentTarget.value)} onKeyDown={handleNameKey} /> : <h2>{user.name}</h2>}
+            <button type="button" aria-label={editingName ? '保存昵称' : '编辑昵称'} disabled={saving}
+              onClick={() => { if (editingName) void saveNickname(); else { setMessage(''); setEditingName(true) } }}>
               {editingName ? <Check size={26} /> : <Pencil size={20} />}
             </button>
           </div>
@@ -1748,16 +1732,14 @@ function ProfileCard({
             <p><span>加入于</span><strong>{fullDateLabel(user.createdAt)}</strong></p>
           </div>
           <div className="profile-route-stats">
-            <span><strong>{approvedCount}</strong>条发布</span>
+            <span><strong>{publishedCount}</strong>条发布</span>
             <span><strong>{likedCount}</strong>个收藏</span>
           </div>
         </div>
       </div>
       <div className="profile-save-slot">
         {message && (
-          <p className="profile-card-message" role="status">
-            <span>{message}</span>
-          </p>
+          <AhaToast kind="error">{message}</AhaToast>
         )}
       </div>
       {avatarCropSource && (
@@ -2089,7 +2071,7 @@ function AvatarCropDialog({
           />
         </label>
 
-        {error && <p className="avatar-crop-error" role="alert">{error}</p>}
+        {error && <AhaToast kind="error" error={error} />}
 
         <footer className="avatar-crop-actions">
           <button type="button" onClick={onCancel} disabled={processing}>取消</button>
@@ -2103,8 +2085,11 @@ function AvatarCropDialog({
 }
 
 function ProfileOverview({
+  activeTab,
+  onTabChange,
+  likedCount,
   accountActions,
-  approvedCount,
+  publishedCount,
   likedHasMore,
   likedItems,
   likedLoadingMore,
@@ -2123,8 +2108,11 @@ function ProfileOverview({
   theme,
   user,
 }: {
+  activeTab: ProfileMainTab
+  onTabChange: (tab: ProfileMainTab) => void
+  likedCount: number
   accountActions: ReactNode
-  approvedCount: number
+  publishedCount: number
   likedHasMore: boolean
   likedItems: AccountItem[]
   likedLoadingMore: boolean
@@ -2146,8 +2134,11 @@ function ProfileOverview({
   return (
     <div className="profile-overview">
       <PublishedPage
+        activeTab={activeTab}
+        onTabChange={onTabChange}
+        likedCount={likedCount}
         accountActions={accountActions}
-        approvedCount={approvedCount}
+        publishedCount={publishedCount}
         likedHasMore={likedHasMore}
         likedItems={likedItems}
         likedLoadingMore={likedLoadingMore}
@@ -2179,11 +2170,6 @@ function LycheeAmount({ value }: { value: number }) {
   )
 }
 
-function MiniAuthorAvatar({ name, src }: { name: string; src: string | null }) {
-  const initial = name.trim().slice(0, 1).toUpperCase() || 'A'
-  return src ? <img className="aha-mini-avatar" src={src} alt="" /> : <span className="aha-mini-avatar">{initial}</span>
-}
-
 function InfoRow({ label, value }: { label: string; value: ReactNode }) {
   return (
     <div className="profile-info-row">
@@ -2194,8 +2180,11 @@ function InfoRow({ label, value }: { label: string; value: ReactNode }) {
 }
 
 function PublishedPage({
+  activeTab,
+  onTabChange,
+  likedCount,
   accountActions,
-  approvedCount,
+  publishedCount,
   items,
   likedHasMore,
   likedItems,
@@ -2214,8 +2203,11 @@ function PublishedPage({
   theme,
   user,
 }: {
+  activeTab: ProfileMainTab
+  onTabChange: (tab: ProfileMainTab) => void
+  likedCount: number
   accountActions: ReactNode
-  approvedCount: number
+  publishedCount: number
   items: AccountItem[]
   likedHasMore: boolean
   likedItems: AccountItem[]
@@ -2234,9 +2226,6 @@ function PublishedPage({
   theme: ThemeMode
   user: AccountUser
 }) {
-  const [activeTab, setActiveTab] = useState<ProfileMainTab>('published')
-  const [publishedKind, setPublishedKind] = useState<ProfileItemKindTab>('html')
-  const [likedKind, setLikedKind] = useState<ProfileItemKindTab>('html')
   const [mobileContent, setMobileContent] = useState(() => window.matchMedia('(max-width: 980px)').matches)
   const [listExpanded, setListExpanded] = useState(true)
   const [editingId, setEditingId] = useState('')
@@ -2249,19 +2238,18 @@ function PublishedPage({
   const listLoadMoreRef = useRef<HTMLDivElement>(null)
   const profileColumnCount = useProfileColumnCount()
   const contentTab = activeTab === 'published' || activeTab === 'liked'
-  const activeKind = activeTab === 'liked' ? likedKind : publishedKind
   const sourceItems = activeTab === 'liked' ? likedItems : items
   const activeItems = useMemo(() => (
-    contentTab ? sourceItems.filter((item) => item.kind === activeKind) : []
-  ), [activeKind, contentTab, sourceItems])
-  const useColumnLayout = contentTab && activeKind === 'html'
+    contentTab ? sourceItems.filter((item) => item.kind === 'html') : []
+  ), [contentTab, sourceItems])
+  const useColumnLayout = contentTab
   const activeColumns = useMemo(() => (
     useColumnLayout ? splitProfileColumns(activeItems, profileColumnCount) : []
   ), [activeItems, profileColumnCount, useColumnLayout])
   const editingItem = editingId ? items.find((item) => item.id === editingId) ?? null : null
   const emptyText = activeTab === 'liked'
-    ? activeKind === 'html' ? '暂无收藏的 AI 作品' : '暂无收藏的需求'
-    : activeKind === 'html' ? '暂无发布的 AI 作品' : '暂无发布的需求'
+    ? '暂无收藏的 AI 作品'
+    : '暂无发布的 AI 作品'
   const activeHasMore = activeTab === 'liked' ? likedHasMore : publishedHasMore
   const activeLoadingMore = activeTab === 'liked' ? likedLoadingMore : publishedLoadingMore
   const listOpen = !mobileContent || listExpanded || activeTab === 'settings'
@@ -2342,7 +2330,7 @@ function PublishedPage({
       setEditingId('')
       return
     }
-    setActiveTab(nextTab)
+    onTabChange(nextTab)
     if (mobileContent) setListExpanded(true)
     if (editingId) clearEditImageState(editingId)
     setEditImageViewerIndex(null)
@@ -2479,110 +2467,20 @@ function PublishedPage({
     cancelEdit(item)
   }
 
-  function switchKind(nextKind: ProfileItemKindTab) {
-    if (activeTab === 'liked') setLikedKind(nextKind)
-    else setPublishedKind(nextKind)
-    if (mobileContent) setListExpanded(true)
-    if (editingId) clearEditImageState(editingId)
-    setEditImageViewerIndex(null)
-    setEditingId('')
-  }
-
   function renderContentCard(item: AccountItem) {
     const isPublished = activeTab === 'published'
-    const isLiked = activeTab === 'liked'
-    const isDeleting = postAction?.id === item.id && postAction.action === 'delete'
-    const isUnliking = postAction?.id === item.id && postAction.action === 'unlike'
-
-    if (item.kind === 'html') {
-      return (
-        <article className="aha-work-card published-work-card" key={item.id} aria-busy={postAction?.id === item.id}>
-          <button className="published-work-open" type="button" onClick={() => onViewPost(item)}>
-            <div className="aha-work-cover">
-              {item.imageUrl ? (
-                <img src={item.imageUrl} alt="" loading="lazy" />
-              ) : (
-                <div className="aha-work-cover-fallback">
-                  <Code2 size={34} />
-                  <span>Web Work</span>
-                </div>
-              )}
-            </div>
-            <h2>{item.title}</h2>
-          </button>
-          <footer>
-            <span className="aha-work-author">
-              <MiniAuthorAvatar src={item.authorAvatarUrl} name={item.source} />
-              <em>{item.source}</em>
-              {item.aiTreasureEngineer ? <CreatorCertificationBadge /> : null}
-            </span>
-            <span title="收藏数"><Bookmark size={15} /> {item.likes}</span>
-            <span><MessageCircle size={15} /> {item.comments}</span>
-            {isPublished ? (
-              <button
-                className="published-work-delete"
-                type="button"
-                aria-label="删除作品"
-                title="删除"
-                disabled={Boolean(postAction)}
-                onClick={() => onDeletePost(item)}
-              >
-                <Trash2 size={15} />
-              </button>
-            ) : null}
-          </footer>
-        </article>
-      )
-    }
-
     return (
-      <article className={`aha-idea-card published-idea-card ${isLiked ? 'is-liked' : ''}`} key={item.id} aria-busy={postAction?.id === item.id}>
-        <button className="published-idea-cover" type="button" onClick={() => onViewPost(item)} aria-label={`查看${item.title}`}>
-          {item.imageUrl ? (
-            <img src={item.imageUrl} alt="" loading="lazy" />
-          ) : (
-            <span><Lightbulb size={28} /></span>
-          )}
-        </button>
-        <div>
-          <button className="published-card-main" type="button" onClick={() => onViewPost(item)}>
-            <h2>{item.title}</h2>
-          </button>
-          <footer className="published-card-footer">
-            <span className="published-card-metrics">
-              <span className="published-card-author">
-                <em>{item.source}</em>
-                {item.aiTreasureEngineer ? <CreatorCertificationBadge /> : null}
-              </span>
-              <span title="收藏数"><Bookmark size={15} /> {item.likes}</span>
-              <span><MessageCircle size={15} /> {item.comments}</span>
-            </span>
-            <span className="published-row-actions">
-              <button type="button" disabled={Boolean(postAction)} onClick={() => onViewPost(item)}>查看</button>
-              {isPublished ? (
-                <button type="button" disabled={Boolean(postAction)} onClick={() => onDeletePost(item)}>{isDeleting ? '删除中' : '删除'}</button>
-              ) : (
-                <button type="button" disabled={Boolean(postAction)} onClick={() => onUnlikePost(item)}>{isUnliking ? '取消中' : '取消收藏'}</button>
-              )}
-            </span>
-          </footer>
-          <div className="published-card-meta">
-            <span className="published-card-date">{item.date}</span>
-            {isPublished ? <span className="published-status">{item.status}</span> : null}
-          </div>
-          {item.rejectReason ? <small>{item.rejectReason}</small> : null}
-        </div>
-      </article>
+      <ProfileWorkCard key={item.id} item={item} ownWork={isPublished} busy={postAction?.id === item.id} actionsDisabled={Boolean(postAction)} onOpen={() => onViewPost(item)} onDelete={() => onDeletePost(item)} />
     )
   }
 
   return (
     <section className={`published-panel ${listOpen ? 'is-expanded' : 'is-collapsed'}`}>
+      <div className="profile-content-toolbar">
       <div className="published-tabs profile-main-tabs" role="tablist" aria-label="个人中心">
           {([
             ['published', '作品'],
             ['liked', '收藏'],
-            ['settings', '设置'],
           ] as const).map(([tab, label]) => (
             <button
               type="button"
@@ -2593,17 +2491,15 @@ function PublishedPage({
               onClick={() => switchTab(tab)}
               key={tab}
             >
-              {label}
+              {label} <span>{tab === 'published' ? publishedCount : likedCount}</span>
             </button>
           ))}
       </div>
+      <button type="button" className="profile-settings-button" aria-pressed={activeTab === 'settings'} onClick={() => switchTab('settings')}><Settings2 size={18} />设置</button>
+      </div>
       {contentTab ? (
         <>
-          <div className="published-kind-tabs" role="tablist" aria-label="内容类型">
-              <button type="button" className={activeKind === 'html' ? 'is-active' : ''} aria-selected={activeKind === 'html'} role="tab" onClick={() => switchKind('html')}>AI 作品</button>
-              <button type="button" className={activeKind === 'quick' ? 'is-active' : ''} aria-selected={activeKind === 'quick'} role="tab" onClick={() => switchKind('quick')}>需求发布</button>
-          </div>
-          <div className={`published-list-scroll published-card-list is-${activeKind}${useColumnLayout ? ' is-masonry' : ''}`}>
+          <div className={`published-list-scroll published-card-list is-html${useColumnLayout ? ' is-masonry' : ''}`}>
             {loading && !activeItems.length ? <div className="profile-empty">正在同步内容</div> : null}
             {!loading && !activeItems.length ? <div className="profile-empty">{emptyText}</div> : null}
             {useColumnLayout
@@ -2626,7 +2522,7 @@ function PublishedPage({
             <InfoRow label="用户 ID" value={user.id} />
             <InfoRow label="灵感" value={<LycheeAmount value={user.lycheeCount} />} />
             <InfoRow label="注册时间" value={fullDateLabel(user.createdAt)} />
-            <InfoRow label="已发布" value={`${approvedCount} 条`} />
+            <InfoRow label="发布作品" value={`${publishedCount} 条`} />
           </section>
           <SettingsPage
             user={user}

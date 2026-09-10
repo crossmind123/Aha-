@@ -37,6 +37,13 @@ export type AiWorkspaceSourceSkill = {
   readmePath?: string | null
 }
 
+export type AiWorkspacePublication = {
+  tool_id: string
+  post_public_id: string
+  status: 'PUBLISHED' | 'UNPUBLISHED' | 'RETIRED' | 'DELETED' | (string & {})
+  can_unpublish: boolean
+}
+
 export type AiWorkspaceProject = {
   workspace_id: string
   title: string
@@ -44,6 +51,7 @@ export type AiWorkspaceProject = {
   ai_enabled?: boolean
   workspace_kind?: AiWorkspaceKind
   source_skill?: AiWorkspaceSourceSkill | null
+  publication?: AiWorkspacePublication | null
   cover_url: string | null
   status: AiWorkspaceStatus
   codex_thread_id: string | null
@@ -672,6 +680,12 @@ function normalizeAiWorkspaceProject(value: unknown): AiWorkspaceProject | null 
     ai_enabled: readOptionalBooleanField(value, 'ai_enabled', 'aiEnabled'),
     workspace_kind: readStringField(value, 'workspace_kind', 'workspaceKind') || 'CREATION',
     source_skill: normalizeAiWorkspaceSourceSkill(value.source_skill) ?? normalizeAiWorkspaceSourceSkill(value.sourceSkill),
+    publication: isRecord(value.publication) ? {
+      tool_id: readStringField(value.publication, 'tool_id', 'toolId'),
+      post_public_id: readStringField(value.publication, 'post_public_id', 'postPublicId'),
+      status: readStringField(value.publication, 'status'),
+      can_unpublish: readOptionalBooleanField(value.publication, 'can_unpublish', 'canUnpublish') === true,
+    } : null,
     cover_url: readNullableStringField(value, 'cover_url', 'coverUrl'),
     status: readStringField(value, 'status') || 'IDLE',
     codex_thread_id: readNullableStringField(value, 'codex_thread_id', 'codexThreadId'),
@@ -1254,24 +1268,27 @@ export function aiToolAssetPath(toolId: string, versionId: string, path: string)
   return `/api/ai-tools/${encodeURIComponent(toolId)}/versions/${encodeURIComponent(versionId)}/assets/${cleanPath}`
 }
 
-export async function runAiToolRuntimeChat(toolId: string, payload: Record<string, unknown>): Promise<AiRuntimeResponse> {
+export async function runAiToolRuntimeChat(toolId: string, payload: Record<string, unknown>, options: { timeoutMs?: number } = {}): Promise<AiRuntimeResponse> {
   const images = runtimeImageFilesFromPayload(payload)
   if (images.length > 0) {
     return normalizeAiRuntimeResponse(await apiFetch(`/api/ai-tools/${encodeURIComponent(toolId)}/runtime/chat`, {
       method: 'POST',
+      timeoutMs: options.timeoutMs,
       body: buildRuntimeChatWithImagesForm(payload, images),
     }))
   }
   return normalizeAiRuntimeResponse(await apiFetch(`/api/ai-tools/${encodeURIComponent(toolId)}/runtime/chat`, {
     method: 'POST',
+    timeoutMs: options.timeoutMs,
     body: JSON.stringify(buildRuntimeChatJson(payload)),
   }))
 }
 
-export async function runAiToolRuntimeImage(toolId: string, payload: Record<string, unknown>): Promise<AiRuntimeResponse> {
+export async function runAiToolRuntimeImage(toolId: string, payload: Record<string, unknown>, options: { timeoutMs?: number } = {}): Promise<AiRuntimeResponse> {
   const images = runtimeImageFilesFromPayload(payload)
   return normalizeAiRuntimeResponse(await apiFetch(`/api/ai-tools/${encodeURIComponent(toolId)}/runtime/images`, {
     method: 'POST',
+    timeoutMs: options.timeoutMs,
     body: buildRuntimeImageForm(payload, images),
   }))
 }

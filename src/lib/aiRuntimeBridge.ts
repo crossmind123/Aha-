@@ -298,7 +298,7 @@ export function bindLycheeAiRuntimeBridge({
   onBalanceUpdate,
   onError,
 }: LycheeRuntimeBridgeOptions) {
-  const inFlight = new Set<string>()
+  const responses = new Map<string, LycheeRuntimeResponseMessage | null>()
   const previewOrigin = new URL(previewUrl, window.location.href).origin
   const opaqueOrigin = iframe.hasAttribute('sandbox') && !iframe.sandbox.contains('allow-same-origin')
   const expectedOrigin = opaqueOrigin ? 'null' : previewOrigin
@@ -313,26 +313,43 @@ export function bindLycheeAiRuntimeBridge({
     if (!isLycheeRuntimeRequestMessage(event.data)) return
 
     const request = event.data
-    if (inFlight.has(request.requestId)) return
-    inFlight.add(request.requestId)
+    if (responses.has(request.requestId)) {
+      const cached = responses.get(request.requestId)
+      if (cached) respond(cached)
+      return
+    }
+    if (responses.size >= 500) {
+      respond({
+        type: 'lychee_ai_runtime_response',
+        requestId: request.requestId,
+        ok: false,
+        code: 'APP_HOST_REQUEST_LIMIT_REACHED',
+        message: '请求数量已达上限，请重新打开应用。',
+        error: { code: 'APP_HOST_REQUEST_LIMIT_REACHED', message: '请求数量已达上限，请重新打开应用。' },
+      })
+      return
+    }
+    responses.set(request.requestId, null)
 
     try {
       const result = await runRequest(request)
       const remaining = lycheeRuntimeRemainingBalance(result)
       if (remaining !== null) onBalanceUpdate?.(remaining)
-      respond({
+      const response: LycheeRuntimeResponseMessage = {
         type: 'lychee_ai_runtime_response',
         requestId: request.requestId,
         ok: true,
         payload: result,
         result,
-      })
+      }
+      responses.set(request.requestId, response)
+      respond(response)
     } catch (error) {
       const message = normalizeLycheeRuntimeError(error)
       const code = runtimeErrorCodeFromError(error, message, scope)
       const userError = toUserError(error, message)
       onError?.(error, message)
-      respond({
+      const response: LycheeRuntimeResponseMessage = {
         type: 'lychee_ai_runtime_response',
         requestId: request.requestId,
         ok: false,
@@ -344,15 +361,15 @@ export function bindLycheeAiRuntimeBridge({
         },
         message,
         errorId: userError.errorId,
-      })
-    } finally {
-      inFlight.delete(request.requestId)
+      }
+      responses.set(request.requestId, response)
+      respond(response)
     }
   }
 
   window.addEventListener('message', handleMessage)
   return () => {
     window.removeEventListener('message', handleMessage)
-    inFlight.clear()
+    responses.clear()
   }
 }
