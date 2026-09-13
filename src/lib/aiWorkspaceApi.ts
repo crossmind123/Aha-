@@ -5,6 +5,22 @@ import {
   normalizeErrorId,
   safeUserErrorMessage,
 } from './userError'
+import {
+  normalizeAiWorkspaceActivity,
+  normalizeAiWorkspaceImageJob,
+  normalizeAiWorkspacePreviewCheckpoint,
+  type AiWorkspaceActivitySnapshot,
+  type AiWorkspaceImageJob,
+  type AiWorkspacePreviewCheckpoint,
+} from './workspaceGenerationContracts'
+export type {
+  AiWorkspaceActivityOperation,
+  AiWorkspaceActivitySnapshot,
+  AiWorkspaceActivityStage,
+  AiWorkspaceActivityStatus,
+  AiWorkspaceImageJob,
+  AiWorkspacePreviewCheckpoint,
+} from './workspaceGenerationContracts'
 
 export type AiWorkspaceStatus =
   | 'IDLE'
@@ -100,6 +116,9 @@ export type AiWorkspaceDetail = {
   events: AiWorkspaceEvent[]
   files: AiWorkspaceFile[]
   running: boolean
+  activity: AiWorkspaceActivitySnapshot | null
+  preview: AiWorkspacePreviewCheckpoint | null
+  image_jobs: AiWorkspaceImageJob[] | null
 }
 
 export type AiRuntimeAgentConfig = {
@@ -469,6 +488,8 @@ export type AiWorkspacePreviewToken = {
   preview_url: string
   expires_in_seconds: number
   expires_at: string
+  preview_path?: string
+  preview_source_dir?: string
   data_runtime?: AiWorkspacePreviewDataRuntime | null
   dataRuntime?: AiWorkspacePreviewDataRuntime | null
 }
@@ -500,6 +521,14 @@ function readStringField(record: Record<string, unknown>, ...keys: string[]) {
 function readNullableStringField(record: Record<string, unknown>, ...keys: string[]) {
   const value = readStringField(record, ...keys)
   return value || null
+}
+
+function readFiniteNumber(record: Record<string, unknown>, ...keys: string[]) {
+  for (const key of keys) {
+    const value = record[key]
+    if (typeof value === 'number' && Number.isFinite(value)) return value
+  }
+  return 0
 }
 
 type RuntimeImageUploadFile = Blob & { name?: string }
@@ -748,6 +777,7 @@ function normalizeWorkspaceEvent(value: unknown, typeHint = 'message'): AiWorksp
   const type = typeof value.type === 'string' && value.type ? value.type : typeHint
   const failureEvent = type === 'error' || type === 'run_failed' || type === 'image_failed'
   const payload = isRecord(value.payload) ? value.payload : null
+  const directNamedPayload = typeHint !== 'message' && typeof value.type !== 'string' && value.payload === undefined
   const code = failureEvent
     ? normalizeErrorCode(payload?.code ?? value.code, 'AI_WORKSPACE_RUN_FAILED')
     : ''
@@ -762,19 +792,19 @@ function normalizeWorkspaceEvent(value: unknown, typeHint = 'message'): AiWorksp
     : ''
   return {
     id: typeof value.id === 'string' && value.id ? value.id : null,
-    workspace_id: typeof value.workspace_id === 'string' ? value.workspace_id : '',
+    workspace_id: readStringField(value, 'workspace_id', 'workspaceId'),
     at: typeof value.at === 'string' ? value.at : new Date().toISOString(),
     startedAt: readNullableStringField(value, 'startedAt', 'started_at'),
     type,
     label: typeof value.label === 'string' ? value.label : null,
     text: failureEvent ? failureMessage : typeof value.text === 'string' ? value.text : null,
-    raw_type: typeof value.raw_type === 'string' ? value.raw_type : null,
+    raw_type: readNullableStringField(value, 'raw_type', 'rawType'),
     payload: failureEvent ? {
       code,
       message: failureMessage,
       errorId,
       retryable: payload?.retryable === true || value.retryable === true,
-    } : value.payload ?? null,
+    } : value.payload ?? (directNamedPayload ? value : null),
     code: code || null,
     errorId,
   }
@@ -897,13 +927,28 @@ export async function fetchAiWorkspaceModelOptions(): Promise<AiWorkspaceModelOp
 }
 
 export async function fetchAiWorkspace(workspaceId: string): Promise<AiWorkspaceDetail> {
-  const payload = (await apiFetch(workspacePath(workspaceId))) as Partial<AiWorkspaceDetail>
+  const [payload, imageJobs] = await Promise.all([
+    apiFetch(workspacePath(workspaceId)) as Promise<Partial<AiWorkspaceDetail>>,
+    fetchAiWorkspaceImageJobs(workspaceId).catch(() => null),
+  ])
   return {
     project: normalizeAiWorkspaceProjectOrThrow(payload.project),
-    events: Array.isArray(payload.events) ? payload.events : [],
+    events: Array.isArray(payload.events)
+      ? payload.events.map((event) => normalizeWorkspaceEvent(event)).filter((event): event is AiWorkspaceEvent => Boolean(event))
+      : [],
     files: normalizeAiWorkspaceFiles(payload.files),
     running: Boolean(payload.running),
+    activity: normalizeAiWorkspaceActivity(payload.activity),
+    preview: normalizeAiWorkspacePreviewCheckpoint(payload.preview),
+    image_jobs: imageJobs,
   }
+}
+
+export async function fetchAiWorkspaceImageJobs(workspaceId: string): Promise<AiWorkspaceImageJob[]> {
+  const payload = await apiFetch(workspacePath(workspaceId, '/image-jobs'))
+  return Array.isArray(payload)
+    ? payload.map(normalizeAiWorkspaceImageJob).filter((item): item is AiWorkspaceImageJob => Boolean(item))
+    : []
 }
 
 export async function sendAiWorkspaceMessage(
@@ -1036,10 +1081,20 @@ export function aiWorkspacePreviewPath(workspaceId: string, path = '') {
 }
 
 export async function createAiWorkspacePreviewToken(workspaceId: string): Promise<AiWorkspacePreviewToken> {
-  return (await apiFetch(workspacePath(workspaceId, '/preview-token'), {
+  const payload = await apiFetch(workspacePath(workspaceId, '/preview-token'), {
     method: 'POST',
     timeoutMs: 10_000,
-  })) as AiWorkspacePreviewToken
+  })
+  if (!isRecord(payload)) throw new Error('AI_WORKSPACE_PREVIEW_TOKEN_INVALID')
+  return {
+    preview_token: readStringField(payload, 'preview_token', 'previewToken'),
+    preview_url: readStringField(payload, 'preview_url', 'previewUrl'),
+    expires_in_seconds: readFiniteNumber(payload, 'expires_in_seconds', 'expiresInSeconds'),
+    expires_at: readStringField(payload, 'expires_at', 'expiresAt'),
+    preview_path: readStringField(payload, 'preview_path', 'previewPath') || undefined,
+    preview_source_dir: readStringField(payload, 'preview_source_dir', 'previewSourceDir') || undefined,
+    data_runtime: isRecord(payload.data_runtime) ? payload.data_runtime : isRecord(payload.dataRuntime) ? payload.dataRuntime : null,
+  }
 }
 
 export async function fetchAiWorkspaceDownload(

@@ -1,3 +1,10 @@
+import {
+  normalizeAiWorkspaceActivityOperation,
+  normalizeAiWorkspaceImageJob,
+  type AiWorkspaceActivityOperation,
+  type AiWorkspaceActivitySnapshot,
+  type AiWorkspaceImageJob,
+} from '../../lib/workspaceGenerationContracts'
 import type { AiWorkspaceEvent } from '../../lib/aiWorkspaceApi'
 
 export type WorkspaceAgentTerminal = 'completed' | 'failed' | 'stopped' | null
@@ -66,6 +73,11 @@ export type WorkspaceAgentState = {
   fileActivities: Map<string, WorkspaceAgentFileActivity>
   imageActivities: Map<string, WorkspaceAgentImageActivity>
   toolActivities: Map<string, WorkspaceAgentToolActivity>
+  progressiveRunId: string
+  progressiveRunStartedAt: string
+  progressiveSequence: number
+  progressiveOperations: Map<string, AiWorkspaceActivityOperation>
+  imageJobs: Map<string, AiWorkspaceImageJob>
   recentCompletedPaths: Map<string, number>
   latestError: { text: string; updatedAt: number } | null
 }
@@ -77,6 +89,14 @@ export type WorkspaceAgentStatus = {
   paths?: string[]
   active: boolean
   imageState?: 'generating' | 'failed'
+  imageJobs?: WorkspaceAgentVisibleImageJob[]
+}
+
+export type WorkspaceAgentVisibleImageJob = {
+  id: string
+  state: 'queued' | 'generating'
+  label: string
+  updatedAt: number
 }
 
 export type WorkspaceAgentMobileBubble = {
@@ -89,7 +109,8 @@ export type WorkspaceAgentMobileBubble = {
 
 export type WorkspaceAgentAction =
   | { type: 'event'; event: AiWorkspaceEvent; now?: number }
-  | { type: 'hydrate'; events: AiWorkspaceEvent[]; running: boolean; startedAt?: string | null; now?: number }
+  | { type: 'hydrate'; events: AiWorkspaceEvent[]; running: boolean; startedAt?: string | null; activity?: AiWorkspaceActivitySnapshot | null; imageJobs?: AiWorkspaceImageJob[]; now?: number }
+  | { type: 'image-jobs'; imageJobs: AiWorkspaceImageJob[] }
   | { type: 'begin-local-run'; startedAt?: string; now?: number }
   | { type: 'connection-lost' }
   | { type: 'reset'; running?: boolean; startedAt?: string | null }
@@ -109,6 +130,8 @@ const completeKinds: Record<string, WorkspaceAgentStreamKind | undefined> = {
 }
 
 const terminalTypes = new Set(['run_complete', 'run_failed', 'stopped'])
+const activeProgressiveStatuses = new Set(['WAITING', 'QUEUED', 'RUNNING'])
+const terminalImageJobStatuses = new Set(['COMPLETED', 'FAILED', 'CANCELLED', 'STOPPED', 'INTERRUPTED'])
 const streamTextLimits: Record<WorkspaceAgentStreamKind, number> = {
   assistant: 60_000,
   reasoning: 60_000,
@@ -249,6 +272,36 @@ function imageActivityFromEvent(event: AiWorkspaceEvent, now: number): Workspace
   return { key, status, text: event.text?.trim() || fallback, path, at: event.at, updatedAt: now }
 }
 
+export function workspaceAgentEventIndicatesActiveRun(event: AiWorkspaceEvent) {
+  if (
+    event.type === 'run_start'
+    || Boolean(deltaKinds[event.type])
+    || event.type === 'run_progress'
+    || event.type === 'command_start'
+    || event.type === 'tool_start'
+    || event.type === 'image_start'
+  ) return true
+
+  if (event.type === 'file_activity') {
+    const activity = workspaceFileActivityFromEvent(event)
+    return activity?.phase === 'started' || activity?.phase === 'updated'
+  }
+
+  if (event.type === 'activity_update') {
+    const payload = recordPayload(event)
+    const operation = normalizeAiWorkspaceActivityOperation(payload.operation ?? payload)
+    return Boolean(operation && activeProgressiveStatuses.has(operation.status))
+  }
+
+  if (event.type === 'image_queued') {
+    const payload = recordPayload(event)
+    const job = normalizeAiWorkspaceImageJob(payload.job ?? payload)
+    return !job || !terminalImageJobStatuses.has(job.status.toUpperCase())
+  }
+
+  return false
+}
+
 function commandTextParts(text: string) {
   const match = text.match(/\r?\n\r?\n/)
   if (!match || match.index === undefined) return { command: text.trim(), output: '' }
@@ -266,6 +319,8 @@ function cloneState(state: WorkspaceAgentState): WorkspaceAgentState {
     fileActivities: new Map(state.fileActivities),
     imageActivities: new Map(state.imageActivities),
     toolActivities: new Map(state.toolActivities),
+    progressiveOperations: new Map(state.progressiveOperations),
+    imageJobs: new Map(state.imageJobs),
     recentCompletedPaths: new Map(state.recentCompletedPaths),
   }
 }
@@ -282,6 +337,11 @@ export function createWorkspaceAgentState(running = false, startedAt: string | n
     fileActivities: new Map(),
     imageActivities: new Map(),
     toolActivities: new Map(),
+    progressiveRunId: '',
+    progressiveRunStartedAt: '',
+    progressiveSequence: 0,
+    progressiveOperations: new Map(),
+    imageJobs: new Map(),
     recentCompletedPaths: new Map(),
     latestError: null,
   }
@@ -312,13 +372,77 @@ function finishRunningActivities(state: WorkspaceAgentState, successful: boolean
   state.toolActivities.forEach((item, key) => {
     if (item.status === 'running') state.toolActivities.set(key, { ...item, status: successful ? 'completed' : 'failed', updatedAt: now })
   })
+  state.progressiveOperations.forEach((item, key) => {
+    if (['WAITING', 'QUEUED', 'RUNNING'].includes(item.status)) {
+      state.progressiveOperations.set(key, { ...item, status: successful ? 'COMPLETED' : 'FAILED' })
+    }
+  })
+}
+
+function timeValue(value: string) {
+  const parsed = new Date(value).getTime()
+  return Number.isFinite(parsed) ? parsed : 0
+}
+
+function shouldUseProgressiveRun(state: WorkspaceAgentState, runId: string, runStartedAt: string) {
+  if (!runId) return false
+  if (!state.progressiveRunId || state.progressiveRunId === runId) return true
+  return timeValue(runStartedAt) >= timeValue(state.progressiveRunStartedAt)
+}
+
+function applyProgressiveOperation(state: WorkspaceAgentState, operation: AiWorkspaceActivityOperation, runId: string, runStartedAt = '') {
+  if (!shouldUseProgressiveRun(state, runId, runStartedAt)) return
+  if (state.progressiveRunId !== runId) {
+    state.progressiveRunId = runId
+    state.progressiveRunStartedAt = runStartedAt
+    state.progressiveSequence = 0
+    state.progressiveOperations.clear()
+  } else if (runStartedAt && timeValue(runStartedAt) > timeValue(state.progressiveRunStartedAt)) {
+    state.progressiveRunStartedAt = runStartedAt
+  }
+  if (operation.sequence < state.progressiveSequence) return
+  const key = `${runId}:${operation.operationId}`
+  const previous = state.progressiveOperations.get(key)
+  if (previous && operation.sequence < previous.sequence) return
+  state.progressiveSequence = Math.max(state.progressiveSequence, operation.sequence)
+  state.progressiveOperations.set(key, operation)
+}
+
+function applyImageJob(state: WorkspaceAgentState, job: AiWorkspaceImageJob) {
+  const key = job.jobId || job.requestId
+  const previous = state.imageJobs.get(key)
+  const previousAt = timeValue(previous?.updatedAt || previous?.createdAt || '')
+  const nextAt = timeValue(job.updatedAt || job.createdAt)
+  if (previous && previousAt && nextAt && nextAt < previousAt) return
+  state.imageJobs.set(key, { ...previous, ...job })
+}
+
+function hydrateProgressiveState(
+  state: WorkspaceAgentState,
+  activity: AiWorkspaceActivitySnapshot | null | undefined,
+  imageJobs: AiWorkspaceImageJob[] | undefined,
+) {
+  state.progressiveRunId = activity?.runId || ''
+  state.progressiveRunStartedAt = activity?.runStartedAt || ''
+  state.progressiveSequence = activity?.sequence || 0
+  state.progressiveOperations.clear()
+  activity?.operations.forEach((operation) => {
+    state.progressiveOperations.set(`${activity.runId}:${operation.operationId}`, operation)
+  })
+  if (imageJobs) {
+    state.imageJobs.clear()
+    imageJobs.forEach((job) => applyImageJob(state, job))
+  }
 }
 
 export function reduceWorkspaceAgentEvent(current: WorkspaceAgentState, event: AiWorkspaceEvent, now = Date.now()): WorkspaceAgentState {
   if (event.type === 'run_start') {
     const payload = recordPayload(event)
     const startedAt = stringValue(payload.startedAt) || event.startedAt || event.started_at || event.at
-    return beginRun(current, startedAt)
+    const state = beginRun(current, startedAt)
+    state.progressiveRunId = stringValue(payload.runId) || stringValue(payload.run_id)
+    state.progressiveRunStartedAt = startedAt
+    return state
   }
 
   const state = cloneState(current)
@@ -326,6 +450,27 @@ export function reduceWorkspaceAgentEvent(current: WorkspaceAgentState, event: A
   const streamId = workspaceAgentStreamId(event)
   const deltaKind = deltaKinds[event.type]
   const completeKind = completeKinds[event.type]
+
+  if (event.type === 'activity_update') {
+    const operation = normalizeAiWorkspaceActivityOperation(payload.operation ?? payload)
+    const runId = stringValue(payload.runId) || stringValue(payload.run_id) || state.progressiveRunId
+    const runStartedAt = stringValue(payload.runStartedAt) || stringValue(payload.run_started_at) || state.progressiveRunStartedAt
+    if (operation && runId) applyProgressiveOperation(state, operation, runId, runStartedAt)
+  }
+
+  if (event.type === 'image_queued') {
+    const job = normalizeAiWorkspaceImageJob(payload.job ?? payload)
+    if (job) applyImageJob(state, job)
+  }
+
+  if (event.type === 'image_complete' || event.type === 'image_failed') {
+    const job = normalizeAiWorkspaceImageJob(payload.job ?? payload)
+    if (job) applyImageJob(state, {
+      ...job,
+      status: event.type === 'image_complete' ? 'COMPLETED' : 'FAILED',
+      updatedAt: event.at,
+    })
+  }
 
   if (deltaKind && streamId) {
     const previous = state.streams.get(streamId)
@@ -409,7 +554,7 @@ export function reduceWorkspaceAgentEvent(current: WorkspaceAgentState, event: A
   if (imageActivity) state.imageActivities.set(imageActivity.key, imageActivity)
 
   if (event.type === 'run_progress') {
-    state.fallbackProgress = event.text?.trim() || '任务仍在运行'
+    state.fallbackProgress = event.text?.trim() || '正在思考'
     state.fallbackUpdatedAt = now
   }
 
@@ -426,14 +571,7 @@ export function reduceWorkspaceAgentEvent(current: WorkspaceAgentState, event: A
     state.fallbackProgress = null
     state.fallbackUpdatedAt = 0
     finishRunningActivities(state, event.type !== 'run_failed', now)
-  } else if (
-    deltaKind
-    || event.type === 'run_progress'
-    || event.type === 'command_start'
-    || event.type === 'tool_start'
-    || event.type === 'file_activity'
-    || event.type === 'image_start'
-  ) {
+  } else if (state.terminal === null && workspaceAgentEventIndicatesActiveRun(event)) {
     state.running = true
     state.terminal = null
   }
@@ -444,6 +582,12 @@ export function reduceWorkspaceAgentEvent(current: WorkspaceAgentState, event: A
 export function workspaceAgentReducer(state: WorkspaceAgentState, action: WorkspaceAgentAction): WorkspaceAgentState {
   if (action.type === 'reset') return createWorkspaceAgentState(Boolean(action.running), action.startedAt ?? null)
   if (action.type === 'begin-local-run') return beginRun(state, action.startedAt ?? new Date(action.now ?? Date.now()).toISOString())
+  if (action.type === 'image-jobs') {
+    const next = cloneState(state)
+    next.imageJobs.clear()
+    action.imageJobs.forEach((job) => applyImageJob(next, job))
+    return next
+  }
   if (action.type === 'connection-lost') {
     const next = cloneState(state)
     next.streams.forEach((item, key) => {
@@ -454,9 +598,11 @@ export function workspaceAgentReducer(state: WorkspaceAgentState, action: Worksp
   if (action.type === 'hydrate') {
     const now = action.now ?? Date.now()
     let hydrated = createWorkspaceAgentState(false, action.startedAt ?? null)
+    if (action.imageJobs === undefined) hydrated.imageJobs = new Map(state.imageJobs)
     action.events.forEach((event) => {
       hydrated = reduceWorkspaceAgentEvent(hydrated, event, eventTime(event, now))
     })
+    hydrateProgressiveState(hydrated, action.activity, action.imageJobs)
     hydrated.running = action.running
     if (action.running) hydrated.terminal = null
     if (!action.running) finishRunningActivities(hydrated, hydrated.terminal !== 'failed', now)
@@ -484,6 +630,62 @@ function latestByUpdatedAt<T extends { updatedAt: number }>(items: T[]) {
   return items.reduce<T | null>((latest, item) => (!latest || item.updatedAt > latest.updatedAt ? item : latest), null)
 }
 
+function progressiveOperationMode(operation: AiWorkspaceActivityOperation): WorkspaceAgentStatus['mode'] {
+  if (operation.stage === 'THINKING' || operation.stage === 'GENERATING_TOOL_INPUT' || operation.stage === 'GENERATING_CODE') return 'thinking'
+  if (operation.stage === 'EDITING_FILES') return 'file'
+  if (operation.stage === 'QUEUED_IMAGE' || operation.stage === 'GENERATING_IMAGE' || operation.stage === 'WAITING_IMAGES') return 'image'
+  return 'progress'
+}
+
+function progressiveOperationLabel(operation: AiWorkspaceActivityOperation) {
+  const paths = operation.paths.filter(Boolean)
+  const pathText = paths.length === 1 ? paths[0] : paths.length > 1 ? `${paths.length} 个文件` : ''
+  const explicit = operation.text.trim()
+  if (operation.stage === 'GENERATING_TOOL_INPUT') return pathText ? `正在准备 ${pathText} 的工具操作` : '正在准备工具操作'
+  if (operation.stage === 'GENERATING_CODE') return pathText ? `正在生成 ${pathText} 的修改内容` : '正在生成代码修改内容'
+  if (operation.stage === 'EDITING_FILES') return explicit || (pathText ? `正在修改 ${pathText}` : '正在修改文件')
+  if (explicit) return explicit
+  if (operation.stage === 'WAITING_MODEL') return '正在等待模型响应'
+  if (operation.stage === 'RESPONDING') return '正在组织回复'
+  if (operation.stage === 'THINKING') return '正在分析需求'
+  if (operation.stage === 'EXECUTING_COMMAND') return '正在执行命令'
+  if (operation.stage === 'EXECUTING_TOOL') return '正在使用工具'
+  if (operation.stage === 'QUEUED_IMAGE') return '图片任务正在排队'
+  if (operation.stage === 'GENERATING_IMAGE') return pathText ? `正在生成 ${pathText}` : '正在生成图片'
+  if (operation.stage === 'VALIDATING') return '正在检查预览'
+  if (operation.stage === 'WAITING_IMAGES') return '首屏已准备，正在等待图片完成'
+  return '正在思考'
+}
+
+function activeImageJobDetails(state: WorkspaceAgentState): WorkspaceAgentVisibleImageJob[] {
+  return [...state.imageJobs.values()].filter((job) => (
+    !terminalImageJobStatuses.has(job.status.toUpperCase())
+    && (!state.progressiveRunId || !job.runId || job.runId === state.progressiveRunId)
+  )).map((job) => {
+    const queued = ['WAITING', 'QUEUED', 'PENDING'].includes(job.status.toUpperCase())
+    return {
+      id: job.jobId || job.requestId,
+      state: queued ? 'queued' as const : 'generating' as const,
+      label: job.targetPath || job.path || '生成图片',
+      updatedAt: timeValue(job.updatedAt || job.createdAt),
+    }
+  })
+}
+
+function activeImageJobSummary(imageJobs: WorkspaceAgentVisibleImageJob[]) {
+  const queued = imageJobs.filter((job) => job.state === 'queued').length
+  const generating = imageJobs.length - queued
+  if (!imageJobs.length) return ''
+  return [
+    generating ? `${generating} 张图片生成中` : '',
+    queued ? `${queued} 张图片排队中` : '',
+  ].filter(Boolean).join(' · ')
+}
+
+function withVisibleImageJobs(status: WorkspaceAgentStatus, imageJobs: WorkspaceAgentVisibleImageJob[]) {
+  return imageJobs.length ? { ...status, imageJobs } : status
+}
+
 export function selectWorkspaceAgentStatus(state: WorkspaceAgentState, now = Date.now()): WorkspaceAgentStatus | null {
   const failedImage = latestByUpdatedAt(freshImageActivities(state, now).filter((item) => item.status === 'failed'))
   const failedFile = latestByUpdatedAt(freshFileActivities(state, now).filter((item) => item.phase === 'failed'))
@@ -501,18 +703,58 @@ export function selectWorkspaceAgentStatus(state: WorkspaceAgentState, now = Dat
   if (failure) return { id: `agent-error-${failure.id}`, mode: 'error', label: failure.text, active: false }
   if (!state.running) return null
 
+  const activeOperation = [...state.progressiveOperations.values()]
+    .filter((operation) => activeProgressiveStatuses.has(operation.status))
+    .sort((left, right) => right.sequence - left.sequence || timeValue(right.lastActivityAt) - timeValue(left.lastActivityAt))[0]
+  const imageJobs = activeImageJobDetails(state)
+  const imageSummary = activeImageJobSummary(imageJobs)
   const generatingImage = latestByUpdatedAt(freshImageActivities(state, now).filter((item) => item.status === 'generating'))
-  if (generatingImage) {
-    return { id: `agent-image-${generatingImage.key}`, mode: 'image', label: generatingImage.text, active: true, imageState: 'generating' }
-  }
   const activeFile = latestByUpdatedAt(freshFileActivities(state, now).filter((item) => item.phase === 'started' || item.phase === 'updated'))
-  if (activeFile) {
-    return { id: `agent-file-${activeFile.key}`, mode: 'file', label: activeFile.text, paths: activeFile.paths, active: true }
-  }
   const activeTool = latestByUpdatedAt([...state.toolActivities.values()].filter((item) => item.status === 'running'))
-  if (activeTool) return { id: `agent-tool-${activeTool.key}`, mode: 'progress', label: activeTool.text, active: true }
   const activeCommand = latestByUpdatedAt([...state.commands.values()].filter((item) => item.status === 'running'))
-  if (activeCommand) return { id: `agent-command-${activeCommand.key}`, mode: 'progress', label: '正在执行命令', active: true }
+  const concreteActivity = latestByUpdatedAt([
+    ...(generatingImage ? [{
+      updatedAt: generatingImage.updatedAt,
+      status: { id: `agent-image-${generatingImage.key}`, mode: 'image', label: generatingImage.text, active: true, imageState: 'generating' } as WorkspaceAgentStatus,
+    }] : []),
+    ...(activeFile ? [{
+      updatedAt: activeFile.updatedAt,
+      status: { id: `agent-file-${activeFile.key}`, mode: 'file', label: activeFile.text, paths: activeFile.paths, active: true } as WorkspaceAgentStatus,
+    }] : []),
+    ...(activeTool ? [{
+      updatedAt: activeTool.updatedAt,
+      status: { id: `agent-tool-${activeTool.key}`, mode: 'progress', label: activeTool.text, active: true } as WorkspaceAgentStatus,
+    }] : []),
+    ...(activeCommand ? [{
+      updatedAt: activeCommand.updatedAt,
+      status: { id: `agent-command-${activeCommand.key}`, mode: 'progress', label: '正在执行命令', active: true } as WorkspaceAgentStatus,
+    }] : []),
+  ])
+  const activeOperationAt = activeOperation
+    ? Math.max(timeValue(activeOperation.lastActivityAt), timeValue(activeOperation.startedAt))
+    : 0
+  const activeImageJobsAt = imageJobs.reduce((latest, job) => Math.max(latest, job.updatedAt), 0)
+  if (imageSummary && activeImageJobsAt > activeOperationAt && (!concreteActivity || activeImageJobsAt > concreteActivity.updatedAt)) {
+    return withVisibleImageJobs({ id: `agent-progressive-images-${state.progressiveRunId}`, mode: 'image', label: imageSummary, active: true }, imageJobs)
+  }
+  if (concreteActivity && (!activeOperation || concreteActivity.updatedAt >= activeOperationAt)) {
+    return withVisibleImageJobs(concreteActivity.status, imageJobs)
+  }
+  if (activeOperation) {
+    const operationLabel = progressiveOperationLabel(activeOperation)
+    const operationMode = progressiveOperationMode(activeOperation)
+    return withVisibleImageJobs({
+      id: `agent-progressive-${state.progressiveRunId}-${activeOperation.operationId}`,
+      mode: operationMode,
+      label: imageSummary ? (operationMode === 'image' ? imageSummary : `${operationLabel} · ${imageSummary}`) : operationLabel,
+      paths: activeOperation.paths,
+      active: true,
+      imageState: operationMode === 'image' ? 'generating' : undefined,
+    }, imageJobs)
+  }
+  if (imageSummary) {
+    return withVisibleImageJobs({ id: `agent-progressive-images-${state.progressiveRunId}`, mode: 'image', label: imageSummary, active: true }, imageJobs)
+  }
   const reasoning = latestByUpdatedAt([...state.streams.values()].filter((item) => item.kind === 'reasoning' && !item.completed))
   if (reasoning) return { id: `agent-reasoning-${reasoning.streamId}`, mode: 'thinking', label: reasoning.text || '正在思考', active: true }
   const completedFile = latestByUpdatedAt(freshFileActivities(state, now).filter((item) => item.phase === 'completed' || item.phase === 'observed'))
@@ -522,11 +764,11 @@ export function selectWorkspaceAgentStatus(state: WorkspaceAgentState, now = Dat
   )))
   if (completedTool) return { id: `agent-tool-${completedTool.key}`, mode: 'progress', label: completedTool.text, active: false }
   const progress = latestByUpdatedAt([...state.streams.values()].filter((item) => item.kind === 'progress' && !item.completed))
-  if (progress) return { id: `agent-progress-${progress.streamId}`, mode: 'progress', label: progress.text || '任务仍在运行', active: true }
+  if (progress) return { id: `agent-progress-${progress.streamId}`, mode: 'progress', label: progress.text || '正在思考', active: true }
   return {
     id: 'agent-fallback-progress',
     mode: 'progress',
-    label: state.fallbackProgress || '任务仍在运行',
+    label: state.fallbackProgress || '正在思考',
     active: true,
   }
 }

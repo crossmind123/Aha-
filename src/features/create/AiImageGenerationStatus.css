@@ -1,179 +1,165 @@
 .ai-image-generation-status {
+  position: relative;
+  z-index: 0;
+  isolation: isolate;
   width: min(100%, 460px);
-  overflow: hidden;
-  border: 1px solid rgba(28, 29, 33, .1);
+  padding: 3px;
+  overflow: visible;
+  border: 0;
   border-radius: 20px;
-  background: rgba(255, 255, 255, .92);
-  box-shadow: 0 16px 44px rgba(31, 32, 36, .08);
+  background: transparent;
+  box-shadow: none;
+}
+
+.ai-image-generation-status .aha-remix-prompt-ambient {
+  inset: -10px -12px;
+  border-radius: 24px;
+}
+
+.ai-image-generation-detail {
+  position: relative;
+  z-index: 1;
+  margin: 0;
+  padding: 3px 12px 8px;
+  overflow: hidden;
+  color: var(--ai-muted, #707278);
+  font-size: 12px;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .ai-image-generation-artboard {
   position: relative;
+  z-index: 1;
   isolation: isolate;
-  aspect-ratio: 16 / 10;
+  display: grid;
+  min-height: 116px;
+  aspect-ratio: 16 / 9;
   overflow: hidden;
-  margin: 7px;
-  border-radius: 14px;
-  background: #e9e8e3;
+  border: 1px solid rgba(28, 29, 33, .08);
+  border-radius: 17px;
+  background: rgba(255, 255, 255, .76);
+  box-shadow:
+    0 14px 36px rgba(40, 42, 50, .07),
+    inset 0 1px 0 rgba(255, 255, 255, .88);
+  backdrop-filter: blur(18px) saturate(1.12);
 }
 
-.ai-image-generation-scene,
-.ai-image-generation-color-wash,
-.ai-image-generation-light-sweep,
-.ai-image-generation-grain,
-.ai-image-generation-edge-glow {
+.ai-image-generation-artboard::before {
+  content: '';
   position: absolute;
   inset: 0;
+  z-index: -1;
+  opacity: .32;
+  background-image: radial-gradient(circle, rgba(54, 56, 66, .22) .7px, transparent .8px);
+  background-size: 14px 14px;
+  mask-image: linear-gradient(to bottom, rgba(0, 0, 0, .8), transparent 82%);
 }
 
-.ai-image-generation-scene {
-  width: 100%;
-  height: 100%;
-  transform: scale(1.07);
-  filter: blur(17px) saturate(.72);
-  opacity: .68;
-  animation: ai-image-scene-focus 7.2s cubic-bezier(.2, .78, .2, 1) infinite;
+.ai-image-generation-frame {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 48px;
+  height: 40px;
+  border: 1px solid rgba(45, 47, 55, .16);
+  border-radius: 12px;
+  transform: translate(-50%, -72%);
+  opacity: .58;
 }
 
-.ai-image-generation-sky { fill: #dbddf2; }
-.ai-image-generation-sun { fill: #ffb756; }
-.ai-image-generation-mountain-back { fill: #8d9eb6; }
-.ai-image-generation-mountain-front { fill: #4a675e; }
-.ai-image-generation-lake { fill: #7198a5; }
-.ai-image-generation-shore { fill: #e3c48c; }
-.ai-image-generation-tree { fill: #243e37; }
-.ai-image-generation-cabin { fill: #b55f45; }
-.ai-image-generation-roof { fill: #402d31; }
-.ai-image-generation-window { fill: #ffd57e; }
-
-.ai-image-generation-color-wash {
-  z-index: 2;
-  background:
-    radial-gradient(circle at 22% 24%, rgba(255, 184, 89, .7), transparent 27%),
-    radial-gradient(circle at 78% 30%, rgba(121, 105, 255, .48), transparent 34%),
-    radial-gradient(circle at 58% 78%, rgba(64, 176, 149, .48), transparent 32%),
-    linear-gradient(125deg, rgba(255, 255, 255, .42), rgba(255, 255, 255, 0));
-  mix-blend-mode: soft-light;
-  animation: ai-image-color-breathe 4.6s ease-in-out infinite alternate;
+.ai-image-generation-frame::before {
+  content: '';
+  position: absolute;
+  inset: 8px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, .44);
+  box-shadow: inset 0 0 0 1px rgba(45, 47, 55, .08);
 }
 
-.ai-image-generation-light-sweep {
-  z-index: 3;
-  width: 46%;
-  left: -58%;
-  right: auto;
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .76), transparent);
-  filter: blur(13px);
-  transform: skewX(-12deg);
-  animation: ai-image-light-sweep 1.45s cubic-bezier(.42, 0, .2, 1) infinite;
+.ai-image-generation-frame i {
+  position: absolute;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: rgba(126, 91, 242, .66);
+  animation: ai-image-frame-pulse 1.8s ease-in-out infinite;
 }
 
-.ai-image-generation-edge-glow {
-  z-index: 4;
-  border: 1px solid rgba(255, 255, 255, .68);
-  border-radius: inherit;
-  box-shadow: inset 0 0 45px rgba(255, 255, 255, .26);
-  pointer-events: none;
-}
-
-.ai-image-generation-grain {
-  z-index: 5;
-  opacity: .13;
-  pointer-events: none;
-  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.95' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.7'/%3E%3C/svg%3E");
-  animation: ai-image-grain-shift .7s steps(2) infinite;
-}
+.ai-image-generation-frame i:nth-child(1) { top: -3px; left: -3px; }
+.ai-image-generation-frame i:nth-child(2) { top: -3px; right: -3px; animation-delay: -.45s; }
+.ai-image-generation-frame i:nth-child(3) { right: -3px; bottom: -3px; animation-delay: -.9s; }
+.ai-image-generation-frame i:nth-child(4) { bottom: -3px; left: -3px; animation-delay: -1.35s; }
 
 .ai-image-generation-center-status {
-  position: absolute;
-  z-index: 6;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  pointer-events: none;
+  align-self: end;
+  justify-self: center;
+  padding: 0 14px 18px;
 }
 
 .ai-image-generation-center-status span {
-  padding: 9px 14px;
-  border: 1px solid rgba(255, 255, 255, .34);
-  border-radius: 999px;
-  background: rgba(26, 28, 32, .28);
-  box-shadow: 0 8px 28px rgba(18, 20, 24, .14);
-  color: rgba(255, 255, 255, .96);
-  font-size: 14px;
+  color: rgba(43, 45, 53, .76);
+  font-size: 13px;
   font-weight: 650;
-  letter-spacing: .03em;
-  line-height: 1;
-  text-shadow: 0 1px 8px rgba(0, 0, 0, .26);
-  backdrop-filter: blur(10px);
-  animation: ai-image-status-breathe 2.2s ease-in-out infinite;
+  letter-spacing: .02em;
+  line-height: 1.2;
 }
 
-.ai-image-generation-status.is-failed .ai-image-generation-scene {
+.ai-image-generation-status.is-queued .ai-image-generation-frame {
+  opacity: .4;
+}
+
+.ai-image-generation-status.is-failed .aha-remix-prompt-ambient i {
   animation: none;
-  transform: scale(1.02);
-  filter: grayscale(.76) blur(5px);
-  opacity: .46;
+  opacity: .12;
 }
 
-.ai-image-generation-status.is-failed .ai-image-generation-color-wash,
-.ai-image-generation-status.is-failed .ai-image-generation-light-sweep {
-  display: none;
+.ai-image-generation-status.is-failed .ai-image-generation-artboard {
+  background: rgba(255, 247, 246, .88);
+}
+
+.ai-image-generation-status.is-failed .ai-image-generation-frame i {
+  background: rgba(184, 48, 41, .52);
+  animation: none;
 }
 
 .ai-image-generation-status.is-failed .ai-image-generation-center-status span {
-  border-color: rgba(255, 255, 255, .4);
-  background: rgba(108, 28, 24, .62);
-  animation: none;
+  color: rgba(153, 42, 36, .82);
 }
 
-@keyframes ai-image-scene-focus {
-  0%, 8% {
-    transform: scale(1.09);
-    filter: blur(19px) saturate(.68);
-    opacity: .56;
-  }
-  58%, 86% {
-    transform: scale(1.015);
-    filter: blur(2.5px) saturate(1.02);
-    opacity: .96;
-  }
-  100% {
-    transform: scale(1.035);
-    filter: blur(8px) saturate(.82);
-    opacity: .74;
-  }
+:root[data-theme='night'] .ai-image-generation-artboard {
+  border-color: rgba(245, 242, 236, .1);
+  background: rgba(24, 26, 31, .76);
+  box-shadow:
+    0 14px 38px rgba(0, 0, 0, .22),
+    inset 0 1px 0 rgba(255, 255, 255, .06);
 }
 
-@keyframes ai-image-color-breathe {
-  from { transform: scale(1); opacity: .62; }
-  to { transform: scale(1.08); opacity: .92; }
+:root[data-theme='night'] .ai-image-generation-artboard::before {
+  background-image: radial-gradient(circle, rgba(245, 242, 236, .24) .7px, transparent .8px);
 }
 
-@keyframes ai-image-light-sweep {
-  0% { left: -58%; opacity: 0; }
-  13% { opacity: .72; }
-  68%, 100% { left: 116%; opacity: 0; }
+:root[data-theme='night'] .ai-image-generation-frame {
+  border-color: rgba(245, 242, 236, .18);
 }
 
-@keyframes ai-image-grain-shift {
-  0% { transform: translate(0, 0); }
-  25% { transform: translate(-2%, 1%); }
-  50% { transform: translate(1%, -2%); }
-  75% { transform: translate(2%, 2%); }
-  100% { transform: translate(-1%, -1%); }
+:root[data-theme='night'] .ai-image-generation-frame::before {
+  background: rgba(245, 242, 236, .04);
+  box-shadow: inset 0 0 0 1px rgba(245, 242, 236, .08);
 }
 
-@keyframes ai-image-status-breathe {
-  0%, 100% { transform: scale(.98); opacity: .72; }
-  50% { transform: scale(1); opacity: 1; }
+:root[data-theme='night'] .ai-image-generation-center-status span {
+  color: rgba(245, 242, 236, .76);
+}
+
+@keyframes ai-image-frame-pulse {
+  0%, 100% { transform: scale(.72); opacity: .38; }
+  50% { transform: scale(1.2); opacity: 1; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ai-image-generation-status *,
-  .ai-image-generation-status *::before,
-  .ai-image-generation-status *::after {
-    animation-duration: .01ms !important;
-    animation-iteration-count: 1 !important;
+  .ai-image-generation-status .ai-image-generation-frame i {
+    animation: none;
   }
 }

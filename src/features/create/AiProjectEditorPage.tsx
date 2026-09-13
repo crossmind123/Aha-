@@ -77,7 +77,9 @@ import {
   type AiWorkspaceFile,
   type AiWorkspaceContextPath,
   type AiWorkspacePreviewDataRuntime,
+  type AiWorkspacePreviewCheckpoint,
   type AiWorkspacePreviewToken,
+  type AiWorkspaceDetail,
   type AiWorkspaceProject,
   type AiSkillDetail,
 } from '../../lib/aiWorkspaceApi'
@@ -94,19 +96,23 @@ import {
 import { bindLycheeDbBridge, type DataRuntimeMode } from '../../lib/lycheeDbBridge'
 import { DraggableFullscreenExit } from '../../components/DraggableFullscreenExit'
 import { UserErrorMeta } from '../../components/UserErrorMeta'
+import { AhaToast } from '../../AhaToast'
 import { getApiErrorCode, getApiErrorStatus, toUserError, type UserError } from '../../lib/userError'
 import { AiImageGenerationStatus, type AiImageGenerationStatusState } from './AiImageGenerationStatus'
+import { WorkspaceImageJobsStatus } from './WorkspaceImageJobsStatus'
 import { AiToolCategorySelector } from './AiToolCategorySelector'
 import { MobileWorkspaceActivityBubbles, type MobileWorkspaceActivityBubble } from './MobileWorkspaceActivityBubbles'
 import {
   createWorkspaceAgentState,
   selectWorkspaceAgentMobileBubbles,
   selectWorkspaceAgentStatus,
+  workspaceAgentEventIndicatesActiveRun,
   workspaceAgentReducer,
   workspaceAgentRenderKey,
   workspaceAgentStreamId as workspaceStreamId,
   workspaceAgentStreamingEvents,
   workspaceFileActivityFromEvent,
+  type WorkspaceAgentVisibleImageJob,
 } from './aiWorkspaceAgentState'
 import { rememberAiWorkspaceLastEventId, useAiWorkspaceAgentStream } from './useAiWorkspaceAgentStream'
 import {
@@ -114,6 +120,7 @@ import {
   useAiWorkspacePreviewSync,
 } from './useAiWorkspacePreviewSync'
 import { isMissingAiWorkspacePreviewEntry, probeAiWorkspacePreviewEntry } from './aiWorkspacePreviewAvailability'
+import { useWorkspaceProgressivePreview } from './useWorkspaceProgressivePreview'
 import aiAppTutorialHtml from './tutorials/ai-app-workbench.html?raw'
 import skillTutorialHtml from './tutorials/skills-workbench.html?raw'
 
@@ -221,6 +228,8 @@ type ImageThreadItem = {
   images: ImageResultDisplay[]
 }
 
+type RunThreadItem = ProcessThreadItem | ImageThreadItem
+
 type RunningStatusThreadItem = {
   kind: 'running-status'
   id: string
@@ -229,6 +238,7 @@ type RunningStatusThreadItem = {
   files?: FileEditDisplay[]
   active?: boolean
   imageState?: AiImageGenerationStatusState
+  imageJobs?: WorkspaceAgentVisibleImageJob[]
 }
 
 type FileActivityPhase = 'started' | 'updated' | 'completed' | 'failed' | 'observed'
@@ -359,6 +369,14 @@ type FileTreeNode = {
 }
 
 type PreviewRefreshMode = 'immediate' | 'queued' | 'token'
+type PreviewRefreshOptions = {
+  reload?: boolean
+  renewToken?: boolean
+  silent?: boolean
+  throwOnError?: boolean
+  checkpoint?: AiWorkspacePreviewCheckpoint
+  canApply?: () => boolean
+}
 
 const terminalEventTypes = new Set(['run_complete', 'run_failed', 'stopped'])
 const visibleMessageTypes = new Set([
@@ -600,10 +618,6 @@ function lycheeCountFromBillingPayload(payload: unknown) {
 function preserveText(value: string | null | undefined, max: number) {
   const text = (value ?? '').trim()
   return text.length > max ? `${text.slice(0, max)}...` : text
-}
-
-function isRunningStatus(status: string | null | undefined) {
-  return (status ?? '').trim().toUpperCase() === 'RUNNING'
 }
 
 function workspaceKind(project: AiWorkspaceProject | null) {
@@ -1106,10 +1120,6 @@ function workspaceRunStartedAt(event: AiWorkspaceEvent) {
   return typeof value === 'string' ? value.trim() : null
 }
 
-function isWorkspaceDeltaEvent(event: AiWorkspaceEvent) {
-  return workspaceDeltaEventTypes.has(event.type)
-}
-
 function workspaceLifecycleDisplayKey(event: AiWorkspaceEvent) {
   if (event.type.startsWith('tool_')) {
     const streamId = workspaceStreamId(event)
@@ -1175,7 +1185,8 @@ function commandTextParts(text: string | null) {
 }
 
 function displayCreditText(text: string) {
-  return text.replace(/荔枝/g, '灵感')
+  const normalized = text.replace(/荔枝/g, '灵感')
+  return normalized === '工作区已创建，发送指令后会启动 AI 助手。' ? '工作区已创建' : normalized
 }
 
 function commandFromEvent(event: AiWorkspaceEvent): CommandDisplay | null {
@@ -1546,11 +1557,17 @@ function previewUrlFromToken(workspaceId: string, path: string, token: string, v
   return nextUrl.href
 }
 
-function previewEntryUrlFromToken(preview: AiWorkspacePreviewToken, workspaceId: string) {
+function previewEntryUrlFromToken(preview: AiWorkspacePreviewToken, workspaceId: string, entryPath = '', version = '') {
   const previewPath = new URL(preview.preview_url, window.location.origin).pathname
   const workspacePreviewPrefix = `/api/ai-workspaces/${encodeURIComponent(workspaceId)}/preview`
-  const stablePath = previewPath.startsWith(workspacePreviewPrefix) ? previewPath : aiWorkspacePreviewPath(workspaceId)
-  return new URL(stablePath, window.location.origin).href
+  if (previewPath !== workspacePreviewPrefix && !previewPath.startsWith(`${workspacePreviewPrefix}/`)) {
+    throw new Error('AI_WORKSPACE_PREVIEW_URL_UNTRUSTED')
+  }
+  const stablePath = entryPath ? aiWorkspacePreviewPath(workspaceId, entryPath) : previewPath
+  const nextUrl = new URL(stablePath, window.location.origin)
+  nextUrl.searchParams.set('preview_token', preview.preview_token)
+  if (version) nextUrl.searchParams.set('v', version)
+  return nextUrl.href
 }
 
 function previewDataRuntimeFromToken(preview: AiWorkspacePreviewToken) {
@@ -2032,7 +2049,7 @@ function threadItemsFromEvents(events: AiWorkspaceEvent[], running = false, nowM
     id: string
     startedAt: string | null
     terminal: { event: AiWorkspaceEvent; index: number } | null
-    items: ProcessThreadItem[]
+    items: RunThreadItem[]
     pendingCommands: CommandDisplay[]
     commandIds: Set<string>
     filePaths: Set<string>
@@ -2081,30 +2098,25 @@ function threadItemsFromEvents(events: AiWorkspaceEvent[], running = false, nowM
   const flushRun = () => {
     if (!currentRun) return
     const run = currentRun
-    flushCommands(run, true)
+    flushCommands(run, Boolean(run.terminal))
     currentRun = null
 
     if (!run.terminal) {
-      const activeAssistantIndex = lastAssistantMessageIndex(run.items)
-      const activeAssistantMessage = activeAssistantIndex >= 0 ? run.items[activeAssistantIndex] : null
       const summaryTitle = processingDurationTitle(run.startedAt, nowMs)
-      const processItemsBefore = activeAssistantIndex >= 0 ? run.items.slice(0, activeAssistantIndex) : run.items
-      const processItemsAfter = activeAssistantIndex >= 0 ? run.items.slice(activeAssistantIndex + 1) : []
-
-      appendSummary(`summary-${run.id}-running-before`, summaryTitle, processItemsBefore, true, true)
-      if (activeAssistantMessage) result.push(activeAssistantMessage)
-      result.push(...processItemsAfter.map(collapsedProcessItem))
-      const imageItem = imageThreadItemFromImages(`images-${run.id}-running`, run.imageResults)
-      if (imageItem) result.push(imageItem)
+      appendSummary(`summary-${run.id}-running`, summaryTitle, [], true, true)
+      result.push(...run.items.map((item) => (
+        item.kind === 'commands' ? { ...item, collapsed: false } : item
+      )))
       return
     }
 
     const terminalEvent = run.terminal.event
     const terminalIndex = run.terminal.index
-    const finalIndex = lastAssistantMessageIndex(run.items)
-    const finalMessage = finalIndex >= 0 ? run.items[finalIndex] : null
-    const processItemsBefore = finalIndex >= 0 ? run.items.slice(0, finalIndex) : run.items
-    const processItemsAfter = finalIndex >= 0 ? run.items.slice(finalIndex + 1) : []
+    const processItems = run.items.filter((item): item is ProcessThreadItem => item.kind !== 'images')
+    const finalIndex = lastAssistantMessageIndex(processItems)
+    const finalMessage = finalIndex >= 0 ? processItems[finalIndex] : null
+    const processItemsBefore = finalIndex >= 0 ? processItems.slice(0, finalIndex) : processItems
+    const processItemsAfter = finalIndex >= 0 ? processItems.slice(finalIndex + 1) : []
     const summaryTitle = processingDurationTitle(run.startedAt, eventTimeMs(terminalEvent))
 
     appendSummary(`summary-${run.id}-${terminalEvent.id}-before`, summaryTitle, processItemsBefore, undefined, true)
@@ -2222,6 +2234,15 @@ function threadItemsFromEvents(events: AiWorkspaceEvent[], running = false, nowM
     }
   }
 
+  const appendRunImages = (run: RunBuilder, id: string, images: ImageResultDisplay[]) => {
+    const existingPaths = new Set(run.imageResults.map((image) => image.path))
+    const additions = uniqueImageResults(images).filter((image) => !existingPaths.has(image.path))
+    if (!additions.length) return
+    run.imageResults = uniqueImageResults([...run.imageResults, ...additions])
+    const imageItem = imageThreadItemFromImages(id, additions)
+    if (imageItem) run.items.push(imageItem)
+  }
+
   const appendFileSnapshot = (run: RunBuilder | null, event: AiWorkspaceEvent) => {
     const nextFiles = fileMapFromSnapshot(event.payload)
     if (!nextFiles) return
@@ -2230,9 +2251,7 @@ function threadItemsFromEvents(events: AiWorkspaceEvent[], running = false, nowM
     const changedImages = run ? changedImageResultsFromSnapshot(previousFiles, nextFiles) : []
     previousFiles = nextFiles
     lineEstimates.clear()
-    if (run && changedImages.length) {
-      run.imageResults = uniqueImageResults([...run.imageResults, ...changedImages])
-    }
+    if (run && changedImages.length) appendRunImages(run, `images-${workspaceAgentRenderKey(event)}-snapshot`, changedImages)
     if (!changedFiles.length) return
     const item: FileThreadItem = {
       kind: 'files',
@@ -2262,9 +2281,9 @@ function threadItemsFromEvents(events: AiWorkspaceEvent[], running = false, nowM
     }
     if (event.type === 'image_complete') {
       const images = imageResultsFromEvent(event)
-      if (images.length) run.imageResults = uniqueImageResults([...run.imageResults, ...images])
       const message = messageItemFromEvent(event, events, index)
       if (message) run.items.push(message)
+      if (images.length) appendRunImages(run, `images-${workspaceAgentRenderKey(event, index)}`, images)
       return
     }
     if (terminalEventTypes.has(event.type)) {
@@ -2800,7 +2819,6 @@ function ThreadMessage({
         item.role === 'assistant' ? <MarkdownMessage text={item.body} onOpenFile={onOpenFile} /> : <p>{item.body}</p>
       ) : null}
       <UserErrorMeta errorId={item.errorId} className="ai-editor-message-error-meta" />
-      {item.eventType === 'codex_delta' ? <span className="ai-editor-stream-caret" aria-hidden="true" /> : null}
       {showActions ? (
         <footer className="ai-editor-message-actions" aria-label="回答操作">
           <time dateTime={item.at}>{messageActionTimeLabel(item.at)}</time>
@@ -2960,7 +2978,7 @@ function ImageResultCard({
           </>
         )}
       </button>
-      {error ? <span className="ai-editor-image-result-error">{error}</span> : null}
+      {error ? <AhaToast kind="error" error={error} /> : null}
     </div>
   )
 }
@@ -3064,7 +3082,7 @@ function ImageResultsThreadItemView({
             <img src={previewImage.src} alt="" />
           </figure>
           <div className="ai-editor-image-lightbox-actions" onClick={(event) => event.stopPropagation()}>
-            {downloadError ? <span>{downloadError}</span> : null}
+            {downloadError ? <AhaToast kind="error" error={downloadError} /> : null}
             <button type="button" aria-label="下载图片" onClick={() => void downloadPreviewImage()}>
               <Download size={19} aria-hidden="true" />
             </button>
@@ -3105,6 +3123,7 @@ function RunningText({ as = 'span', className, children }: { as?: 'span' | 'code
 }
 
 function CommandProcessBlock({ item, compact: dense = false }: { item: CommandThreadItem; compact?: boolean }) {
+  const singleCommand = item.commands.length === 1 ? item.commands[0] : null
   return (
     <ProcessDetails className={`ai-editor-process-block is-command ${dense ? 'is-compact' : ''}`} collapsed={item.collapsed}>
       <summary>
@@ -3113,7 +3132,9 @@ function CommandProcessBlock({ item, compact: dense = false }: { item: CommandTh
         <span className="ai-editor-process-chevron" aria-hidden="true">{'>'}</span>
       </summary>
       <div className="ai-editor-process-detail">
-        {item.commands.map((command) => (
+        {singleCommand ? (
+          singleCommand.output ? <pre>{compact(singleCommand.output, 1200)}</pre> : null
+        ) : item.commands.map((command) => (
           <details className={`ai-editor-command-row is-${command.status}`} key={command.id}>
             <summary>
               <RunningText>{commandVerbLabel(command)}</RunningText>
@@ -3151,6 +3172,9 @@ function FileProcessBlock({ item, compact: dense = false }: { item: FileThreadIt
 }
 
 function RunningStatusMessage({ item }: { item: RunningStatusThreadItem }) {
+  if (item.imageJobs?.length) {
+    return <WorkspaceImageJobsStatus label={item.label} jobs={item.imageJobs} />
+  }
   if (item.imageState) {
     return <AiImageGenerationStatus state={item.imageState} detail={item.label} />
   }
@@ -3667,7 +3691,7 @@ export function AiProjectEditorPage({
   const mobileActivityAwaitingPreviewRef = useRef(false)
   const mobileActivityPhaseRef = useRef<MobileWorkspaceActivityPhase>('idle')
   const previewEntryUrlRef = useRef('')
-  const refreshPreviewRef = useRef<(nextWorkspaceId: string, options?: { reload?: boolean; renewToken?: boolean; silent?: boolean; throwOnError?: boolean }) => void>(() => undefined)
+  const refreshPreviewRef = useRef<(nextWorkspaceId: string, options?: PreviewRefreshOptions) => void>(() => undefined)
   const reasoningMenuRef = useRef<HTMLDivElement | null>(null)
   const reasoningWorkspaceRef = useRef(workspaceId)
   const reasoningManuallySelectedRef = useRef(false)
@@ -3886,6 +3910,7 @@ export function AiProjectEditorPage({
       files: status.paths?.map((path) => ({ path, lineCount: null })),
       active: status.active,
       imageState: status.imageState,
+      imageJobs: status.imageJobs,
     }
   }, [agentState, nowMs])
   const mobileActivityBubbles = useMemo(
@@ -4568,7 +4593,7 @@ export function AiProjectEditorPage({
 
   const refreshPreview = useCallback(async (
     nextWorkspaceId: string,
-    options: { reload?: boolean; renewToken?: boolean; silent?: boolean; throwOnError?: boolean } = {},
+    options: PreviewRefreshOptions = {},
   ) => {
     if (!nextWorkspaceId) return
     clearPreviewRefreshTimer()
@@ -4577,19 +4602,22 @@ export function AiProjectEditorPage({
         force: Boolean((options.renewToken ?? options.reload) || shouldRenewPreviewToken(nextWorkspaceId)),
       })
       rememberPreviewToken(nextWorkspaceId, preview)
-      const nextEntryUrl = previewEntryUrlFromToken(preview, nextWorkspaceId)
+      const checkpoint = options.checkpoint
+      const checkpointVersion = checkpoint ? checkpoint.fingerprint || String(checkpoint.revision) : ''
+      const nextEntryUrl = previewEntryUrlFromToken(preview, nextWorkspaceId, checkpoint?.entryPath, checkpointVersion)
       const currentEntryUrl = previewEntryUrlRef.current
-      const entryChanged = Boolean(currentEntryUrl && currentEntryUrl !== nextEntryUrl)
+      const entryChanged = Boolean(currentEntryUrl && new URL(currentEntryUrl).pathname !== new URL(nextEntryUrl).pathname)
       if (!currentEntryUrl || options.reload || entryChanged) {
-        const availability = await probeAiWorkspacePreviewEntry(nextWorkspaceId, preview.preview_token)
+        const availability = await probeAiWorkspacePreviewEntry(nextWorkspaceId, preview.preview_token, checkpoint?.entryPath)
         if (availability === 'missing') {
           if (!previewEntryUrlRef.current) clearPreviewState('')
           return false
         }
         if (availability === 'unknown') throw new Error('预览入口暂不可用')
       }
+      if (options.canApply && !options.canApply()) return false
       setPreviewDataRuntime(previewDataRuntimeFromToken(preview))
-      setPreviewVersion(`${nextWorkspaceId}:${preview.preview_token}`)
+      setPreviewVersion(checkpointVersion || `${nextWorkspaceId}:${preview.preview_token}`)
       if (!currentEntryUrl || options.reload || entryChanged) {
         previewEntryUrlRef.current = nextEntryUrl
         setPreviewEntryUrl(nextEntryUrl)
@@ -4616,7 +4644,7 @@ export function AiProjectEditorPage({
   }, [schedulePreviewRefresh])
 
   useEffect(() => {
-    refreshPreviewRef.current = (nextWorkspaceId: string, options?: { reload?: boolean; renewToken?: boolean; silent?: boolean; throwOnError?: boolean }) => {
+    refreshPreviewRef.current = (nextWorkspaceId: string, options?: PreviewRefreshOptions) => {
       void refreshPreview(nextWorkspaceId, options)
     }
   }, [refreshPreview])
@@ -4678,12 +4706,51 @@ export function AiProjectEditorPage({
     }
   }, [applyWorkspaceFiles, refreshPreview, reloadPreviewWithCurrentToken])
 
-  const applyWorkspaceDetail = useCallback((detail: { project: AiWorkspaceProject; events: AiWorkspaceEvent[]; files: AiWorkspaceFile[]; running: boolean }, options: { refreshPreview: boolean; replaceEvents?: boolean }) => {
-    const nextRunning = detail.running || isRunningStatus(detail.project.status)
+  const refreshProgressivePreview = useCallback(async (
+    checkpoint: AiWorkspacePreviewCheckpoint,
+    canApply: () => boolean,
+  ) => {
+    if (!workspaceId || !canApply()) return false
+    const nextFiles = await fetchAiWorkspaceFiles(workspaceId)
+    if (!canApply()) return false
+    applyWorkspaceFiles(workspaceId, nextFiles)
+    const checkpointEntryExists = nextFiles.some((file) => (
+      file.type === 'file' && cleanProjectPath(file.path) === checkpoint.entryPath
+    ))
+    if (!checkpointEntryExists) return false
+    const refreshed = await refreshPreview(workspaceId, {
+      reload: true,
+      renewToken: true,
+      silent: true,
+      throwOnError: true,
+      checkpoint,
+      canApply,
+    })
+    return refreshed === true
+  }, [applyWorkspaceFiles, refreshPreview, workspaceId])
+
+  const {
+    hydrate: hydrateProgressivePreview,
+    handleEvent: handleProgressivePreviewEvent,
+    isControlled: isProgressivePreviewControlled,
+  } = useWorkspaceProgressivePreview({
+    workspaceId,
+    onRefresh: refreshProgressivePreview,
+  })
+
+  const applyWorkspaceDetail = useCallback((detail: AiWorkspaceDetail, options: { refreshPreview: boolean; replaceEvents?: boolean }) => {
+    const nextRunning = detail.running
     setProject(detail.project)
     if (nextRunning && mobileActivityPhaseRef.current === 'idle') beginMobileActivity()
     const nextEvents = dedupeEvents(detail.events).slice(-400)
-    dispatchAgent({ type: 'hydrate', events: nextEvents, running: nextRunning })
+    dispatchAgent({
+      type: 'hydrate',
+      events: nextEvents,
+      running: nextRunning,
+      activity: detail.activity,
+      imageJobs: detail.image_jobs ?? undefined,
+    })
+    hydrateProgressivePreview(detail.preview)
     if (options.replaceEvents) seenEventIdsRef.current.clear()
     nextEvents.forEach((event) => {
       if (event.id) seenEventIdsRef.current.add(event.id)
@@ -4693,10 +4760,12 @@ export function AiProjectEditorPage({
     setEvents((current) => options.replaceEvents ? nextEvents : dedupeEvents([...current, ...nextEvents]).slice(-400))
     const { previewAvailable } = applyWorkspaceFiles(detail.project.workspace_id, detail.files)
     if (options.refreshPreview) {
-      if (previewAvailable) void refreshPreview(detail.project.workspace_id)
+      if (detail.preview) {
+        // The progressive preview coordinator loads the validated checkpoint and protects user input.
+      } else if (previewAvailable) void refreshPreview(detail.project.workspace_id)
       else clearPreviewState('')
     }
-  }, [applyWorkspaceFiles, beginMobileActivity, refreshPreview])
+  }, [applyWorkspaceFiles, beginMobileActivity, hydrateProgressivePreview, refreshPreview])
 
   const loadWorkspace = useCallback(async (nextWorkspaceId: string) => {
     if (!nextWorkspaceId) return
@@ -4905,7 +4974,8 @@ export function AiProjectEditorPage({
     if (event.id && seenEventIdsRef.current.has(event.id)) return
     if (event.id) seenEventIdsRef.current.add(event.id)
     dispatchAgent({ type: 'event', event })
-    handlePreviewSyncEvent(event)
+    const progressivePreviewEvent = handleProgressivePreviewEvent(event)
+    if (!progressivePreviewEvent && !isProgressivePreviewControlled()) handlePreviewSyncEvent(event)
     if (event.id) {
       setEvents((current) => {
         if (event.type === 'user' && event.text) {
@@ -4921,15 +4991,7 @@ export function AiProjectEditorPage({
         return dedupeEvents([...current, event]).slice(-400)
       })
     }
-    if (
-      event.type === 'run_start'
-      || event.type === 'run_progress'
-      || isWorkspaceDeltaEvent(event)
-      || event.type === 'command_start'
-      || event.type === 'tool_start'
-      || event.type === 'file_activity'
-      || event.type === 'image_start'
-    ) {
+    if (workspaceAgentEventIndicatesActiveRun(event)) {
       beginMobileActivity()
       setNowMs(Date.now())
       setProject((current) => current ? { ...current, status: 'RUNNING' } : current)
@@ -4946,7 +5008,7 @@ export function AiProjectEditorPage({
       if (nextStatus) setProject((current) => current ? { ...current, status: nextStatus } : current)
       void refreshLycheeBalance()
     }
-  }, [beginMobileActivity, handlePreviewSyncEvent, holdMobileActivity, refreshLycheeBalance, waitForMobileActivityPreview])
+  }, [beginMobileActivity, handlePreviewSyncEvent, handleProgressivePreviewEvent, holdMobileActivity, isProgressivePreviewControlled, refreshLycheeBalance, waitForMobileActivityPreview])
 
   const applyWorkspaceStreamEvent = useCallback((event: AiWorkspaceEvent) => {
     applyWorkspaceEvent(event)
@@ -5967,7 +6029,7 @@ export function AiProjectEditorPage({
         return
       }
     }
-    if (!streamConnected && !await waitUntilConnected(5_000)) {
+    if (!streamConnected && !await waitUntilConnected(5_000, activeWorkspaceId)) {
       notifyError('工作区连接失败，请稍后重试')
       sendSubmissionLockRef.current = false
       return
@@ -6038,7 +6100,7 @@ export function AiProjectEditorPage({
         })
       }
       const messageReasoningEffort = reasoningOptions.length ? selectedReasoningEffort || undefined : undefined
-      if (!streamConnected && !await waitUntilConnected(5_000)) throw new Error('工作区连接失败，请稍后重试')
+      if (!streamConnected && !await waitUntilConnected(5_000, activeWorkspaceId)) throw new Error('工作区连接失败，请稍后重试')
       const result = await sendAiWorkspaceMessage(activeWorkspaceId, {
         prompt: finalPrompt,
         model_tier: fixedWorkspaceModelTier,
@@ -6315,7 +6377,6 @@ export function AiProjectEditorPage({
   const sendDisabled = creatingDraftWorkspace
     || (!running && (
       (!workspaceId && projectId !== 'new')
-      || (Boolean(workspaceId) && !streamConnected)
       || (!input.trim() && composeImages.length === 0)
     ))
 
@@ -6735,7 +6796,7 @@ export function AiProjectEditorPage({
                   ) : null}
                 </div>
               ) : reasoningOptionsError ? (
-                <span className="ai-editor-model-error" title={reasoningOptionsError}>思考强度读取失败</span>
+                <AhaToast kind="error" error={reasoningOptionsError} />
               ) : null}
               <button
                 type="button"
@@ -6911,15 +6972,16 @@ export function AiProjectEditorPage({
             ) : (
               <section className="ai-editor-empty-preview">
                 <Code2 size={28} />
-                <strong>{previewError || '暂无可预览页面'}</strong>
+                {previewError ? <AhaToast kind="error" error={previewError} /> : <strong>暂无可预览页面</strong>}
               </section>
             )
           ) : null}
 
-          {!loadingProject && activeView === 'preview' && (previewSyncRefreshing || previewSyncError) ? (
-            <div className={`ai-editor-preview-sync ${previewSyncError ? 'is-error' : ''}`} role="status" aria-live="polite">
+          {!loadingProject && activeView === 'preview' && previewSyncError ? <AhaToast kind="error" error={previewSyncError} /> : null}
+          {!loadingProject && activeView === 'preview' && previewSyncRefreshing && !previewSyncError ? (
+            <div className="ai-editor-preview-sync" role="status" aria-live="polite">
               {previewSyncRefreshing ? <Loader2 className="ai-editor-spinner" size={14} /> : null}
-              <span>{previewSyncError || '正在更新预览'}</span>
+              <span>正在更新预览</span>
             </div>
           ) : null}
 
@@ -7014,7 +7076,7 @@ export function AiProjectEditorPage({
                   <span>{selectedPath || '未选择文件'}</span>
                   <em>{selectedFile?.type === 'file' ? formatFileSize(selectedFile.size) : ''}</em>
                   <span className="ai-editor-file-panel-actions">
-                    {selectedFileSaveError ? <em className="ai-editor-file-save-error">{selectedFileSaveError}</em> : null}
+                    {selectedFileSaveError ? <AhaToast kind="error" error={selectedFileSaveError} /> : null}
                     {selectedFileCanEdit ? (
                       <button
                         type="button"
@@ -7052,7 +7114,7 @@ export function AiProjectEditorPage({
                   ) : (
                     <section className="ai-editor-code-binary">
                       <FileArchive size={24} />
-                      <strong>{fileReadError || '这个文件不能直接预览'}</strong>
+                      {fileReadError ? <AhaToast kind="error" error={fileReadError} /> : <strong>这个文件不能直接预览</strong>}
                       {selectedPath ? <button type="button" onClick={() => void downloadSelectedFile()}>下载文件</button> : null}
                     </section>
                   )
@@ -7201,7 +7263,7 @@ export function AiProjectEditorPage({
                 ) : (
                   <div className="ai-skill-readme-tutorial-status">
                     <strong>暂无使用说明</strong>
-                    {skillUsageReadmeError ? <span>{skillUsageReadmeError}</span> : null}
+                    {skillUsageReadmeError ? <AhaToast kind="error" error={skillUsageReadmeError} /> : null}
                   </div>
                 )}
               </article>

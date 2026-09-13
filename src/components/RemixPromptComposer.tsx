@@ -7,6 +7,7 @@ import {
   type AiWorkspaceReasoningOption,
 } from '../lib/aiWorkspaceApi'
 import { optimizePostPrompt } from '../lib/promptOptimizeApi'
+import { RemixAmbientLight } from './RemixAmbientLight'
 
 type RemixPromptSubmitOptions = {
   reasoningEffort?: AiWorkspaceReasoningEffort
@@ -202,11 +203,7 @@ export function RemixPromptComposer({
 
   return (
     <div className={`aha-remix-prompt-shell${busy ? ' is-submitting' : ''}`}>
-      <span className="aha-remix-prompt-ambient" aria-hidden="true">
-        <i />
-        <i />
-        <i />
-      </span>
+      <RemixAmbientLight />
       <form className="ai-editor-compose" onSubmit={submitPrompt}>
         {images.length ? (
           <div className="ai-editor-compose-images" aria-label="待发送图片">

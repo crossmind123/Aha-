@@ -614,33 +614,29 @@
 }
 
 .create-work-edit {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  z-index: 2;
-  width: 56%;
-  height: 48px;
+  flex: 1 1 0;
+  min-width: 0;
+  height: 44px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 7px;
-  padding: 0 18px;
-  border: 0;
+  gap: 6px;
+  padding: 0 10px;
+  border: 1px solid rgba(23, 23, 23, .2);
   border-radius: 13px;
-  background: #171717;
-  box-shadow: 0 8px 22px rgba(25, 26, 31, .24);
-  color: #fff;
+  background: #fff;
+  box-shadow: none;
+  color: #1b1b1f;
   cursor: pointer;
   font: inherit;
-  font-size: 15px;
+  font-size: 13px;
   font-weight: 700;
-  opacity: 0;
-  pointer-events: none;
-  transform: translate(-50%, -50%) scale(.9);
-  transition: opacity 160ms ease, transform 180ms ease, background-color 160ms ease;
+  white-space: nowrap;
+  transition: border-color 160ms ease;
 }
 
 .create-work-edit svg {
+  flex-shrink: 0;
   width: 16px;
   height: 16px;
 }
@@ -648,15 +644,12 @@
 .create-work-edit:hover,
 .create-work-edit:focus-visible {
   outline: 0;
-  background: #303136;
-  color: #fff;
+  background: #fff;
+  color: #111;
 }
 
-.create-work-card:hover .create-work-edit,
 .create-work-edit:focus-visible {
-  opacity: 1;
-  pointer-events: auto;
-  transform: translate(-50%, -50%) scale(1);
+  border-color: rgba(23, 23, 23, .38);
 }
 
 .create-work-edit:disabled {
@@ -1192,23 +1185,6 @@ body:has(.ai-project-editor) {
   overflow-wrap: anywhere;
   white-space: pre-wrap;
   word-break: break-word;
-}
-
-.ai-editor-stream-caret {
-  width: 5px;
-  height: 1.05em;
-  display: inline-block;
-  margin-left: 3px;
-  border-radius: 3px;
-  background: currentColor;
-  vertical-align: -0.14em;
-  animation: ai-editor-stream-caret 900ms steps(1, end) infinite;
-}
-
-@keyframes ai-editor-stream-caret {
-  50% {
-    opacity: .18;
-  }
 }
 
 .ai-editor-message-actions {
@@ -1763,7 +1739,8 @@ body:has(.ai-project-editor) {
   transform: rotate(90deg);
 }
 
-.ai-editor-command-row pre {
+.ai-editor-command-row pre,
+.ai-editor-process-block.is-command > .ai-editor-process-detail > pre {
   min-width: 0;
   max-height: 180px;
   overflow: auto;
@@ -1841,10 +1818,6 @@ body:has(.ai-project-editor) {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ai-editor-stream-caret {
-    animation: none;
-  }
-
   .ai-editor-command-row.is-running > summary span:not(.ai-editor-process-chevron)::after,
   .ai-editor-command-row.is-running > summary code::after,
   .ai-editor-command-row.is-running > summary em::after,
@@ -6213,23 +6186,15 @@ body:has(.ai-project-editor) {
 }
 
 :root[data-theme="night"] .create-work-edit {
-  background: #f5f2ec;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, .28);
-  color: #171717;
+  background: #fff;
+  box-shadow: none;
+  color: #1b1b1f;
 }
 
 :root[data-theme="night"] .create-work-edit:hover,
 :root[data-theme="night"] .create-work-edit:focus-visible {
   background: #fff;
-  color: #171717;
-}
-
-@media (hover: none) {
-  .create-work-edit {
-    opacity: 1;
-    pointer-events: auto;
-    transform: translate(-50%, -50%) scale(1);
-  }
+  color: #111;
 }
 
 :root[data-theme="night"] .create-work-menu-trigger:hover,

@@ -1,0 +1,25 @@
+.ai-editor-live-image-jobs {
+  min-width: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.ai-editor-live-image-jobs > p {
+  margin: 0;
+  color: var(--ai-muted);
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.45;
+}
+
+.ai-editor-live-image-job-grid {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  align-items: start;
+  gap: 8px;
+}
+
+.ai-editor-live-image-job-grid .ai-image-generation-status {
+  width: 100%;
+}

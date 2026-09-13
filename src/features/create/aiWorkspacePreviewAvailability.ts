@@ -56,11 +56,12 @@ export async function previewEntryResponseAvailability(
 export async function probeAiWorkspacePreviewEntry(
   workspaceId: string,
   previewToken: string,
+  entryPath = '',
 ): Promise<AiWorkspacePreviewAvailability> {
   if (!workspaceId || !previewToken) return 'unknown'
 
   const query = new URLSearchParams({ preview_token: previewToken })
-  const path = `${aiWorkspacePreviewPath(workspaceId)}?${query.toString()}`
+  const path = `${aiWorkspacePreviewPath(workspaceId, entryPath)}?${query.toString()}`
 
   try {
     const response = await apiRawFetch(path, {

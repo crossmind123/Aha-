@@ -13,6 +13,10 @@ import {
   workspacePreviewSnapshotFiles,
 } from '../src/features/create/useAiWorkspacePreviewSync'
 import { classifyAiWorkspacePreviewResponse } from '../src/features/create/aiWorkspacePreviewResponse'
+import {
+  trustedWorkspacePreviewEntryPath,
+  workspacePreviewCheckpointFromEvent,
+} from '../src/features/create/useWorkspaceProgressivePreview'
 
 const baseAt = '2026-08-19T08:00:00.000Z'
 
@@ -66,6 +70,12 @@ test('streaming assistant text is rendered as a message instead of a duplicate s
 
   expect(selectWorkspaceAgentStatus(state, 1_120)?.label).toBe('正在准备代码修改')
   expect(selectWorkspaceAgentMobileBubbles(state, 'running', 1_120).filter((item) => item.text === '我正在修改页面')).toHaveLength(1)
+})
+
+test('an active run without a concrete status uses the thinking fallback', () => {
+  const state = createWorkspaceAgentState(true, baseAt)
+
+  expect(selectWorkspaceAgentStatus(state, 1_125)?.label).toBe('正在思考')
 })
 
 test('mobile assistant and activity bubbles keep stable semantic slots while text streams', () => {
@@ -335,4 +345,240 @@ test('file snapshots use array payloads directly and reserve null for an API rel
   ])
   expect(workspacePreviewSnapshotFiles([])).toEqual([])
   expect(workspacePreviewSnapshotFiles(null)).toBeNull()
+})
+
+test('progressive operations reject stale sequences and distinguish generated code from written files', () => {
+  let state = createWorkspaceAgentState(true, baseAt)
+  state = reduceWorkspaceAgentEvent(state, event('activity_update', {
+    payload: {
+      runId: 'run-new',
+      runStartedAt: baseAt,
+      operationId: 'code-a',
+      stage: 'GENERATING_CODE',
+      status: 'RUNNING',
+      paths: ['index.html'],
+      text: '已经修改 index.html',
+      sequence: 2,
+    },
+  }), 7_000)
+  expect(selectWorkspaceAgentStatus(state, 7_010)?.label).toBe('正在生成 index.html 的修改内容')
+
+  state = reduceWorkspaceAgentEvent(state, event('activity_update', {
+    payload: {
+      runId: 'run-new',
+      operationId: 'code-a',
+      stage: 'EDITING_FILES',
+      status: 'RUNNING',
+      paths: ['stale.css'],
+      sequence: 1,
+    },
+  }), 7_020)
+  expect(selectWorkspaceAgentStatus(state, 7_030)?.label).toBe('正在生成 index.html 的修改内容')
+
+  state = reduceWorkspaceAgentEvent(state, event('activity_update', {
+    payload: {
+      runId: 'run-new',
+      operationId: 'code-a',
+      stage: 'EDITING_FILES',
+      status: 'RUNNING',
+      paths: ['index.html'],
+      text: '正在写入 index.html',
+      sequence: 3,
+    },
+  }), 7_040)
+  expect(selectWorkspaceAgentStatus(state, 7_050)?.label).toBe('正在写入 index.html')
+})
+
+test('a completed activity update after run_complete does not restart the finished task', () => {
+  let state = createWorkspaceAgentState(false)
+  state = reduceWorkspaceAgentEvent(state, event('run_start', {
+    payload: { runId: 'run-completed' },
+  }), 7_100)
+  state = reduceWorkspaceAgentEvent(state, event('activity_update', {
+    payload: {
+      runId: 'run-completed',
+      operationId: 'response-a',
+      stage: 'RESPONDING',
+      status: 'RUNNING',
+      sequence: 29,
+    },
+  }), 7_110)
+  state = reduceWorkspaceAgentEvent(state, event('run_complete', {
+    payload: { runId: 'run-completed' },
+  }), 7_120)
+  state = reduceWorkspaceAgentEvent(state, event('activity_update', {
+    payload: {
+      runId: 'run-completed',
+      operationId: 'response-a',
+      stage: 'RESPONDING',
+      status: 'COMPLETED',
+      sequence: 30,
+    },
+  }), 7_130)
+
+  expect(state.running).toBe(false)
+  expect(state.terminal).toBe('completed')
+  expect(selectWorkspaceAgentStatus(state, 7_140)).toBeNull()
+})
+
+test('workspace hydration restores queued image counts beside the current concrete operation', () => {
+  const state = workspaceAgentReducer(createWorkspaceAgentState(), {
+    type: 'hydrate',
+    events: [],
+    running: true,
+    activity: {
+      runId: 'run-a',
+      runStartedAt: baseAt,
+      sequence: 4,
+      operations: [{
+        operationId: 'validate-a',
+        stage: 'VALIDATING',
+        status: 'RUNNING',
+        paths: ['index.html'],
+        text: '正在检查首屏',
+        startedAt: baseAt,
+        lastActivityAt: baseAt,
+        sequence: 4,
+      }],
+    },
+    imageJobs: [
+      { jobId: 'image-a', runId: 'run-a', requestId: 'request-a', status: 'RUNNING', targetPath: 'hero.png', path: '', createdAt: baseAt, updatedAt: baseAt },
+      { jobId: 'image-b', runId: 'run-a', requestId: 'request-b', status: 'QUEUED', targetPath: 'card.png', path: '', createdAt: baseAt, updatedAt: baseAt },
+    ],
+  })
+
+  expect(selectWorkspaceAgentStatus(state, 7_100)).toMatchObject({
+    label: '正在检查首屏 · 1 张图片生成中 · 1 张图片排队中',
+    imageJobs: [
+      { id: 'image-a', state: 'generating', label: 'hero.png' },
+      { id: 'image-b', state: 'queued', label: 'card.png' },
+    ],
+  })
+})
+
+test('a concrete command start replaces an older preparing-tool status immediately', () => {
+  const startedAtMs = new Date(baseAt).getTime()
+  let state = createWorkspaceAgentState(true, baseAt)
+  state = reduceWorkspaceAgentEvent(state, event('activity_update', {
+    payload: {
+      runId: 'run-command',
+      runStartedAt: baseAt,
+      operationId: 'tool-input-a',
+      stage: 'GENERATING_TOOL_INPUT',
+      status: 'RUNNING',
+      lastActivityAt: baseAt,
+      sequence: 1,
+    },
+  }), startedAtMs)
+  expect(selectWorkspaceAgentStatus(state, startedAtMs)?.label).toBe('正在准备工具操作')
+
+  state = reduceWorkspaceAgentEvent(state, event('command_start', {
+    at: '2026-08-19T08:00:01.000Z',
+    text: 'npm run build',
+    payload: { streamId: 'command-live' },
+  }), startedAtMs + 1_000)
+
+  expect(selectWorkspaceAgentStatus(state, startedAtMs + 1_010)?.label).toBe('正在执行命令')
+})
+
+test('newer queued image jobs replace an older preparing-tool status and remain individually visible', () => {
+  const imageQueuedAt = '2026-08-19T08:00:02.000Z'
+  const state = workspaceAgentReducer(createWorkspaceAgentState(), {
+    type: 'hydrate',
+    events: [],
+    running: true,
+    activity: {
+      runId: 'run-images',
+      runStartedAt: baseAt,
+      sequence: 1,
+      operations: [{
+        operationId: 'tool-input-a',
+        stage: 'GENERATING_TOOL_INPUT',
+        status: 'RUNNING',
+        paths: [],
+        text: '',
+        startedAt: baseAt,
+        lastActivityAt: baseAt,
+        sequence: 1,
+      }],
+    },
+    imageJobs: [
+      { jobId: 'image-a', runId: 'run-images', requestId: 'request-a', status: 'QUEUED', targetPath: 'first.png', path: '', createdAt: imageQueuedAt, updatedAt: imageQueuedAt },
+      { jobId: 'image-b', runId: 'run-images', requestId: 'request-b', status: 'QUEUED', targetPath: 'second.png', path: '', createdAt: imageQueuedAt, updatedAt: imageQueuedAt },
+    ],
+  })
+
+  expect(selectWorkspaceAgentStatus(state, new Date(imageQueuedAt).getTime() + 10)).toMatchObject({
+    label: '2 张图片排队中',
+    imageJobs: [
+      { id: 'image-a', state: 'queued', label: 'first.png' },
+      { id: 'image-b', state: 'queued', label: 'second.png' },
+    ],
+  })
+})
+
+test('per-image queue states remain authoritative over a broader generating-image stage', () => {
+  const state = workspaceAgentReducer(createWorkspaceAgentState(), {
+    type: 'hydrate',
+    events: [],
+    running: true,
+    activity: {
+      run_id: 'run-images',
+      status: 'RUNNING',
+      sequence: 12,
+      last_activity_at: '2026-08-19T08:00:12.000Z',
+      operations: [{
+        operation_id: 'image-operation',
+        type: 'IMAGE',
+        status: 'RUNNING',
+        stage: 'GENERATING_IMAGE',
+        text: '正在生成图片：assets/generated/first.png',
+        paths: ['assets/generated/first.png'],
+        sequence: 12,
+        started_at: '2026-08-19T08:00:11.000Z',
+        last_activity_at: '2026-08-19T08:00:12.000Z',
+      }],
+    },
+    imageJobs: [
+      {
+        jobId: 'job-first',
+        requestId: 'request-first',
+        runId: 'run-images',
+        status: 'QUEUED',
+        targetPath: 'assets/generated/first.png',
+        updatedAt: '2026-08-19T08:00:11.000Z',
+      },
+      {
+        jobId: 'job-second',
+        requestId: 'request-second',
+        runId: 'run-images',
+        status: 'QUEUED',
+        targetPath: 'assets/generated/second.png',
+        updatedAt: '2026-08-19T08:00:11.000Z',
+      },
+    ],
+    now: Date.parse('2026-08-19T08:00:12.500Z'),
+  })
+
+  expect(selectWorkspaceAgentStatus(state, Date.parse('2026-08-19T08:00:12.600Z'))).toMatchObject({
+    label: '2 张图片排队中',
+    imageJobs: [
+      { id: 'job-first', state: 'queued' },
+      { id: 'job-second', state: 'queued' },
+    ],
+  })
+})
+
+test('progressive preview accepts only relative workspace entries and named preview events', () => {
+  expect(trustedWorkspacePreviewEntryPath('index.html')).toBe('index.html')
+  expect(trustedWorkspacePreviewEntryPath('pages/home.html')).toBe('pages/home.html')
+  expect(trustedWorkspacePreviewEntryPath('../outside.html')).toBe('')
+  expect(trustedWorkspacePreviewEntryPath('https://evil.example/index.html')).toBe('')
+
+  expect(workspacePreviewCheckpointFromEvent(event('preview_ready', {
+    payload: { runId: 'run-a', entryPath: 'index.html', revision: 1, readyAt: baseAt, fingerprint: 'abc' },
+  }))).toMatchObject({ runId: 'run-a', entryPath: 'index.html', revision: 1 })
+  expect(workspacePreviewCheckpointFromEvent(event('run_progress', {
+    payload: { runId: 'run-a', entryPath: 'index.html', revision: 2 },
+  }))).toBeNull()
 })

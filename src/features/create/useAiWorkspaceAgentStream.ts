@@ -43,6 +43,7 @@ function isAbortError(error: unknown) {
 }
 
 type ConnectionWaiter = {
+  workspaceId: string
   resolve: (connected: boolean) => void
   timer: number
 }
@@ -67,35 +68,47 @@ export function useAiWorkspaceAgentStream({
   const [connected, setConnected] = useState(false)
   const [disconnectedAt, setDisconnectedAt] = useState<number | null>(null)
   const connectedRef = useRef(false)
+  const connectedWorkspaceIdRef = useRef('')
+  const workspaceIdRef = useRef(workspaceId)
   const runningRef = useRef(running)
   const callbacksRef = useRef({ onEvent, onReset, onFallbackPoll, onConnectionLost })
   const waitersRef = useRef<ConnectionWaiter[]>([])
 
   runningRef.current = running
+  workspaceIdRef.current = workspaceId
   callbacksRef.current = { onEvent, onReset, onFallbackPoll, onConnectionLost }
 
-  const settleWaiters = useCallback((value: boolean) => {
-    waitersRef.current.splice(0).forEach((waiter) => {
+  const settleWaiters = useCallback((value: boolean, targetWorkspaceId = '') => {
+    const settled = targetWorkspaceId
+      ? waitersRef.current.filter((waiter) => waiter.workspaceId === targetWorkspaceId)
+      : waitersRef.current
+    waitersRef.current = targetWorkspaceId
+      ? waitersRef.current.filter((waiter) => waiter.workspaceId !== targetWorkspaceId)
+      : []
+    settled.forEach((waiter) => {
       window.clearTimeout(waiter.timer)
       waiter.resolve(value)
     })
   }, [])
 
-  const updateConnection = useCallback((nextConnected: boolean) => {
+  const updateConnection = useCallback((nextConnected: boolean, targetWorkspaceId = workspaceIdRef.current) => {
     connectedRef.current = nextConnected
+    connectedWorkspaceIdRef.current = nextConnected ? targetWorkspaceId : ''
     setConnected(nextConnected)
     if (nextConnected) {
       setDisconnectedAt(null)
-      settleWaiters(true)
+      settleWaiters(true, targetWorkspaceId)
       return
     }
     setDisconnectedAt((current) => current ?? Date.now())
   }, [settleWaiters])
 
-  const waitUntilConnected = useCallback((timeoutMs = 5_000) => {
-    if (connectedRef.current) return Promise.resolve(true)
+  const waitUntilConnected = useCallback((timeoutMs = 5_000, targetWorkspaceId = workspaceIdRef.current) => {
+    if (!targetWorkspaceId) return Promise.resolve(false)
+    if (connectedRef.current && connectedWorkspaceIdRef.current === targetWorkspaceId) return Promise.resolve(true)
     return new Promise<boolean>((resolve) => {
       const waiter: ConnectionWaiter = {
+        workspaceId: targetWorkspaceId,
         resolve,
         timer: window.setTimeout(() => {
           waitersRef.current = waitersRef.current.filter((item) => item !== waiter)
@@ -109,9 +122,10 @@ export function useAiWorkspaceAgentStream({
   useEffect(() => {
     if (!workspaceId || !enabled) {
       connectedRef.current = false
+      connectedWorkspaceIdRef.current = ''
       setConnected(false)
       setDisconnectedAt(null)
-      settleWaiters(false)
+      if (workspaceId) settleWaiters(false, workspaceId)
       return undefined
     }
 
@@ -132,16 +146,16 @@ export function useAiWorkspaceAgentStream({
           onEventId: (eventId) => rememberAiWorkspaceLastEventId(workspaceId, eventId),
           onStatus: (status) => {
             if (disposed) return
-            if (status === 'connected') updateConnection(true)
+            if (status === 'connected') updateConnection(true, workspaceId)
             else {
-              updateConnection(false)
+              updateConnection(false, workspaceId)
               callbacksRef.current.onConnectionLost?.()
             }
           },
           onSpecialEvent: (event) => {
             if (disposed) return
             if (event === 'heartbeat') {
-              updateConnection(true)
+              updateConnection(true, workspaceId)
               return
             }
             clearLastEventId(workspaceId)
@@ -152,7 +166,7 @@ export function useAiWorkspaceAgentStream({
       )
         .catch((error) => {
           if (disposed || signal.aborted || isAbortError(error)) return
-          updateConnection(false)
+          updateConnection(false, workspaceId)
         })
         .finally(() => {
           if (disposed || signal.aborted) return
@@ -166,7 +180,8 @@ export function useAiWorkspaceAgentStream({
       if (reconnectTimer !== null) window.clearTimeout(reconnectTimer)
       controller?.abort()
       connectedRef.current = false
-      settleWaiters(false)
+      if (connectedWorkspaceIdRef.current === workspaceId) connectedWorkspaceIdRef.current = ''
+      settleWaiters(false, workspaceId)
     }
   }, [enabled, settleWaiters, updateConnection, workspaceId])
 
