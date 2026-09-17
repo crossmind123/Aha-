@@ -3,7 +3,7 @@ import { Folder, ImagePlus, Loader2, X } from 'lucide-react'
 import { normalizeBackendDocumentUrl, postRouteId, type ApiPost } from '../../lib/api'
 import { fetchCommentWorks } from '../../lib/galleryApi'
 import { toUserError, type UserError } from '../../lib/userError'
-import { UserErrorMeta } from '../../components/UserErrorMeta'
+import { AhaToast } from '../../AhaToast'
 import { postConsumedLychee } from './commentWorkMetrics'
 
 export type WorkCommentSubmitInput = {
@@ -317,7 +317,7 @@ export function WorkCommentComposer({ autoFocus = false, className = '', current
         >
           <button className="aha-comment-tool-picker-close" type="button" onClick={() => setToolPickerOpen(false)} aria-label="关闭"><X size={14} /></button>
           {toolsLoading ? <p className="aha-comment-picker-state"><Loader2 size={18} /> 正在读取作品</p> : null}
-          {toolsError ? <p className="aha-comment-picker-state is-error">{toolsError.message}<UserErrorMeta errorId={toolsError.errorId} /><button type="button" onClick={() => void loadPublicTools()}>重试</button></p> : null}
+          {toolsError ? <AhaToast kind="error" error={toolsError} actions={<button type="button" onClick={() => void loadPublicTools()}>重试</button>} /> : null}
           {!toolsLoading && !toolsError && !toolOptions.length ? <p className="aha-comment-picker-state">暂无已进入广场的作品</p> : null}
           <div className="aha-comment-tool-options">
             {toolOptions.map((tool) => (

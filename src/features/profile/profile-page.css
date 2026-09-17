@@ -1,0 +1,60 @@
+.account-page.profile-route-page.profile-redesign {
+  --profile-selection: #8060ef;
+  --profile-hover: color-mix(in srgb, var(--account-text) 6%, transparent);
+  padding: 0;
+  color: var(--account-text);
+}
+:root[data-theme="night"] .account-page.profile-route-page.profile-redesign { --profile-selection: #a991f5; }
+.profile-redesign .profile-content-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 24px; margin-bottom: 24px; border-bottom: 1px solid var(--account-border); }
+.account-page.profile-route-page.profile-redesign .profile-main-tabs { width: auto; max-width: 100%; margin: 0; padding: 0; gap: 30px; border-radius: 0; justify-content: flex-start; overflow: visible; }
+.account-page.profile-route-page.profile-redesign .profile-main-tabs button,
+.account-page.profile-route-page.profile-redesign .profile-main-tabs button:hover,
+.account-page.profile-route-page.profile-redesign .profile-main-tabs button.is-active {
+  height: 52px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: var(--account-muted);
+  font-size: 15px;
+  font-weight: 500;
+  transform: none;
+}
+.account-page.profile-route-page.profile-redesign .profile-main-tabs button.is-active { color: var(--account-text); border-bottom-color: var(--profile-selection); font-weight: 650; }
+.profile-redesign .profile-main-tabs button span { margin-left: 4px; color: var(--account-muted); font-size: 13px; font-weight: 400; }
+.account-page.profile-route-page.profile-redesign .published-card-list.is-html { width: 100%; gap: 28px 22px; }
+.profile-redesign .profile-work-card { position: relative; min-width: 0; }
+.account-page.profile-route-page .profile-work-card > .aha-work-card {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+.profile-redesign .profile-work-menu { position: absolute; top: 10px; right: 10px; z-index: 3; opacity: 0; pointer-events: none; }
+.profile-redesign .profile-work-card:hover .profile-work-menu,
+.profile-redesign .profile-work-card:focus-within .profile-work-menu,
+.profile-redesign .profile-work-menu.is-open { opacity: 1; pointer-events: auto; }
+.profile-redesign .profile-work-menu-trigger { display: grid; place-items: center; width: 34px; height: 30px; padding: 0; border: 1px solid var(--account-border); border-radius: 999px; background: var(--account-surface); color: var(--account-text); cursor: pointer; }
+.profile-redesign .profile-work-menu-panel { position: absolute; top: 36px; right: 0; min-width: 122px; padding: 5px; border: 1px solid var(--account-border); border-radius: 10px; background: var(--account-bg); box-shadow: 0 8px 24px rgb(0 0 0 / 12%); }
+.profile-redesign .profile-work-menu-panel button { display: flex; align-items: center; gap: 8px; width: 100%; padding: 9px; border: 0; border-radius: 6px; color: var(--account-danger); background: transparent; white-space: nowrap; font: inherit; font-size: 13px; cursor: pointer; }
+.profile-redesign .profile-work-menu-panel button:hover { background: var(--profile-hover); }
+.profile-redesign .profile-work-menu-panel button:disabled { opacity: .5; cursor: wait; }
+.profile-redesign button:focus-visible { outline: 2px solid var(--account-text); outline-offset: 3px; }
+@media (hover: none), (pointer: coarse) { .profile-redesign .profile-work-menu { opacity: 1; pointer-events: auto; } }
+@media (max-width: 1180px) {
+  .account-page.profile-route-page.profile-redesign .published-card-list.is-html { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 620px) {
+  .profile-redesign .profile-content-toolbar { gap: 8px; flex-wrap: wrap; margin-bottom: 18px; }
+  .account-page.profile-route-page.profile-redesign .profile-main-tabs { gap: 22px; }
+  .account-page.profile-route-page.profile-redesign .published-card-list.is-html { gap: 20px 12px; }
+  .profile-redesign .profile-work-menu { top: 6px; right: 6px; }
+}
+
+.profile-redesign .profile-settings-button { display: inline-flex; align-items: center; gap: 8px; min-height: 38px; padding: 8px 16px; border: 1px solid var(--account-border-strong); border-radius: 9px; background: var(--account-surface); color: var(--account-text); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.profile-redesign .profile-settings-button:hover, .profile-redesign .profile-settings-button[aria-pressed="true"] { background: var(--profile-hover); }
+.profile-redesign .profile-route-avatar > span { opacity: 0; transition: opacity .16s ease; }
+.profile-redesign .profile-route-avatar:hover > span,
+.profile-redesign .profile-route-avatar:focus-within > span { opacity: 1; }
+@media (hover: none) { .profile-redesign .profile-route-avatar > span { opacity: 1; } }

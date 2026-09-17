@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type FormEvent, type KeyboardEvent } from 'react'
 import { ArrowLeft, ArrowUp, Check, ChevronDown, FileText, ImagePlus, Loader2, Plus, Sparkles, X } from 'lucide-react'
 import { ACCOUNT_BALANCE_CHANGED_EVENT } from '../lib/api'
 import {
@@ -7,6 +7,7 @@ import {
   type AiWorkspaceReasoningOption,
 } from '../lib/aiWorkspaceApi'
 import { optimizePostPrompt } from '../lib/promptOptimizeApi'
+import { AhaToast } from '../AhaToast'
 import { RemixAmbientLight } from './RemixAmbientLight'
 
 type RemixPromptSubmitOptions = {
@@ -147,6 +148,7 @@ export function RemixPromptComposer({
   }
 
   function selectFiles(selectedFiles: File[], kind: 'image' | 'file') {
+    if (busy) return
     const selected = kind === 'image' ? selectedFiles.filter((file) => file.type.startsWith('image/')) : selectedFiles
     if (!selected.length) return
     setImageMenuOpen(false)
@@ -162,6 +164,17 @@ export function RemixPromptComposer({
     }
     onNotice?.(`已选择 ${selected.length} 个${kind === 'image' ? '图片' : '文件'}，发送时上传`)
     if (fileInputRef.current) fileInputRef.current.value = ''
+  }
+
+  function handlePaste(event: ClipboardEvent<HTMLTextAreaElement>) {
+    const clipboard = event.clipboardData
+    const imageFiles = Array.from(clipboard.files).filter((file) => file.type.startsWith('image/'))
+    const selected = imageFiles.length ? imageFiles : Array.from(clipboard.items)
+      .map((item) => item.kind === 'file' ? item.getAsFile() : null)
+      .filter((file): file is File => Boolean(file?.type.startsWith('image/')))
+    if (!selected.length) return
+    event.preventDefault()
+    selectFiles(selected, 'image')
   }
 
   function removeImage(id: string) {
@@ -231,6 +244,7 @@ export function RemixPromptComposer({
               if (optimizeUndo && value !== optimizeUndo.optimized) setOptimizeUndo(null)
             }}
             onKeyDown={handleKeyDown}
+            onPaste={handlePaste}
           />
         </div>
         <footer>
@@ -316,7 +330,7 @@ export function RemixPromptComposer({
                 ) : null}
               </div>
             ) : reasoningOptionsError ? (
-              <span className="ai-editor-model-error" title={reasoningOptionsError}>思考强度读取失败</span>
+              <AhaToast kind="error" error={reasoningOptionsError} />
             ) : null}
             <button
               type="button"

@@ -29,7 +29,7 @@ import {
   type CreatorRepresentativeWorkSource,
 } from '../../lib/creatorApplicationApi'
 import { AhaToast, type AhaToastKind } from '../../AhaToast'
-import { UserErrorMeta } from '../../components/UserErrorMeta'
+import { useFeedbackMessage } from '../../hooks/useFeedbackMessage'
 import { useInfiniteSentinel } from '../../hooks/useInfiniteSentinel'
 import { getApiErrorCode, getApiErrorStatus, toUserError, type UserError } from '../../lib/userError'
 
@@ -216,7 +216,7 @@ export function CreatorCenterPage({
     externalUrl: '',
   })
   const [applicationSaving, setApplicationSaving] = useState(false)
-  const [applicationMessage, setApplicationMessage] = useState<string | UserError>('')
+  const [{ message: applicationMessage, kind: applicationMessageKind }, setApplicationMessage] = useFeedbackMessage<string | UserError>()
   const [representativeWorks, setRepresentativeWorks] = useState<CreatorRepresentativeWorkOption[]>([])
   const [representativeWorksLoading, setRepresentativeWorksLoading] = useState(false)
   const [representativeWorksLoaded, setRepresentativeWorksLoaded] = useState(false)
@@ -576,7 +576,7 @@ export function CreatorCenterPage({
       }
     }
     if (forbiddenPreview) {
-      setApplicationMessage('当前为本地状态预览，不会提交真实申请。')
+      setApplicationMessage('当前为本地状态预览，不会提交真实申请。', 'status')
       return
     }
     setApplicationSaving(true)
@@ -597,7 +597,7 @@ export function CreatorCenterPage({
               externalUrl,
             },
       })
-      setApplicationMessage('申请已提交，我们会尽快审核。')
+      setApplicationMessage('申请已提交，我们会尽快审核。', 'status')
     } catch (err) {
       setApplicationMessage(creatorUserError(err))
     } finally {
@@ -778,15 +778,7 @@ export function CreatorCenterPage({
                   />
                 </label>
               )}
-              {applicationMessage ? (() => {
-                const normalized = toUserError(applicationMessage)
-                return (
-                  <p>
-                    <span>{normalized.message}</span>
-                    <UserErrorMeta errorId={normalized.errorId} />
-                  </p>
-                )
-              })() : null}
+              {applicationMessage ? <AhaToast kind={applicationMessageKind} error={applicationMessage} /> : null}
               <footer>
                 <button type="button" onClick={closeApplicationDialog} disabled={applicationSaving}>取消</button>
                 <button

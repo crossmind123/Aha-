@@ -17,7 +17,7 @@ function normalizeCategory(value: unknown): AiToolCategoryOption | null {
   if (!isRecord(value)) return null
   const id = typeof value.id === 'string' ? value.id.trim() : ''
   const rawName = typeof value.name === 'string' ? value.name.trim() : ''
-  const name = rawName
+  const name = rawName === '应用美学' ? '设计美学' : rawName
   const rawSortOrder = value.sort_order ?? value.sortOrder
   const sortOrder = typeof rawSortOrder === 'number' && Number.isFinite(rawSortOrder)
     ? rawSortOrder

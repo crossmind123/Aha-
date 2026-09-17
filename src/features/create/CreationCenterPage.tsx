@@ -5,6 +5,7 @@ import {
   FolderOpen,
   Loader2,
   Ellipsis,
+  Copy,
   Pencil,
   Plus,
   Search,
@@ -24,6 +25,9 @@ import { takeWorkspacePublicationOffline } from '../../lib/workspacePublicationA
 import { CreatorCenterPage } from '../creator/CreatorCenterPage'
 import { useInfiniteSentinel } from '../../hooks/useInfiniteSentinel'
 import { getApiErrorCode, getApiErrorStatus, toUserError } from '../../lib/userError'
+import { AhaToast } from '../../AhaToast'
+import { useWorkspaceAppShare, workspaceSharePostId } from './useWorkspaceAppShare'
+import './workspace-launch.css'
 
 type CreateCenterUser = {
   name: string
@@ -119,14 +123,20 @@ async function fetchWorkspaceDetailsInBatches(items: AiWorkspaceProject[], batch
 function WorkspaceCard({
   project,
   opening,
+  copyingLink,
+  appSharePending,
   onOpen,
+  onCopyLink,
   onTakeOffline,
   onRename,
   onDelete,
 }: {
   project: AiWorkspaceProject
   opening: boolean
+  copyingLink: boolean
+  appSharePending: boolean
   onOpen: (project: AiWorkspaceProject) => void
+  onCopyLink: (project: AiWorkspaceProject) => void
   onTakeOffline: (project: AiWorkspaceProject) => void
   onRename: (project: AiWorkspaceProject) => void
   onDelete: (project: AiWorkspaceProject) => void
@@ -185,19 +195,35 @@ function WorkspaceCard({
               {group === 'running' ? <Code2 size={34} /> : <FileText size={34} />}
             </div>
           )}
-          <button
-            type="button"
-            className="create-work-edit"
-            disabled={opening}
-            onClick={(event) => {
-              event.stopPropagation()
-              onOpen(project)
-            }}
+          <div
+            className={`create-work-cover-actions${opening || copyingLink ? ' is-loading' : ''}`}
+            onClick={(event) => event.stopPropagation()}
             onKeyDown={(event) => event.stopPropagation()}
           >
-            <Pencil size={14} aria-hidden="true" />
-            <span>编辑</span>
-          </button>
+            <button
+              type="button"
+              className="create-work-edit"
+              disabled={opening}
+              onClick={() => onOpen(project)}
+            >
+              <Pencil size={14} aria-hidden="true" />
+              <span>继续创作</span>
+            </button>
+            {workspaceSharePostId(project) ? (
+              <button
+                type="button"
+                className="create-work-edit"
+                aria-disabled={opening || appSharePending}
+                aria-busy={copyingLink}
+                onClick={() => {
+                  if (!opening && !appSharePending) onCopyLink(project)
+                }}
+              >
+                {copyingLink ? <Loader2 className="create-work-launch-spinner" size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
+                <span>{copyingLink ? '复制中' : '复制链接'}</span>
+              </button>
+            ) : null}
+          </div>
         </div>
         <div className="create-work-summary">
           <h2 title={project.title || '未命名工作区'}>{compact(project.title, 34) || '未命名工作区'}</h2>
@@ -220,9 +246,9 @@ function WorkspaceCard({
           </button>
           {menuOpen ? (
             <span className="create-work-menu-popover" id={menuId} role="menu" aria-label={`${project.title || '工作区'}操作`}>
-              <button type="button" role="menuitem" onClick={() => runMenuAction(onTakeOffline)}>下线</button>
-              <button className="is-danger" type="button" role="menuitem" onClick={() => runMenuAction(onDelete)}>删除</button>
-              <button type="button" role="menuitem" onClick={() => runMenuAction(onRename)}>重命名</button>
+              <button type="button" role="menuitem" disabled={copyingLink} onClick={() => runMenuAction(onTakeOffline)}>下线</button>
+              <button className="is-danger" type="button" role="menuitem" disabled={copyingLink} onClick={() => runMenuAction(onDelete)}>删除</button>
+              <button type="button" role="menuitem" disabled={copyingLink} onClick={() => runMenuAction(onRename)}>重命名</button>
             </span>
           ) : null}
         </span>
@@ -298,7 +324,10 @@ export function CreationCenterPage({
       return
     }
     if (append) setLoadingMore(true)
-    else setLoading(true)
+    else {
+      setLoading(true)
+      setLoadingMore(false)
+    }
     setError('')
     const cacheKey = workspaceListCacheKey(debouncedQuery, pageIndex)
     const cached = workspaceListCacheRef.current.get(cacheKey)
@@ -316,6 +345,7 @@ export function CreationCenterPage({
       size: WORKSPACE_PAGE_SIZE,
     })))
       .then((pages) => {
+        if (loadRequestRef.current !== requestId) return
         const itemMap = new Map<string, AiWorkspaceProject>()
         pages.forEach((page) => {
           page.items.forEach((item) => {
@@ -327,7 +357,7 @@ export function CreationCenterPage({
           .sort((left, right) => dateSortValue(right.updated_at) - dateSortValue(left.updated_at))
         const mappedItems = items.map((item) => {
           const cached = workspaceDetailCacheRef.current.get(item.workspace_id)
-          return cached ? mergeWorkspaceProject(item, cached) : item
+          return cached ? { ...mergeWorkspaceProject(item, cached), publication: item.publication } : item
         })
         const hasMore = pages.some((page) => page.has_next)
         const nextPage = pageIndex + 1
@@ -356,10 +386,12 @@ export function CreationCenterPage({
           })
       })
       .catch((err) => {
+        if (loadRequestRef.current !== requestId) return
         if (!append) setWorkspaces([])
         setError(friendlyError(err))
       })
       .finally(() => {
+        if (loadRequestRef.current !== requestId) return
         if (append) setLoadingMore(false)
         else setLoading(false)
       })
@@ -367,11 +399,29 @@ export function CreationCenterPage({
 
   useEffect(() => {
     loadProjects(0, false)
+    return () => { loadRequestRef.current += 1 }
   }, [loadProjects])
 
   const showCreatorView = Boolean(currentUser)
   const selectedView = showCreatorView ? activeView : 'workspace'
+  const appShare = useWorkspaceAppShare(authReady && Boolean(currentUser) && selectedView === 'workspace')
   const showWorkspaceActions = selectedView === 'workspace'
+
+  useEffect(() => {
+    if (appShare.copied) setNotice('应用链接已复制')
+  }, [appShare.copied])
+
+  useEffect(() => {
+    if (!authReady || !currentUser || selectedView !== 'workspace') return
+    // 编辑器在新标签页发布后，返回创作页时重新读取发布状态。
+    const refreshPublications = () => {
+      workspaceListCacheRef.current.clear()
+      workspaceDetailCacheRef.current.clear()
+      loadProjects(0, false)
+    }
+    window.addEventListener('focus', refreshPublications)
+    return () => window.removeEventListener('focus', refreshPublications)
+  }, [authReady, currentUser, selectedView, loadProjects])
 
   const loadMoreProjects = useCallback(() => {
     if (loading || loadingMore || !hasMoreWorkspaces) return
@@ -437,6 +487,10 @@ export function CreationCenterPage({
     setError('')
     try {
       await takeWorkspacePublicationOffline(target.workspace_id)
+      clearWorkspaceListCache()
+      workspaceDetailCacheRef.current.delete(target.workspace_id)
+      setWorkspaces((current) => current.map((item) => item.workspace_id === target.workspace_id ? { ...item, publication: null } : item))
+      loadProjects(0, false)
       setOfflineTarget(null)
       setNotice('作品已下线，工作区仍会保留。')
     } catch (err) {
@@ -567,20 +621,29 @@ export function CreationCenterPage({
       ) : null}
 
       {error ? (
-        <section className="create-center-error" role="alert">
-          <span>{error}</span>
-          {currentUser ? <button type="button" onClick={() => loadProjects(0, false)}>重试</button> : null}
-        </section>
+        <AhaToast kind="error" error={error} actions={currentUser ? <button type="button" onClick={() => loadProjects(0, false)}>重试</button> : null} />
       ) : null}
 
       {notice ? <div className="aha-toast is-fixed" role="status">{notice}</div> : null}
+
+      {appShare.error ? (
+        <AhaToast kind="error" error={appShare.error} actions={workspaces.some((project) => project.workspace_id === appShare.workspaceId && workspaceSharePostId(project)) ? (
+            <button type="button" disabled={appShare.copying} onClick={() => {
+              const project = workspaces.find((item) => item.workspace_id === appShare.workspaceId)
+              if (project) void appShare.copyAppLink(project)
+            }}>重试复制</button>
+          ) : null} />
+      ) : null}
 
       <div className="create-project-grid" aria-label="工作区列表">
         {visibleProjects.map((project) => (
           <WorkspaceCard
             project={project}
             opening={openingWorkspaceId === project.workspace_id}
+            copyingLink={appShare.copying && appShare.workspaceId === project.workspace_id}
+            appSharePending={appShare.copying}
             onOpen={(item) => void openWorkspace(item)}
+            onCopyLink={(item) => void appShare.copyAppLink(item)}
             onTakeOffline={openOfflineDialog}
             onRename={openRenameDialog}
             onDelete={openDeleteDialog}

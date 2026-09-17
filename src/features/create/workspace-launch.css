@@ -1,0 +1,44 @@
+.create-work-menu-popover button:disabled {
+  opacity: .6;
+  cursor: wait;
+}
+
+.create-work-cover-actions {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: calc(100% - 32px);
+  max-width: 280px;
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(-50%, -50%) scale(.96);
+  transition: opacity 160ms ease, transform 180ms ease;
+}
+
+.create-work-open:hover .create-work-cover-actions,
+.create-work-open:focus-visible .create-work-cover-actions,
+.create-work-cover-actions:focus-within,
+.create-work-cover-actions.is-loading {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translate(-50%, -50%) scale(1);
+}
+
+@media (hover: none), (pointer: coarse) {
+  .create-work-cover-actions {
+    opacity: 1;
+    pointer-events: auto;
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+.create-work-launch-spinner { animation: create-work-launch-spin 1s linear infinite; }
+@keyframes create-work-launch-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .create-work-cover-actions { transition: none; }
+  .create-work-launch-spinner { animation: none; }
+}

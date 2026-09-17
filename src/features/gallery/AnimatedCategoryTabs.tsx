@@ -19,9 +19,11 @@ type AnimatedCategoryTabsProps = {
   onChange: (channel: string) => void
 }
 
+const DESIGN_CHANNELS = new Set(['应用美学', '设计美学'])
+
 const ILLUSTRATED_CHANNELS = new Set([
   '推荐',
-  '设计美学',
+  ...DESIGN_CHANNELS,
   '游戏',
   'AI应用',
   '个人主页',
@@ -156,9 +158,9 @@ export function AnimatedCategoryTabs({
   }, { dependencies: [activeChannel], scope: rootRef, revertOnUpdate: true })
 
   useGSAP(() => {
-    if (activeChannel !== '设计美学') return undefined
+    if (!DESIGN_CHANNELS.has(activeChannel)) return undefined
 
-    const designButton = buttonRefs.current.get('设计美学')
+    const designButton = buttonRefs.current.get(activeChannel)
     if (!designButton) return undefined
 
     const canvas = designButton.querySelector<SVGSVGElement>('[data-design-canvas]')
@@ -652,7 +654,7 @@ export function AnimatedCategoryTabs({
         const isActive = activeChannel === channel
         const isGame = channel === '游戏'
         const isRecommendation = channel === '推荐'
-        const isDesign = channel === '设计美学'
+        const isDesign = DESIGN_CHANNELS.has(channel)
         const isAi = channel === 'AI应用'
         const isProfile = channel === '个人主页'
         const isArtwork = channel === '艺术作品'

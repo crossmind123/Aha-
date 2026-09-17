@@ -1,6 +1,6 @@
 import type { AiToolGalleryTag } from '../../lib/aiWorkspaceApi'
 import { useAiToolCategories } from '../../hooks/useAiToolCategories'
-import { toUserError } from '../../lib/userError'
+import { AhaToast } from '../../AhaToast'
 
 export function AiToolCategorySelector({
   value,
@@ -18,10 +18,7 @@ export function AiToolCategorySelector({
       <legend>分类</legend>
       {directory.loading ? <p className="ai-publish-directory-state">正在读取分类</p> : null}
       {directory.error ? (
-        <p className="ai-publish-directory-state is-error">
-          <span>{toUserError(directory.error).message}</span>
-          <button type="button" onClick={directory.retry}>重试</button>
-        </p>
+        <AhaToast kind="error" error={directory.error} actions={<button type="button" disabled={disabled} onClick={directory.retry}>重试</button>} />
       ) : null}
       <div role="radiogroup" aria-label="AI 应用分类">
         {directory.categories.map((option) => {

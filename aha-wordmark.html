@@ -1,0 +1,310 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Aha！黑白文字 Logo</title>
+    <style>
+      :root {
+        color: #111;
+        background: #ececec;
+        font-family: "Bahnschrift Light", "Bahnschrift", "Microsoft YaHei UI", system-ui, sans-serif;
+        font-synthesis: none;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        min-width: 320px;
+        min-height: 100%;
+        margin: 0;
+      }
+
+      body {
+        padding: clamp(28px, 5vw, 72px);
+        background:
+          radial-gradient(circle at 12% 8%, rgba(255, 255, 255, 0.95), transparent 28%),
+          #e9e9e9;
+      }
+
+      .page {
+        width: min(1180px, 100%);
+        margin: 0 auto;
+      }
+
+      .page-header {
+        margin-bottom: clamp(28px, 4vw, 48px);
+      }
+
+      .page-header h1,
+      .page-header p {
+        margin: 0;
+      }
+
+      .page-header h1 {
+        font-size: clamp(24px, 3vw, 38px);
+        font-weight: 720;
+        letter-spacing: -0.04em;
+      }
+
+      .page-header p {
+        margin-top: 10px;
+        color: #666;
+        font-size: 14px;
+      }
+
+      .logo-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: clamp(18px, 2.5vw, 30px);
+      }
+
+      .logo-option {
+        overflow: hidden;
+        border: 1px solid #cecece;
+        border-radius: 28px;
+        background: #fff;
+        box-shadow: 0 14px 40px rgba(0, 0, 0, 0.055);
+      }
+
+      .logo-preview {
+        min-height: clamp(190px, 24vw, 285px);
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+      }
+
+      .logo-side {
+        min-width: 0;
+        display: grid;
+        place-items: center;
+        padding: clamp(20px, 3vw, 38px);
+        overflow: hidden;
+      }
+
+      .logo-side.is-light {
+        --paper: #fff;
+        --ink: #050505;
+        color: #050505;
+        background: #fff;
+      }
+
+      .logo-side.is-dark {
+        --paper: #050505;
+        --ink: #fff;
+        color: #fff;
+        background: #050505;
+      }
+
+      .wordmark {
+        display: inline-flex;
+        align-items: baseline;
+        color: currentColor;
+        font-size: clamp(48px, 6.4vw, 88px);
+        line-height: 0.9;
+        white-space: nowrap;
+        text-rendering: geometricPrecision;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      .wordmark .glyph,
+      .wordmark .bang {
+        display: inline-block;
+      }
+
+      .option-meta {
+        min-height: 74px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        padding: 16px 20px;
+        border-top: 1px solid #e2e2e2;
+        background: #fafafa;
+      }
+
+      .option-meta strong {
+        font-size: 15px;
+        font-weight: 650;
+      }
+
+      .option-meta span {
+        color: #777;
+        font-size: 12px;
+        text-align: right;
+      }
+
+      .mark-soft {
+        font-family: "Arial Rounded MT Bold", "Trebuchet MS", sans-serif;
+        font-weight: 900;
+        letter-spacing: -0.105em;
+      }
+
+      .mark-soft .bang {
+        margin-left: 0.09em;
+        transform: scale(0.88) translateY(-0.035em);
+      }
+
+      .mark-bauhaus {
+        font-family: "Bauhaus 93", "Arial Rounded MT Bold", sans-serif;
+        font-weight: 900;
+        letter-spacing: -0.115em;
+      }
+
+      .mark-bauhaus .bang {
+        margin-left: 0.11em;
+        transform: rotate(7deg) translateY(-0.025em);
+      }
+
+      .mark-candy {
+        font-family: "Cooper Black", "Arial Rounded MT Bold", Georgia, serif;
+        font-weight: 900;
+        letter-spacing: -0.105em;
+      }
+
+      .mark-candy .glyph:nth-child(1) {
+        transform: rotate(-3deg) translateY(0.01em);
+      }
+
+      .mark-candy .glyph:nth-child(2) {
+        transform: translateY(-0.025em);
+      }
+
+      .mark-candy .glyph:nth-child(3) {
+        transform: rotate(2deg) translateY(0.012em);
+      }
+
+      .mark-candy .bang {
+        margin-left: 0.055em;
+        transform: rotate(5deg) translateY(-0.02em);
+      }
+
+      .mark-berlin {
+        align-items: center;
+        font-family: "Berlin Sans FB Demi", "Arial Rounded MT Bold", sans-serif;
+        font-weight: 900;
+        letter-spacing: -0.095em;
+      }
+
+      .mark-berlin .bang {
+        width: 0.72em;
+        height: 0.72em;
+        display: inline-grid;
+        place-items: center;
+        margin-left: 0.16em;
+        border-radius: 50%;
+        color: var(--paper);
+        background: var(--ink);
+        font-size: 0.68em;
+        line-height: 1;
+        letter-spacing: 0;
+        transform: translateY(-0.02em);
+      }
+
+      .mark-youyuan {
+        font-family: "YouYuan", "幼圆", "Arial Rounded MT Bold", sans-serif;
+        font-weight: 900;
+        letter-spacing: -0.085em;
+        -webkit-text-stroke: 0.04em currentColor;
+        paint-order: stroke fill;
+      }
+
+      .mark-youyuan .bang {
+        margin-left: 0.09em;
+        transform: scale(0.9) translateY(-0.02em);
+      }
+
+      .mark-tutorial {
+        font-family: "Bahnschrift", "Bahnschrift Light", sans-serif;
+        font-weight: 780;
+        font-stretch: semi-expanded;
+        letter-spacing: -0.09em;
+        -webkit-text-stroke: 0.014em currentColor;
+        paint-order: stroke fill;
+      }
+
+      .mark-tutorial .bang {
+        margin-left: 0.12em;
+        transform: scaleX(1.12) translateY(-0.025em);
+      }
+
+      @media (max-width: 760px) {
+        body {
+          padding: 22px 14px 40px;
+        }
+
+        .logo-grid {
+          grid-template-columns: 1fr;
+        }
+
+        .logo-preview {
+          min-height: 210px;
+        }
+
+        .wordmark {
+          font-size: clamp(42px, 13vw, 74px);
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="page">
+      <header class="page-header">
+        <h1>Aha！黑白文字 Logo</h1>
+        <p>六种圆润粗体方向 · 每版同时查看黑底与白底效果</p>
+      </header>
+
+      <section class="logo-grid" aria-label="Aha 文字 Logo 方案">
+        <article class="logo-option">
+          <div class="logo-preview">
+            <div class="logo-side is-light"><div class="wordmark mark-soft"><span class="glyph">A</span><span class="glyph">h</span><span class="glyph">a</span><span class="bang">!</span></div></div>
+            <div class="logo-side is-dark"><div class="wordmark mark-soft"><span class="glyph">A</span><span class="glyph">h</span><span class="glyph">a</span><span class="bang">!</span></div></div>
+          </div>
+          <footer class="option-meta"><strong>01 · 经典圆体</strong><span>亲和、清晰、适合主 Logo</span></footer>
+        </article>
+
+        <article class="logo-option">
+          <div class="logo-preview">
+            <div class="logo-side is-light"><div class="wordmark mark-bauhaus"><span class="glyph">A</span><span class="glyph">h</span><span class="glyph">a</span><span class="bang">!</span></div></div>
+            <div class="logo-side is-dark"><div class="wordmark mark-bauhaus"><span class="glyph">A</span><span class="glyph">h</span><span class="glyph">a</span><span class="bang">!</span></div></div>
+          </div>
+          <footer class="option-meta"><strong>02 · 包豪斯圆体</strong><span>几何、醒目、感叹号有动势</span></footer>
+        </article>
+
+        <article class="logo-option">
+          <div class="logo-preview">
+            <div class="logo-side is-light"><div class="wordmark mark-candy"><span class="glyph">A</span><span class="glyph">h</span><span class="glyph">a</span><span class="bang">!</span></div></div>
+            <div class="logo-side is-dark"><div class="wordmark mark-candy"><span class="glyph">A</span><span class="glyph">h</span><span class="glyph">a</span><span class="bang">!</span></div></div>
+          </div>
+          <footer class="option-meta"><strong>03 · 软糖圆体</strong><span>字母有节奏、亲和、有记忆点</span></footer>
+        </article>
+
+        <article class="logo-option">
+          <div class="logo-preview">
+            <div class="logo-side is-light"><div class="wordmark mark-berlin"><span class="glyph">Aha</span><span class="bang">!</span></div></div>
+            <div class="logo-side is-dark"><div class="wordmark mark-berlin"><span class="glyph">Aha</span><span class="bang">!</span></div></div>
+          </div>
+          <footer class="option-meta"><strong>04 · 徽章圆体</strong><span>圆点感叹号形成品牌识别符号</span></footer>
+        </article>
+
+        <article class="logo-option">
+          <div class="logo-preview">
+            <div class="logo-side is-light"><div class="wordmark mark-youyuan"><span class="glyph">Aha</span><span class="bang">!</span></div></div>
+            <div class="logo-side is-dark"><div class="wordmark mark-youyuan"><span class="glyph">Aha</span><span class="bang">!</span></div></div>
+          </div>
+          <footer class="option-meta"><strong>05 · 幼圆粗体</strong><span>最柔和、最圆润、中文环境协调</span></footer>
+        </article>
+
+        <article class="logo-option">
+          <div class="logo-preview">
+            <div class="logo-side is-light"><div class="wordmark mark-tutorial"><span class="glyph">Aha</span><span class="bang">!</span></div></div>
+            <div class="logo-side is-dark"><div class="wordmark mark-tutorial"><span class="glyph">Aha</span><span class="bang">!</span></div></div>
+          </div>
+          <footer class="option-meta"><strong>06 · 教程现代体</strong><span>教程同款字体、加粗后更像品牌字标</span></footer>
+        </article>
+      </section>
+    </main>
+  </body>
+</html>

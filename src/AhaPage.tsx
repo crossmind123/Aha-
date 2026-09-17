@@ -816,9 +816,7 @@ export function AhaPage({ showNotice }: { showNotice?: (notice: string | UserErr
     }
     return (
       <section className="activity-page" aria-label="活动页">
-        <section className="activity-state" aria-label="活动加载失败">
-          <span>{error ? toUserError(error, '活动信息加载失败').message : '活动信息加载失败'}</span>
-        </section>
+        <AhaToast kind="error" error={error || '活动信息加载失败'} />
       </section>
     )
   }

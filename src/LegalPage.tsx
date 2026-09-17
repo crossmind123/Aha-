@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type MouseEvent } from 'react'
 import { ArrowLeft } from 'lucide-react'
 import { SendSpinner } from './SendSpinner'
+import { AhaToast } from './AhaToast'
 import { toUserError } from './lib/userError'
 
 type LegalDoc = {
@@ -166,7 +167,7 @@ export function LegalPage() {
         </header>
         <article className="legal-document">
           {loading ? <SendSpinner className="home-boot-loader" label="正在加载文档" showLabel /> : null}
-          {error ? <p className="legal-error">{error}</p> : null}
+          {error ? <AhaToast kind="error" error={error} /> : null}
           {!loading && !error ? blocks.map((block, index) => <MarkdownBlock block={block} index={index} key={index} />) : null}
         </article>
       </section>

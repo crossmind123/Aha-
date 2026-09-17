@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Check, ChevronLeft, ChevronRight, Copy, Gift, Share2, Users, X } from 'lucide-react'
+import { Check, ChevronLeft, ChevronRight, Copy, Gift, X } from 'lucide-react'
 import {
   ACCOUNT_BALANCE_CHANGED_EVENT,
   fetchMe,
@@ -25,12 +25,16 @@ import {
 } from './lib/paymentApi'
 import { SendSpinner } from './SendSpinner'
 import { AhaToast, type AhaToastKind } from './AhaToast'
-import { UserErrorMeta } from './components/UserErrorMeta'
 import { isMobileClassDevice } from './lib/device'
 import { getApiErrorCode, getApiErrorStatus, toUserError, type UserError } from './lib/userError'
 
+import { MembershipPlans } from './features/subscription/MembershipPlans'
+import { InspirationTopUp } from './features/subscription/InspirationTopUp'
+import { InspirationIcon, SubscriptionIcon } from './features/subscription/SubscriptionIcon'
+import { clampCustomLycheeAmount, customLycheeMin, reconcileLycheeSelection, visibleTopUpProducts } from './features/subscription/subscriptionProducts'
+import './features/subscription/subscription-page.css'
+
 type PaymentStep = 'confirm' | 'qr' | 'redirecting' | 'success' | 'failed'
-type ReferralAction = 'share' | 'copy' | null
 
 type PaymentSelection =
   | { kind: 'membership'; plan: PaymentPlan }
@@ -41,9 +45,6 @@ type PaymentSelection =
       productName?: string
       productId?: string
     }
-
-const RECOMMENDED_PLAN_ID = 'PRO'
-const CUSTOM_LYCHEE_MIN_FALLBACK = 100
 
 function formatNumber(value: number) {
   return new Intl.NumberFormat('zh-CN').format(value)
@@ -56,10 +57,6 @@ function displayCreditText(text: string) {
 function formatCents(cents: number) {
   const value = cents / 100
   return `¥${Number.isInteger(value) ? value : value.toFixed(2).replace(/0+$/, '').replace(/\.$/, '')}`
-}
-
-function planCssId(planId: string) {
-  return planId.trim().toLowerCase()
 }
 
 function isMobileDevice() {
@@ -83,13 +80,6 @@ function paymentStatusText(status: PaymentOrderStatus | null | undefined) {
   if (normalized === 'FAILED') return '支付失败'
   if (normalized === 'ABNORMAL') return '订单异常，请联系管理员'
   return normalized || '等待处理'
-}
-
-function planActionText(plan: PaymentPlan) {
-  if (plan.plan_id === 'FREE') return plan.current ? '当前方案' : '免费方案'
-  if (!plan.purchasable) return '暂不可购买'
-  if (plan.current) return '再次购买'
-  return '购买会员'
 }
 
 function paymentSelectionTitle(selection: PaymentSelection) {
@@ -167,175 +157,14 @@ function redirectToLogin() {
   window.location.href = '/login'
 }
 
-function customLycheeMin(products: LycheeProductsResponse | null) {
-  return Math.max(1, products?.custom_min_lychee ?? CUSTOM_LYCHEE_MIN_FALLBACK)
-}
-
-function clampCustomLycheeAmount(value: number, products: LycheeProductsResponse | null) {
-  const min = customLycheeMin(products)
-  const max = products?.custom_max_lychee ?? Number.POSITIVE_INFINITY
-  return Math.min(max, Math.max(min, Math.floor(value)))
-}
-
-function reconcileLycheeSelection(value: number, products: LycheeProductsResponse) {
-  const purchasableProducts = products.fixed_products.filter((product) => product.purchasable)
-  const defaultProduct = purchasableProducts.find((product) => product.first_purchase_only)
-    ?? purchasableProducts[0]
-
-  if (!Number.isFinite(value) || value <= 0) {
-    return defaultProduct?.lychee_amount ?? customLycheeMin(products)
-  }
-
-  const selectedProduct = products.fixed_products.find((product) => product.lychee_amount === value)
-  if (selectedProduct) {
-    return selectedProduct.purchasable
-      ? selectedProduct.lychee_amount
-      : defaultProduct?.lychee_amount ?? customLycheeMin(products)
-  }
-
-  return clampCustomLycheeAmount(value, products)
-}
-
-function planTagline(plan: PaymentPlan) {
-  const id = plan.plan_id.toUpperCase()
-  if (id === 'FREE') return '逛逛Aha！社区作品'
-  if (id === 'STARTER') return '体验作品与创作'
-  if (id === 'PRO') return '适合创作小作品'
-  if (id === 'ADVANCED') return '深度体验Aha！社区与 vibe coding'
-  if (id === 'FLAGSHIP') return '你的想法，很值钱。适合开发盈利项目'
-  return '按你的体验和创作节奏补充额度'
-}
-
-function PlanGlyph({ planId }: { planId: string }) {
-  const id = planId.toUpperCase()
-  const gradientId = `plan-glyph-${planCssId(planId)}`
-  const shadowId = `plan-glyph-shadow-${planCssId(planId)}`
-
-  function glyph() {
-    if (id === 'FREE') {
-      return (
-        <>
-          <path d="m24 7.2 4.3 12.5L40.8 24l-12.5 4.3L24 40.8l-4.3-12.5L7.2 24l12.5-4.3Z" />
-          <circle className="plan-glyph-jewel" cx="35.8" cy="12.5" r="2.3" />
-          <circle className="plan-glyph-jewel" cx="11.8" cy="35.2" r="1.7" />
-          <path className="plan-glyph-shine" d="M22.1 13.7 24 9.1l1.8 5.2" />
-        </>
-      )
-    }
-    if (id === 'STARTER') {
-      return (
-        <>
-          <path d="M8.5 38.5v-9.2h8.2V22h7.6v-7.2h7.6V8h7.6v30.5Z" />
-          <path className="plan-glyph-line" d="m12.1 25.2 8.1-8.1 5 5L36.4 11" />
-          <path className="plan-glyph-line" d="M30.7 11h5.7v5.7" />
-          <path className="plan-glyph-shine" d="M11.6 33.4h3.1" />
-        </>
-      )
-    }
-    if (id === 'PRO') {
-      return (
-        <>
-          <path d="m24 6.8 15 8.6v17.2l-15 8.6-15-8.6V15.4Z" />
-          <path className="plan-glyph-line" d="m9 15.4 15 8.7 15-8.7M24 24.1v17.1M16.4 11.1 24 24.1l7.6-13" />
-          <path className="plan-glyph-cutout" d="m24 16.5 2.1 5.5 5.5 2.1-5.5 2.1-2.1 5.5-2.1-5.5-5.5-2.1 5.5-2.1Z" />
-          <path className="plan-glyph-shine" d="m13 16.2 3.6-2.1" />
-        </>
-      )
-    }
-    if (id === 'ADVANCED') {
-      return (
-        <>
-          <circle cx="24" cy="24" r="8.2" />
-          <ellipse className="plan-glyph-line" cx="24" cy="24" rx="18.2" ry="7.5" transform="rotate(-24 24 24)" />
-          <ellipse className="plan-glyph-line" cx="24" cy="24" rx="18.2" ry="7.5" transform="rotate(58 24 24)" />
-          <circle className="plan-glyph-jewel" cx="38.7" cy="13.7" r="2.4" />
-          <circle className="plan-glyph-jewel" cx="10.1" cy="33.7" r="1.8" />
-          <path className="plan-glyph-shine" d="M21.1 20.4c1.3-1 2.8-1.4 4.3-1.1" />
-        </>
-      )
-    }
-    return (
-      <>
-        <path d="m7.5 20.2 7.2-9.5h18.6l7.2 9.5L24 41Z" />
-        <path className="plan-glyph-line" d="m7.5 20.2 10.8.1L24 41l5.8-20.7 10.7-.1M14.7 10.7l3.6 9.6L24 10.7l5.8 9.6 3.5-9.6" />
-        <path className="plan-glyph-shine" d="m15.2 14.1 1.5 3.8" />
-        <path className="plan-glyph-line" d="M16.2 6.8 14 3.9M31.8 6.8 34 3.9M24 5V1.7" />
-      </>
-    )
-  }
-
-  return (
-    <svg className="subscription-plan-glyph" viewBox="0 0 48 48" aria-hidden="true" focusable="false">
-      <defs>
-        <linearGradient id={gradientId} x1="9" y1="7" x2="39" y2="41" gradientUnits="userSpaceOnUse">
-          <stop offset="0" stopColor="var(--plan-icon-light)" />
-          <stop offset="0.48" stopColor="var(--plan-icon-main)" />
-          <stop offset="1" stopColor="var(--plan-icon-dark)" />
-        </linearGradient>
-        <filter id={shadowId} x="-30%" y="-30%" width="160%" height="170%">
-          <feDropShadow dx="0" dy="2" stdDeviation="1.8" floodColor="var(--plan-icon-shadow)" floodOpacity=".32" />
-        </filter>
-      </defs>
-      <g className="plan-glyph-body" fill={`url(#${gradientId})`} filter={`url(#${shadowId})`}>
-        {glyph()}
-      </g>
-    </svg>
-  )
-}
-
-function PlanIcon({ planId }: { planId: string }) {
-  return (
-    <div className={`subscription-plan-icon plan-${planCssId(planId)}`}>
-      <PlanGlyph planId={planId} />
-    </div>
-  )
-}
-
-type OverviewGlyphKind = 'plan' | 'balance' | 'quota' | 'reward'
-
-function OverviewGlyph({ kind }: { kind: OverviewGlyphKind }) {
-  return (
-    <svg className="subscription-overview-glyph" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
-      {kind === 'plan' ? (
-        <>
-          <path className="overview-glyph-surface" d="M6.5 7.5h19v17h-19z" />
-          <path className="overview-glyph-line" d="M9.5 5.5v4M22.5 5.5v4M6.5 11.5h19v13h-19z" />
-          <path className="overview-glyph-line" d="m11.2 18 3 3 6.7-7" />
-        </>
-      ) : null}
-      {kind === 'balance' ? (
-        <>
-          <ellipse className="overview-glyph-surface" cx="15" cy="10" rx="8.5" ry="4" />
-          <path className="overview-glyph-line" d="M6.5 10v6c0 2.2 3.8 4 8.5 4s8.5-1.8 8.5-4v-6M6.5 16v6c0 2.2 3.8 4 8.5 4 2.3 0 4.4-.4 5.9-1.2" />
-          <ellipse className="overview-glyph-line" cx="15" cy="10" rx="8.5" ry="4" />
-          <path className="overview-glyph-line" d="m25.5 18 .9 2.3 2.3.9-2.3.9-.9 2.3-.9-2.3-2.3-.9 2.3-.9Z" />
-        </>
-      ) : null}
-      {kind === 'quota' ? (
-        <>
-          <circle className="overview-glyph-surface" cx="16" cy="16" r="10" />
-          <path className="overview-glyph-line" d="M7.6 21.4A10 10 0 1 1 24.4 21" />
-          <path className="overview-glyph-line" d="m17.4 8.8-5 8h3.9l-1.7 6.4 5.2-8h-4Z" />
-        </>
-      ) : null}
-      {kind === 'reward' ? (
-        <>
-          <path className="overview-glyph-surface" d="M6.5 13h19v13h-19z" />
-          <path className="overview-glyph-line" d="M6.5 13h19v13h-19zM16 13v13M5 10h22v5H5z" />
-          <path className="overview-glyph-line" d="M16 10H9.8c-2.5 0-3.3-3.3-1.1-4.5C11.4 4 14.3 7.4 16 10Zm0 0h6.2c2.5 0 3.3-3.3 1.1-4.5C20.6 4 17.7 7.4 16 10Z" />
-        </>
-      ) : null}
-    </svg>
-  )
-}
-
 export function SubscriptionPage() {
+  const [activeTab, setActiveTab] = useState<'plans' | 'topup'>('plans')
   const [user, setUser] = useState<UserMe | null>(null)
   const [plansData, setPlansData] = useState<PaymentPlansResponse | null>(null)
   const [lycheeProducts, setLycheeProducts] = useState<LycheeProductsResponse | null>(null)
   const [referral, setReferral] = useState<ReferralInfo | null>(null)
   const [referralLoading, setReferralLoading] = useState(true)
-  const [referralAction, setReferralAction] = useState<ReferralAction>(null)
+  const [referralCopying, setReferralCopying] = useState(false)
   const [referralCopied, setReferralCopied] = useState(false)
   const [loadingData, setLoadingData] = useState(true)
   const [loadError, setLoadError] = useState<string | UserError>('')
@@ -407,7 +236,7 @@ export function SubscriptionPage() {
   }, [])
 
   const plans = plansData?.plans ?? []
-  const fixedProducts = lycheeProducts?.fixed_products ?? []
+  const fixedProducts = visibleTopUpProducts(lycheeProducts)
   const currentPlanId = plansData?.membership?.plan_id ?? ''
   const currentPlan = useMemo(() => (
     plans.find((plan) => plan.plan_id === currentPlanId) ?? plans.find((plan) => plan.current) ?? null
@@ -415,13 +244,8 @@ export function SubscriptionPage() {
   const currentPlanName = plansData?.membership?.name || currentPlan?.name || '免费版'
   const lycheeBalance = plansData?.lychee_count ?? user?.lychee_count ?? 0
   const todaySignin = plansData?.membership?.daily_reward_amount ?? currentPlan?.daily_reward ?? 0
-  const displayUserName = user?.display_name?.trim() || 'Aha！灵光一现用户'
   const expiresAt = plansData?.membership?.expires_at
   const expiresText = expiresAt ? new Date(expiresAt).toLocaleDateString('zh-CN') : '长期有效'
-  const currentPlanBaseLychee = currentPlan?.base_lychee ?? 0
-  const quotaPercent = currentPlanBaseLychee > 0
-    ? Math.min(100, Math.round((lycheeBalance / currentPlanBaseLychee) * 100))
-    : lycheeBalance > 0 ? 100 : 0
   const payConfigured = plansData?.wechat_pay_configured ?? false
   const customAmountRaw = customInput ? Number(customInput) : customLychee
   const customAmountCents = Math.ceil(customAmountRaw * (lycheeProducts?.cent_per_lychee ?? 1))
@@ -497,12 +321,12 @@ export function SubscriptionPage() {
     }, 2200)
   }
 
-  async function copyReferralLink(preloadedReferral?: ReferralInfo, manageAction = true) {
-    if (manageAction && referralAction) return false
-    if (manageAction) setReferralAction('copy')
-    const nextReferral = preloadedReferral ?? await ensureReferralInfo()
+  async function copyReferralLink() {
+    if (referralCopying) return false
+    setReferralCopying(true)
+    const nextReferral = await ensureReferralInfo()
     if (!nextReferral?.inviteUrl) {
-      if (manageAction) setReferralAction(null)
+      setReferralCopying(false)
       return false
     }
     try {
@@ -520,37 +344,7 @@ export function SubscriptionPage() {
       showToast('复制失败，请稍后再试', 'error')
       return false
     } finally {
-      if (manageAction) setReferralAction(null)
-    }
-  }
-
-  async function shareReferral() {
-    if (referralAction) return
-    setReferralAction('share')
-    try {
-      const nextReferral = await ensureReferralInfo()
-      if (!nextReferral?.inviteUrl) return
-      if (typeof navigator.share !== 'function') {
-        await copyReferralLink(nextReferral, false)
-        return
-      }
-      await navigator.share({
-        title: 'Aha！灵光一现',
-        text: `邀请好友，双方各得 ${formatNumber(nextReferral.rewardLycheePerUser)} 灵感`,
-        url: nextReferral.inviteUrl,
-      })
-      showToast('邀请已分享')
-      void recordAnalyticsEvent({
-        eventName: 'REFERRAL_LINK_SHARED',
-        pageKey: 'my_referral',
-        source: 'system_share',
-      }).catch(() => undefined)
-    } catch (error) {
-      if (error instanceof DOMException && error.name === 'AbortError') return
-      const nextReferral = referral?.inviteUrl ? referral : await ensureReferralInfo()
-      if (nextReferral) await copyReferralLink(nextReferral, false)
-    } finally {
-      setReferralAction(null)
+      setReferralCopying(false)
     }
   }
 
@@ -572,6 +366,10 @@ export function SubscriptionPage() {
     amountText: string,
     options: { custom?: boolean; product?: LycheeProduct } = {},
   ) {
+    if (!Number.isFinite(lycheeAmount) || lycheeAmount <= 0) {
+      showToast('请选择充值档位或输入数量')
+      return
+    }
     if (!getToken()) {
       redirectToLogin()
       return
@@ -745,234 +543,87 @@ export function SubscriptionPage() {
   }, [activeOrder?.order_id, loadAccountAndPaymentData, paymentStep])
 
   return (
-    <main className="subscription-page">
+    <main className="subscription-page subscription-redesign">
       {toast ? <AhaToast kind={toast.kind} error={toast.error} /> : null}
       <a className="subscription-brand" href="/" aria-label="回到主页">
         <img className="brand-logo" src="/aha-logo-horizontal.svg" alt="Aha！灵光一现" />
       </a>
       <button className="account-back subscription-route-back" type="button" onClick={goBack} aria-label="返回">
-        <ChevronLeft size={22} />
+        <SubscriptionIcon icon={ChevronLeft} size={22} />
         <strong>返回</strong>
-        <span className="account-back-divider" aria-hidden="true" />
-        <em>会员与灵感</em>
       </button>
 
-      <section className="subscription-shell">
-        <header className="subscription-page-head">
-          <div>
-            <h1>会员与灵感</h1>
-            <nav className="subscription-tabs" aria-label="会员页面状态">
-              <button type="button" className="is-active">一次性购买</button>
-            </nav>
-          </div>
-        </header>
-
-        {loadError ? <AhaToast kind="error" variant="inline" error={loadError} /> : null}
+      <section className="membership-shell" aria-label="会员与灵感">
+        {loadError ? (
+          <AhaToast kind="error" error={loadError} actions={
+            <button type="button" onClick={() => getToken() ? void loadAccountAndPaymentData() : redirectToLogin()}>
+              {getToken() ? '重新加载' : '去登录'}
+            </button>
+          } />
+        ) : null}
         {plansData && !payConfigured ? <AhaToast kind="error" variant="inline">支付暂不可用</AhaToast> : null}
         {loadingData ? <SendSpinner className="subscription-loading" label="正在读取账户" showLabel /> : null}
 
-        <div className="subscription-account-panel">
-        <section className="subscription-overview-card" aria-label="当前会员">
-          <div className="subscription-overview-plan">
-            <span className="subscription-overview-icon is-plan"><OverviewGlyph kind="plan" /></span>
-            <div className="subscription-overview-copy">
-              <span>当前套餐</span>
-              <strong>{currentPlanName}</strong>
-              <em>有效期至 {expiresText}</em>
-            </div>
+        <section className="membership-account" aria-label="当前账户" aria-busy={loadingData}>
+          <div className="membership-balance">
+            <span className="membership-balance-icon"><InspirationIcon size={27} /></span>
+            <div><span>我的余额</span><strong className="aha-inspiration-number">{plansData && !loadError ? formatNumber(lycheeBalance) : '—'}</strong></div>
           </div>
-          <div className="subscription-overview-balance">
-            <span className="subscription-overview-icon is-balance"><OverviewGlyph kind="balance" /></span>
-            <div className="subscription-overview-copy">
-              <span>我的灵感余额</span>
-              <strong className="aha-inspiration-number">{formatNumber(lycheeBalance)}</strong>
-            </div>
-          </div>
-          <div className="subscription-overview-quota">
-            <span className="subscription-overview-icon is-quota"><OverviewGlyph kind="quota" /></span>
-            <div className="subscription-overview-copy">
-              <span>套餐基础灵感</span>
-              <strong className="aha-inspiration-number">{currentPlanBaseLychee > 0 ? formatNumber(currentPlanBaseLychee) : '-'}</strong>
-              <em>
-                {currentPlanBaseLychee > 0 ? <>本次会员发放 <span className="aha-inspiration-number">{formatNumber(currentPlanBaseLychee)}</span></> : '基础权益'}
-              </em>
-              <div className="subscription-overview-line" aria-hidden="true">
-                <span style={{ width: `${quotaPercent}%` }} />
-              </div>
-            </div>
-          </div>
-          <div className="subscription-overview-reward">
-            <span className="subscription-overview-icon is-reward"><OverviewGlyph kind="reward" /></span>
-            <div className="subscription-overview-copy">
-              <span>每日登录奖励</span>
-              <strong className="aha-inspiration-number">+{formatNumber(todaySignin)}</strong>
-              <em>已连续签到 7 天</em>
-            </div>
-          </div>
+          <div className="membership-current"><span>当前会员</span><strong>{plansData && !loadError ? currentPlanName : '—'}</strong></div>
+          <span className="membership-expiry">{plansData && !loadError ? (expiresAt ? `有效期至 ${expiresText}` : expiresText) : '账户信息待更新'}</span>
+          <div className="membership-reward"><span>每日登录</span><strong className="aha-inspiration-number">{plansData && !loadError ? `+${formatNumber(todaySignin)}` : '—'}</strong><InspirationIcon /></div>
         </section>
 
-        <section className="subscription-referral-card" aria-label="好友邀请">
-          <div className="subscription-referral-main">
-            <span className="subscription-referral-icon"><Gift size={24} /></span>
-            <div>
-              <span>好友邀请</span>
-              <h2>邀请好友，双方各得 <span className="aha-inspiration-number">{formatNumber(referral?.rewardLycheePerUser ?? 500)}</span> 灵感</h2>
-              <p>把专属链接分享给朋友，对方完成注册后奖励会自动到账。</p>
-            </div>
+        <div className="membership-catalog-heading">
+          <div className="membership-tabs" role="tablist" aria-label="购买类型">
+            {(['plans', 'topup'] as const).map((tab, index) => (
+              <button key={tab} type="button" role="tab" id={`membership-tab-${tab}`}
+                aria-controls={`membership-panel-${tab}`} aria-selected={activeTab === tab} tabIndex={activeTab === tab ? 0 : -1}
+                onClick={() => setActiveTab(tab)} onKeyDown={(event) => {
+                  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
+                  event.preventDefault()
+                  const nextIndex = event.key === 'Home' ? 0 : event.key === 'End' ? 1 : 1 - index
+                  setActiveTab(nextIndex === 0 ? 'plans' : 'topup')
+                  event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[nextIndex]?.focus()
+                }}>
+                {tab === 'plans' ? '会员套餐' : '灵感充值'}
+              </button>
+            ))}
           </div>
-          <div className="subscription-referral-stats" aria-label="邀请统计">
-            <span><Users size={17} /><em>成功邀请</em><strong>{formatNumber(referral?.successfulInviteCount ?? 0)}</strong></span>
-            <span><img src="/inspiration.svg" alt="" aria-hidden="true" /><em>累计奖励</em><strong className="aha-inspiration-number">{formatNumber(referral?.totalEarnedLychee ?? 0)}</strong></span>
-          </div>
-          <div className="subscription-referral-actions">
-            <button type="button" onClick={() => void shareReferral()} disabled={referralLoading || referralAction !== null}>
-              <Share2 size={17} />
-              <span>{referralLoading ? '正在准备' : referralAction === 'share' ? '正在打开' : '分享邀请'}</span>
-            </button>
-            <button type="button" onClick={() => void copyReferralLink()} disabled={referralLoading || referralAction !== null}>
-              {referralCopied ? <Check size={17} /> : <Copy size={17} />}
-              <span>{referralAction === 'copy' ? '复制中' : referralCopied ? '已复制' : '复制链接'}</span>
-            </button>
-          </div>
-        </section>
+          <p>{activeTab === 'plans' ? '付费会员一次性购买 · 有效期30天' : '充值灵感 · 永久有效'}</p>
         </div>
 
-        <section className="subscription-plans-section" aria-label="选择会员方案">
-          <div className="subscription-section-head">
-            <div>
-              <h2>选择一次性会员</h2>
-            </div>
-          </div>
-
-          <div className="subscription-plan-grid">
-            {plans.length ? plans.map((plan) => {
-              const active = plan.current
-              const showRecommended = plan.plan_id === RECOMMENDED_PLAN_ID && currentPlanId !== RECOMMENDED_PLAN_ID
-              const disabled = !payConfigured || plan.plan_id === 'FREE' || !plan.purchasable
-              const grantLychee = plan.base_lychee
-              return (
-                <article className={`subscription-plan-card plan-${planCssId(plan.plan_id)} ${showRecommended ? 'is-recommended' : ''} ${active ? 'is-current' : ''}`} key={plan.plan_id}>
-                  {showRecommended ? <span className="subscription-plan-badge">推荐</span> : null}
-                  <PlanIcon planId={plan.plan_id} />
-                  <div className="subscription-plan-title">
-                    <h3>{plan.name}</h3>
-                  </div>
-                  <p className="subscription-plan-tagline">{planTagline(plan)}</p>
-                  <div className="subscription-price">
-                    {plan.plan_id === 'FREE' || plan.price_cents <= 0 ? (
-                      <strong>¥0</strong>
-                    ) : (
-                      <>
-                        <strong>{formatCents(plan.price_cents)}</strong>
-                        <span>/ 30 天</span>
-                      </>
-                    )}
-                  </div>
-                  <dl>
-                    <div>
-                      <dt>基础灵感</dt>
-                      <dd className="aha-inspiration-number">{plan.base_lychee > 0 ? formatNumber(plan.base_lychee) : '0'}</dd>
-                    </div>
-                    <div>
-                      <dt>每日登录奖励</dt>
-                      <dd className="aha-inspiration-number">{formatNumber(plan.daily_reward)}</dd>
-                    </div>
-                    <div>
-                      <dt>本次发放</dt>
-                      <dd className="aha-inspiration-number">{grantLychee > 0 ? formatNumber(grantLychee) : '0'}</dd>
-                    </div>
-                  </dl>
-                  {plan.plan_id !== 'FREE' && plan.unavailable_reason ? <p className="subscription-plan-reason">{displayCreditText(plan.unavailable_reason)}</p> : null}
-                  <button type="button" disabled={disabled} onClick={() => openPlanOrder(plan)}>
-                    {planActionText(plan)}
-                  </button>
-                </article>
-              )
-            }) : (
-              <div className="subscription-inline-state">
-                {loadingData ? '正在读取套餐' : '暂无可用套餐'}
-              </div>
-            )}
-          </div>
+        <section id="membership-panel-plans" role="tabpanel" aria-labelledby="membership-tab-plans" hidden={activeTab !== 'plans'} tabIndex={0}>
+          <MembershipPlans plans={plans} currentPlanId={currentPlanId} loading={loadingData}
+            payConfigured={payConfigured && !loadError && !loadingData} onSelect={openPlanOrder} />
+        </section>
+        <section id="membership-panel-topup" role="tabpanel" aria-labelledby="membership-tab-topup" hidden={activeTab !== 'topup'} tabIndex={0}>
+          <InspirationTopUp products={lycheeProducts} loading={loadingData} payConfigured={payConfigured && !loadError && !loadingData}
+            customInput={customInput} selectedAmount={customLychee} amountText={selectedLycheeAmountText} unavailableReason={selectedProductUnavailableReason}
+            onSelectProduct={(product) => { setCustomLychee(product.lychee_amount); setCustomInput('') }}
+            onCustomInput={(value) => { setCustomInput(value); setCustomLychee(value ? Number(value) : 0) }}
+            onPurchase={() => openLycheeOrder(customAmountRaw, selectedLycheeAmountText, { custom: Boolean(customInput), product: matchingFixedProduct })} />
         </section>
 
-        <section className="subscription-custom-buy" aria-label="购买灵感">
-          <div className="subscription-custom-panel">
-            <div className="subscription-custom-options">
-              {fixedProducts.length ? fixedProducts.map((product) => (
-                <button
-                  type="button"
-                  className={[
-                    !customInput && customLychee === product.lychee_amount ? 'is-active' : '',
-                    product.first_purchase_only ? 'is-newcomer' : '',
-                  ].filter(Boolean).join(' ')}
-                  key={`${product.name}-${product.lychee_amount}`}
-                  onClick={() => {
-                    setCustomLychee(product.lychee_amount)
-                    setCustomInput('')
-                  }}
-                  disabled={!payConfigured || !product.purchasable}
-                  title={!product.purchasable ? product.unavailable_reason || '该商品暂不可购买' : undefined}
-                >
-                  <img src="/inspiration.svg" alt="" aria-hidden="true" />
-                  <span className="subscription-custom-product-copy">
-                    <span className="subscription-custom-product-heading">
-                      <strong className="subscription-custom-product-name">{product.name}</strong>
-                    </span>
-                    <span className="subscription-custom-product">
-                      <strong className="subscription-custom-number aha-inspiration-number">{formatNumber(product.lychee_amount)}</strong>
-                      <span>灵感</span>
-                    </span>
-                    {!product.purchasable && product.unavailable_reason ? (
-                      <small className="subscription-custom-product-reason">{product.unavailable_reason}</small>
-                    ) : null}
-                  </span>
-                  <em>{displayCreditText(product.amount_text)}</em>
-                </button>
-              )) : (
-                <span className="subscription-inline-state">正在读取充值档位</span>
-              )}
-            </div>
-            {lycheeProducts?.custom_enabled ? (
-              <div className="subscription-custom-summary">
-                <label className="subscription-custom-field">
-                  <span>自定义数量</span>
-                  <div className="subscription-custom-input-wrap">
-                    <input
-                      className="aha-inspiration-number"
-                      inputMode="numeric"
-                      value={customInput}
-                      placeholder={customMax ? `输入 ${customMin}-${customMax} 的整数` : `输入不少于 ${customMin} 的整数`}
-                      onChange={(event) => {
-                        const digits = event.currentTarget.value.replace(/\D/g, '').slice(0, 8)
-                        setCustomInput(digits)
-                        if (digits) setCustomLychee(Number(digits))
-                      }}
-                    />
-                    <em>灵感</em>
-                  </div>
-                </label>
-                <div className="subscription-custom-summary-copy">
-                  <span>应付金额</span>
-                  <strong>{selectedLycheeAmountText}</strong>
-                  {selectedProductUnavailableReason ? <small>{selectedProductUnavailableReason}</small> : null}
-                </div>
-                <button
-                  type="button"
-                  onClick={() => openLycheeOrder(customAmountRaw, selectedLycheeAmountText, {
-                    custom: Boolean(customInput),
-                    product: matchingFixedProduct,
-                  })}
-                  disabled={!payConfigured || Boolean(selectedProductUnavailableReason)}
-                >
-                  {selectedProductUnavailableReason ? '不可购买' : '购买灵感'}
-                </button>
-              </div>
-            ) : null}
+        <section className="membership-referral" aria-label="好友邀请">
+          <span className="membership-referral-icon"><SubscriptionIcon icon={Gift} size={27} strokeWidth={1.6} motion="swing" /></span>
+          <div className="membership-referral-copy">
+            <h2>{referral ? <>邀请好友，双方各得 <span className="aha-inspiration-number">{formatNumber(referral.rewardLycheePerUser)}</span> <InspirationIcon /></> : '邀请好友，一起收获灵感'}</h2>
+            <p>好友完成注册后，奖励自动到账。</p>
+            <details className="membership-referral-details">
+              <summary>邀请记录</summary>
+              <p>{referral ? <>成功邀请 {formatNumber(referral.successfulInviteCount)} 人 · 累计奖励 <span className="aha-inspiration-number">{formatNumber(referral.totalEarnedLychee)}</span> <InspirationIcon size={14} /></> : '暂未获取邀请记录'}</p>
+            </details>
+          </div>
+          <div className="membership-referral-actions">
+            <button type="button" onClick={() => void copyReferralLink()} disabled={referralLoading || referralCopying}>
+              <SubscriptionIcon icon={referralCopied ? Check : Copy} size={16} motion={referralCopied ? 'check' : 'nudge'} />
+              {referralCopying ? '复制中' : referralCopied ? '已复制' : '复制链接'}
+            </button>
           </div>
         </section>
-
       </section>
+
 
       {selection ? (
         <PaymentDialog
@@ -1023,16 +674,16 @@ function PaymentDialog({
             <span>微信支付</span>
             <h2>{step === 'success' ? '购买成功' : step === 'failed' ? '支付未完成' : '确认订单'}</h2>
           </div>
-          <button type="button" onClick={close} aria-label="关闭支付弹窗"><X size={20} /></button>
+          <button type="button" onClick={close} aria-label="关闭支付弹窗"><SubscriptionIcon icon={X} size={20} /></button>
         </header>
 
         {step === 'success' ? (
           <div className="subscription-payment-success">
-            <span><Check size={30} /></span>
+            <span><SubscriptionIcon icon={Check} size={30} motion="check" /></span>
             <strong>权益已更新</strong>
             <p>
               {selection.kind === 'lychee'
-                ? <>已到账 <span className="aha-inspiration-number">{formatNumber(grantLychee)}</span> 永久灵感，账户余额已刷新。</>
+                ? <>已到账 <span className="aha-inspiration-number">{formatNumber(grantLychee)}</span> <InspirationIcon />，永久有效，账户余额已刷新。</>
                 : '订单已支付成功，会员状态和灵感余额已刷新。'}
             </p>
             <button type="button" onClick={close}>完成</button>
@@ -1042,19 +693,19 @@ function PaymentDialog({
             <div className="subscription-order-card">
               <div>
                 <span>订单内容</span>
-                <strong>{title}</strong>
+                <strong>{selection.kind === 'lychee' && !selection.productName && !activeOrder?.plan_name ? <>购买 <span className="aha-inspiration-number">{formatNumber(selection.lycheeAmount)}</span> <InspirationIcon /></> : title}</strong>
               </div>
               <em>{amountText}</em>
             </div>
 
             {selection.kind === 'membership' ? (
               <ul className="subscription-order-list">
-                <li>本次将发放 <span className="subscription-serif-number aha-inspiration-number">{formatNumber(grantLychee)}</span> 灵感</li>
-                <li>会员有效期内每日登录领取 <span className="subscription-serif-number aha-inspiration-number">{formatNumber(selection.plan.daily_reward)}</span> 灵感，当日有效</li>
+                <li>本次将发放 <span className="subscription-serif-number aha-inspiration-number">{formatNumber(grantLychee)}</span> <InspirationIcon /></li>
+                <li>会员有效期内每日登录领取 <span className="subscription-serif-number aha-inspiration-number">{formatNumber(selection.plan.daily_reward)}</span> <InspirationIcon />，当日有效</li>
               </ul>
             ) : (
               <ul className="subscription-order-list">
-                <li>支付成功后增加 <span className="subscription-serif-number aha-inspiration-number">{formatNumber(selection.lycheeAmount)}</span> 灵感</li>
+                <li>支付成功后增加 <span className="subscription-serif-number aha-inspiration-number">{formatNumber(selection.lycheeAmount)}</span> <InspirationIcon /></li>
                 <li>充值灵感为永久余额，不会过期</li>
                 <li>充值不会改变会员等级和到期时间</li>
               </ul>
@@ -1085,10 +736,7 @@ function PaymentDialog({
             ) : null}
 
             {normalizedPaymentError ? (
-              <div className="subscription-payment-error">
-                <span>{normalizedPaymentError.message}</span>
-                <UserErrorMeta errorId={normalizedPaymentError.errorId} />
-              </div>
+              <AhaToast kind="error" error={normalizedPaymentError} />
             ) : null}
 
             <footer>
@@ -1107,7 +755,7 @@ function PaymentDialog({
               {step === 'confirm' || step === 'failed' ? (
                 <button type="button" onClick={startPayment} disabled={!paidAgreementAccepted || creating}>
                   {creating ? '正在创建订单' : step === 'failed' ? '重新支付' : '微信支付'}
-                  <ChevronRight size={18} />
+                  <SubscriptionIcon icon={ChevronRight} size={18} />
                 </button>
               ) : (
                 <button type="button" disabled>

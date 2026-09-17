@@ -608,6 +608,14 @@ body:has(.aha-app-shell),
   text-align: center;
 }
 
+/* Pointer hover dims covers; keyboard focus keeps its visible outline. */
+:root body .aha-work-card:hover:not(:focus-visible),
+:root body .aha-idea-card:hover:not(:focus-visible),
+:root body .profile-route-page .published-card:hover:not(:has(:focus-visible)),
+:root body .create-work-card:hover:not(:has(:focus-visible)) {
+  outline-color: transparent;
+}
+
 .aha-work-card {
   position: relative;
   isolation: isolate;
@@ -619,13 +627,13 @@ body:has(.aha-app-shell),
   text-decoration: none;
 }
 
-.aha-gallery-page .aha-work-cover::after {
+.aha-work-card .aha-work-cover::after {
   content: '';
   position: absolute;
   inset: 0;
   z-index: 2;
   border-radius: inherit;
-  background: rgba(96, 102, 110, 0.09);
+  background: rgba(0, 0, 0, 0.16);
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.18s ease;
@@ -636,8 +644,8 @@ body:has(.aha-app-shell),
     outline-color: transparent;
   }
 
-  .aha-gallery-page .aha-work-card:hover .aha-work-cover::after,
-  .aha-gallery-page .aha-work-card:focus-visible .aha-work-cover::after {
+  .aha-work-card:hover .aha-work-cover::after,
+  .aha-work-card:focus-visible .aha-work-cover::after {
     opacity: 1;
   }
 }
@@ -1674,20 +1682,30 @@ body:has(.aha-app-shell),
 .aha-home-curated-grid.has-no-featured { grid-template-columns: 1fr; }
 
 .aha-gallery-sort {
-  display: flex;
-  align-items: center;
-  gap: 6px;
   flex-shrink: 0;
-  font-size: 12px;
-  color: var(--aha-muted);
-}
-
-.aha-gallery-sort select {
+  min-width: 54px;
   border: 1px solid var(--aha-line);
   border-radius: 8px;
-  padding: 6px;
+  padding: 6px 10px;
   color: var(--aha-ink);
   background: var(--aha-panel);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  transition: border-color .18s ease, background-color .18s ease, transform .18s ease;
+}
+
+.aha-gallery-sort:hover {
+  border-color: color-mix(in srgb, var(--aha-ink) 40%, var(--aha-line));
+}
+
+.aha-gallery-sort:active {
+  transform: scale(.97);
+}
+
+.aha-gallery-sort:focus-visible {
+  outline: 2px solid var(--aha-blue);
+  outline-offset: 2px;
 }
 
 .aha-gallery-category-error button {
@@ -7126,9 +7144,18 @@ body:has(.aha-app-shell),
   color: #f5f2ec;
 }
 
-:root[data-theme="night"] .aha-work-card .aha-remix-availability-badge {
-  border-color: rgba(166, 149, 255, .12);
-  background: linear-gradient(135deg, rgba(111, 86, 218, .2) 0%, rgba(69, 120, 190, .18) 100%);
+:root[data-theme="night"] .aha-remix-availability-badge {
+  border-color: rgba(190, 174, 255, .28);
+  background: linear-gradient(135deg, rgba(173, 151, 255, .18) 0%, rgba(143, 200, 255, .16) 100%);
+  color: #c6b5ff;
+}
+
+:root[data-theme="night"] .aha-remix-availability-badge > span {
+  background: linear-gradient(90deg, #a8d5ff 0%, #d4baff 100%);
+  color: transparent;
+  background-clip: text;
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
 }
 
 :root[data-theme="night"] .aha-work-cover,
@@ -7575,7 +7602,7 @@ body:has(.aha-app-shell),
 }
 
 :root[data-theme="night"] .aha-gallery-page .aha-work-cover::after {
-  background: rgba(245, 242, 236, 0.08);
+  background: rgba(0, 0, 0, 0.16);
 }
 
 :root[data-theme="night"] .aha-main-surface .subscription-plan-card dt {

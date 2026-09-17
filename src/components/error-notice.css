@@ -1,0 +1,50 @@
+.aha-error-stack {
+  position: fixed;
+  top: max(18px, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 2147483647;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  width: min(760px, calc(100vw - 32px));
+  max-height: calc(100dvh - 36px);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  pointer-events: none;
+}
+.aha-error-pill {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  box-sizing: border-box;
+  max-width: 100%;
+  flex-shrink: 0;
+  padding: 12px 16px 12px 20px;
+  border: 1px solid #b91c1c;
+  border-radius: 999px;
+  background: #c92b32;
+  color: #fff;
+  box-shadow: 0 6px 22px rgb(127 29 29 / 18%);
+  font: 500 14px/1.5 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  pointer-events: auto;
+  animation: aha-error-enter 160ms ease-out;
+}
+.aha-error-pill-icon { flex-shrink: 0; }
+.aha-error-pill-content { min-width: 0; overflow-wrap: anywhere; }
+.aha-error-pill .user-error-meta { flex-wrap: wrap; color: #fff; font-size: 11px; }
+.aha-error-pill-actions { display: flex; gap: 6px; flex-shrink: 0; }
+.aha-error-pill button { color: inherit; font: inherit; cursor: pointer; }
+.aha-error-pill-actions button { padding: 5px 12px; border: 1px solid rgb(255 255 255 / 55%); border-radius: 999px; background: rgb(255 255 255 / 14%); white-space: nowrap; }
+.aha-error-pill-close { display: grid; place-items: center; flex: 0 0 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; background: transparent; }
+.aha-error-pill button:hover:not(:disabled) { background: rgb(255 255 255 / 22%); }
+.aha-error-pill button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.aha-error-pill button:disabled { opacity: .6; cursor: wait; }
+@keyframes aha-error-enter { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: translateY(0); } }
+@media (max-width: 540px) {
+  .aha-error-pill { gap: 8px; padding: 12px 14px; border-radius: 26px; flex-wrap: wrap; }
+  .aha-error-pill-content { flex: 1; }
+  .aha-error-pill-actions { order: 1; width: 100%; padding-left: 28px; }
+}
+@media (prefers-reduced-motion: reduce) { .aha-error-pill { animation: none; } }

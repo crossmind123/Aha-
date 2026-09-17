@@ -3,7 +3,7 @@ import { ArrowRight, ChevronRight, MessageCircle, Paperclip, X } from 'lucide-re
 import { makeClientId } from './lib/clientId'
 import { getToken, submitFeedback as submitFeedbackRequest } from './lib/api'
 import { IMAGE_UPLOAD_MAX_BYTES, IMAGE_UPLOAD_MAX_LABEL } from './lib/uploadLimits'
-import { UserErrorMeta } from './components/UserErrorMeta'
+import { AhaToast } from './AhaToast'
 import { toUserError, type UserError } from './lib/userError'
 import './styles/feedback.css'
 
@@ -207,10 +207,9 @@ export function FeedbackPage() {
               {status === 'submitting' ? '提交中' : status === 'submitted' ? '已提交' : '提交反馈'}
               <ArrowRight size={20} aria-hidden="true" />
             </button>
-            <p className={`feedback-note ${status === 'error' ? 'is-error' : status === 'submitted' ? 'is-saved' : ''}`} role="status">
+            {status === 'error' ? <AhaToast kind="error" error={displayMessage} /> : <p className={`feedback-note ${status === 'submitted' ? 'is-saved' : ''}`} role="status">
               <span>{displayMessage.message}</span>
-              {status === 'error' ? <UserErrorMeta errorId={displayMessage.errorId} /> : null}
-            </p>
+            </p>}
           </form>
           <aside className="feedback-community" aria-label="Aha！官方社群">
             <MessageCircle size={38} strokeWidth={1.5} aria-hidden="true" />

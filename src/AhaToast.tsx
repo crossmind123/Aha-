@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 
 import { UserErrorMeta } from './components/UserErrorMeta'
+import { ErrorNotice } from './components/ErrorNotice'
 import { normalizeErrorId, toUserError } from './lib/userError'
 
 export type AhaToastKind = 'status' | 'error'
@@ -13,12 +14,14 @@ export function AhaToast({
   errorId,
   kind = 'status',
   variant = 'fixed',
+  actions,
 }: {
   children?: ReactNode
   error?: unknown
   errorId?: string | null
   kind?: AhaToastKind
   variant?: AhaToastVariant
+  actions?: ReactNode
 }) {
   const normalizedError = error === undefined || error === null ? null : toUserError(error)
   const safeErrorId = normalizeErrorId(normalizedError?.errorId ?? errorId)
@@ -28,10 +31,14 @@ export function AhaToast({
       : children
   )
 
+  if (kind === 'error') {
+    return <ErrorNotice errorId={safeErrorId} actions={actions} resetKey={`${String(content)}:${safeErrorId ?? ''}`}>{content}</ErrorNotice>
+  }
+
   return (
     <div
       className={`aha-toast is-${kind} is-${variant}${safeErrorId ? ' has-error-id' : ''}`}
-      role={kind === 'error' ? 'alert' : 'status'}
+      role="status"
       aria-live="polite"
     >
       <span className="aha-toast-message">{content}</span>

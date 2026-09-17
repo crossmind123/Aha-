@@ -1462,8 +1462,10 @@ function GalleryPage({
   const [query, setQuery] = useState('')
   const [home, setHome] = useState<HomePosts | null>(null)
   const [homeSort, setHomeSort] = useState<'latest' | 'hot'>('latest')
+  const currentUserId = currentUser?.id
+  const isSignedIn = Boolean(currentUserId)
   const galleryRequests = useRef(new Map<string, symbol>())
-  useEffect(() => () => { galleryRequests.current.clear() }, [query, homeSort, currentUser?.id])
+  useEffect(() => () => { galleryRequests.current.clear() }, [query, homeSort, currentUserId])
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false)
   const searchInputRef = useRef<HTMLInputElement | null>(null)
   const mobileSearchTriggerRef = useRef<HTMLButtonElement | null>(null)
@@ -1499,7 +1501,7 @@ function GalleryPage({
   const workColumns = useMemo(() => splitWorkColumns(workGridItems, columnCount), [columnCount, workGridItems])
 
   const loadPosts = useCallback((channel: GalleryChannel = activeChannel, page = 0, append = false) => {
-    if (isMyApps && (!authReady || !currentUser)) return
+    if (isMyApps && (!authReady || !isSignedIn)) return
     const activeQuery = query.trim()
     const requestId = Symbol()
     galleryRequests.current.set(channel, requestId)
@@ -1598,7 +1600,7 @@ function GalleryPage({
           loadingMore: false,
         })))
       })
-  }, [activeChannel, authReady, categoryDirectory.categories, currentUser, homeSort, isFeatured, isMyApps, query])
+  }, [activeChannel, authReady, categoryDirectory.categories, currentUserId, homeSort, isFeatured, isMyApps, isSignedIn, query])
 
   useEffect(() => {
     if (availableChannels.includes(activeChannel)) return
@@ -1708,7 +1710,19 @@ function GalleryPage({
         onValueChange={setQuery}
         onSearch={() => loadPosts(activeChannel, 0, false)}
       />
-      {mode === 'home' && activeChannel === '推荐' && !query.trim() ? <label className="aha-gallery-sort">排序 <select value={homeSort} onChange={(event) => { setHome(null); setHomeSort(event.target.value as 'latest' | 'hot') }}><option value="latest">最新</option><option value="hot">最热</option></select></label> : null}
+      {mode === 'home' && activeChannel === '推荐' && !query.trim() ? (
+        <button
+          type="button"
+          className="aha-gallery-sort"
+          aria-label={`当前按${homeSort === 'latest' ? '最新' : '最热'}排序，点击切换为${homeSort === 'latest' ? '最热' : '最新'}`}
+          onClick={() => {
+            setHome(null)
+            setHomeSort((current) => current === 'latest' ? 'hot' : 'latest')
+          }}
+        >
+          {homeSort === 'latest' ? '最新' : '最热'}
+        </button>
+      ) : null}
     </div>
   )
 
