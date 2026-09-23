@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Aha community → AI</title>
+  <style>
+    :root {
+      color-scheme: light;
+      background: #f7f6f1;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html,
+    body {
+      width: 100%;
+      min-height: 100%;
+      margin: 0;
+    }
+
+    body {
+      min-height: 100svh;
+      display: grid;
+      place-items: center;
+      overflow: hidden;
+      background: #f7f6f1;
+    }
+
+    .logo-stage {
+      position: relative;
+      width: min(88vw, 1320px);
+      aspect-ratio: 1100 / 175;
+      border: 0;
+      padding: 0;
+      background: transparent;
+      cursor: pointer;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    .logo-stage:focus-visible {
+      outline: 2px solid #080808;
+      outline-offset: 18px;
+      border-radius: 2px;
+    }
+
+    .logo-layer {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      overflow: visible;
+    }
+
+    .wordmark-layer {
+      z-index: 1;
+    }
+
+    .a-layer,
+    .i-layer {
+      z-index: 2;
+      pointer-events: none;
+    }
+
+    @media (max-width: 720px) {
+      .logo-stage {
+        width: 94vw;
+      }
+    }
+  </style>
+</head>
+<body>
+  <button class="logo-stage" id="logo-stage" type="button" aria-label="在 Aha community 与 AI 标志之间切换" aria-pressed="false">
+    <svg class="logo-layer wordmark-layer" viewBox="665 585 1100 175" aria-hidden="true">
+      <image href="assets/aha-community-current.svg" width="2400" height="1350" />
+    </svg>
+
+    <svg class="logo-layer a-layer" viewBox="665 585 1100 175" aria-hidden="true">
+      <defs>
+        <clipPath id="a-clip">
+          <rect x="680" y="590" width="121" height="150" />
+        </clipPath>
+      </defs>
+      <g clip-path="url(#a-clip)">
+        <image href="assets/aha-community-current.svg" width="2400" height="1350" />
+      </g>
+    </svg>
+
+    <svg class="logo-layer i-layer" viewBox="665 585 1100 175" aria-hidden="true">
+      <defs>
+        <clipPath id="i-clip">
+          <rect x="1544" y="590" width="25" height="150" />
+        </clipPath>
+      </defs>
+      <g id="letter-i" clip-path="url(#i-clip)">
+        <image href="assets/aha-community-current.svg" width="2400" height="1350" />
+      </g>
+    </svg>
+  </button>
+
+  <script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/gsap.min.js"></script>
+  <script>
+    const stage = document.querySelector("#logo-stage");
+    const wordmark = document.querySelector(".wordmark-layer");
+    const letterI = document.querySelector("#letter-i");
+    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    const timeline = gsap.timeline({
+      paused: true,
+      defaults: {
+        duration: reduceMotion ? 0 : 0.72,
+        ease: "power3.inOut"
+      }
+    });
+
+    timeline
+      .to(wordmark, {
+        autoAlpha: 0,
+        scaleX: 0.12,
+        transformOrigin: "12% 50%"
+      }, 0)
+      .to(letterI, {
+        x: -718
+      }, 0);
+
+    let showingAI = false;
+
+    function toggleLogo() {
+      showingAI = !showingAI;
+      stage.setAttribute("aria-pressed", String(showingAI));
+      if (showingAI) {
+        timeline.play();
+      } else {
+        timeline.reverse();
+      }
+    }
+
+    stage.addEventListener("click", toggleLogo);
+  </script>
+</body>
+</html>

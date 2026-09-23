@@ -4,8 +4,9 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "tsc && vite build",
+    "dev": "npm run build:community && vite",
+    "build": "npm run build:community && tsc && vite build",
+    "build:community": "vite build --config community-site/vite.config.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

@@ -1,5 +1,6 @@
 node_modules/
 dist/
+public/community/site/
 output/
 outputs/
 test-results/
