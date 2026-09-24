@@ -356,6 +356,10 @@ img {
   margin: 0;
 }
 
+.hero__intro .brand--inline {
+  transform: translateX(-0.2em);
+}
+
 .hero__intro p + p {
   margin-top: 16px;
 }
