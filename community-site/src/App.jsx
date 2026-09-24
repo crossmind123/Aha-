@@ -90,7 +90,7 @@ const HeaderBrand = forwardRef(function HeaderBrand(_, forwardedRef) {
         duration: reduceMotion ? 0 : 0.36,
       }, 0)
       .to("#letter-i", {
-        x: -718,
+        x: -730,
       }, 0);
 
     return () => {
