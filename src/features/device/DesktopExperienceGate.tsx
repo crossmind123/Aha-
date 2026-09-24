@@ -4,7 +4,7 @@ import { isMobileClassDevice } from '../../lib/device'
 export function DesktopExperienceGate({ children }: { children: ReactNode }) {
   const [mobileDevice] = useState(isMobileClassDevice)
 
-  if (!mobileDevice || window.location.pathname.startsWith('/apps/') || window.location.pathname === '/community') return children
+  if (!mobileDevice || window.location.pathname.startsWith('/apps/')) return children
 
   return (
     <main className="aha-desktop-experience-gate">

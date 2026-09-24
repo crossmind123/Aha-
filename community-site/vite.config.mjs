@@ -6,10 +6,10 @@ const root = fileURLToPath(new URL('.', import.meta.url))
 
 export default defineConfig({
   root,
-  base: '/community/site/',
+  base: '/community/',
   plugins: [react()],
   build: {
-    outDir: '../public/community/site',
-    emptyOutDir: true,
+    outDir: '../public/community',
+    emptyOutDir: false,
   },
 })

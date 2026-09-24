@@ -3674,8 +3674,6 @@ export function AhaApp() {
         showNotice={showNotice}
       />
     )
-  } else if (route.pathname === '/community') {
-    content = <iframe title="Aha community 官网" src="/community/site/index.html" style={{ display: 'block', width: '100%', height: '100dvh', border: 0 }} />
   } else if (route.pathname === '/activity' || route.pathname === '/aha') content = <AhaPage showNotice={showNotice} />
   else if (route.pathname === '/feedback') content = <FeedbackPage />
   else if (route.pathname === '/subscription') content = <SubscriptionPage />
@@ -3685,8 +3683,7 @@ export function AhaApp() {
     content = <LegalPage />
   } else content = <NotFoundPage />
 
-  const fullBleed = route.pathname === '/community'
-    || Boolean(aiProjectEditorMatch)
+  const fullBleed = Boolean(aiProjectEditorMatch)
     || Boolean(fullscreenAppMatch)
     || Boolean(workMatch || legacyWorkMatch)
     || route.pathname === '/feedback'

@@ -1,5 +1,7 @@
 node_modules/
 dist/
+public/community/index.html
+public/community/assets/
 public/community/site/
 output/
 outputs/

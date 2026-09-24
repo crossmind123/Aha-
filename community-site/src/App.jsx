@@ -45,7 +45,7 @@ const outcomes = [
 const activityTypes = ["Meetup", "Workshop", "黑客松", "项目展示"];
 
 function Brand({ theme = "light", size = "default" }) {
-  const source = theme === "dark" ? "/community/site/assets/aha-logo-dark.svg?v=transparent-2" : "/community/site/assets/aha-logo-light.svg?v=transparent-2";
+  const source = theme === "dark" ? "/community/assets/aha-logo-dark.svg?v=transparent-2" : "/community/assets/aha-logo-light.svg?v=transparent-2";
   return (
     <span className={`brand brand--${theme} brand--${size}`}>
       <span className="brand__crop" aria-hidden="true"><img src={source} alt="" /></span>
@@ -65,7 +65,7 @@ const HeaderBrand = forwardRef(function HeaderBrand(_, forwardedRef) {
     if (!aClipRect) throw new Error("A layer clip rectangle is missing");
     aClipRect.setAttribute("width", "120");
     motionStage.querySelectorAll("image").forEach((image) => {
-      image.setAttribute("href", "/community/site/assets/aha-logo-light.svg?v=transparent-2");
+      image.setAttribute("href", "/community/assets/aha-logo-light.svg?v=transparent-2");
     });
     motionStage.querySelectorAll("svg").forEach((svg) => {
       svg.setAttribute("viewBox", "680 585 1085 175");
@@ -244,7 +244,7 @@ export function App() {
 
       <section className="feature" data-reveal>
         <div className="feature__media" ref={featureMediaRef} role="img" aria-label="Aha community 活动主视觉区域">
-          <img src="/community/site/assets/aha-logo-dark.svg?v=transparent-2" alt="Aha community" />
+          <img src="/community/assets/aha-logo-dark.svg?v=transparent-2" alt="Aha community" />
           <div className="feature__veil" aria-hidden="true" />
           <div className="feature__copy">
             <span className="feature__brandmark"><Brand theme="dark" size="feature" /><small>2026</small></span>
@@ -319,11 +319,11 @@ export function App() {
         </div>
         <div className="media-grid">
           <figure className="media-panel media-panel--primary">
-            <img src="/community/site/assets/aha-logo-light.svg?v=transparent-2" alt="Aha community 浅色标志" />
+            <img src="/community/assets/aha-logo-light.svg?v=transparent-2" alt="Aha community 浅色标志" />
             <figcaption><span>活动记录</span><small>校园活动图片区域 01</small></figcaption>
           </figure>
           <figure className="media-panel media-panel--secondary">
-            <img src="/community/site/assets/aha-logo-dark.svg?v=transparent-2" alt="Aha community 深色标志" />
+            <img src="/community/assets/aha-logo-dark.svg?v=transparent-2" alt="Aha community 深色标志" />
             <figcaption><span>项目成果</span><small>项目图片区域 02</small></figcaption>
           </figure>
         </div>

@@ -25,7 +25,30 @@ export default defineConfig(({ mode }) => {
   }
 
   return {
-    plugins: [react()],
+    plugins: [
+      react(),
+      {
+        name: 'community-page-route',
+        configureServer(server) {
+          server.middlewares.use((request, _response, next) => {
+            const url = new URL(request.url ?? '/', 'http://localhost')
+            if (url.pathname === '/community' || url.pathname === '/community/') {
+              request.url = `/community/index.html${url.search}`
+            }
+            next()
+          })
+        },
+        configurePreviewServer(server) {
+          server.middlewares.use((request, _response, next) => {
+            const url = new URL(request.url ?? '/', 'http://localhost')
+            if (url.pathname === '/community' || url.pathname === '/community/') {
+              request.url = `/community/index.html${url.search}`
+            }
+            next()
+          })
+        },
+      },
+    ],
     optimizeDeps: {
       include: ['qrcode'],
     },
