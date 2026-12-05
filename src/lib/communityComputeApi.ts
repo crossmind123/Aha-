@@ -19,6 +19,40 @@ export type ComputeOverview = {
 }
 
 export type RelayPage<T> = { items: T[]; total: number; page: number; page_size: number; pages: number }
+export type RelayProduct = 'wallet' | 'traffic_pack' | 'token_plan' | 'subscription' | 'unknown'
+export type PlanProduct = 'traffic_pack' | 'token_plan'
+export type RelayPlan = {
+  plan_id: number
+  group_id: number
+  product_type: RelayProduct
+  name: string
+  pay_amount_cents: number
+  pay_currency: string
+  validity_days: number
+  rate_multiplier: number
+  daily_limit_usd?: number | null
+  weekly_limit_usd?: number | null
+  monthly_limit_usd?: number | null
+  model_allowlist: string[] | null
+  payment_methods: string[]
+  once_per_user?: boolean
+  purchase_state?: 'pending' | 'available' | 'purchased'
+  pending_order_id?: number
+}
+export type RelayCatalog = { enabled: boolean; plans: RelayPlan[] }
+export type RelayQuota = { limit_usd: number; used_usd: number; remaining_usd: number; resets_at: string | null }
+export type RelayEntitlement = {
+  id: number
+  group_id: number
+  group_name: string
+  product_type: RelayProduct
+  status: string
+  starts_at: string
+  expires_at: string
+  daily: RelayQuota | null
+  weekly: RelayQuota | null
+  monthly: RelayQuota | null
+}
 export type RelayUsage = {
   id: number
   model: string
@@ -29,6 +63,11 @@ export type RelayUsage = {
   cache_read_tokens: number
   image_count: number
   actual_cost: number
+  billing_source?: RelayProduct
+  billing_type?: number
+  billing_group_id?: number | null
+  subscription_id?: number | null
+  api_key_id?: number
   created_at: string
 }
 
@@ -57,12 +96,17 @@ export type RelayQuote = {
 }
 export type RelayOrder = {
   order_id: number
+  order_type?: 'balance' | 'subscription'
+  product_type?: RelayProduct
+  plan_id?: number
+  group_id?: number
+  validity_days?: number
   status: string
   pay_amount: number
   pay_currency: string
-  credit_amount: number
-  bonus_amount: number
-  balance_unit: string
+  credit_amount?: number
+  bonus_amount?: number
+  balance_unit?: string
   payment_type: string
   created_at: string
   expires_at?: string | null
@@ -86,6 +130,7 @@ export type RelayKey = {
   name: string
   masked_key: string
   group_id: number
+  product_type?: RelayProduct
   status: string
   created_at?: string
   total_actual_cost?: number
@@ -96,6 +141,8 @@ export type RelayModel = {
   status: string
   group_id: number
   group_name: string
+  group_type: string
+  product_type?: RelayProduct
   platform: string
   rate_multiplier: number
   current_peak_multiplier: number
@@ -125,7 +172,11 @@ const relayErrorMessages: Record<string, string> = {
   RELAY_PAYMENT_METHOD_UNAVAILABLE: '该支付方式当前不可用，请重新选择并获取报价。',
   INVALID_AMOUNT: '该金额当前不可用，请核对充值金额并重新获取报价。',
   RELAY_CHECKOUT_CONFLICT: '请在我的订单核对原订单与充值金额。',
-  ORDER_NOT_FOUND: '当前账号下没有找到这笔充值订单。',
+  ORDER_NOT_FOUND: '当前账号下没有找到这笔订单。',
+  PLAN_ORDER_PENDING: '已有一笔待付款订单，请继续原订单。',
+  PLAN_PURCHASE_LIMIT_REACHED: '当前账号已经领取过这份限购权益。',
+  GROUP_NOT_ALLOWED: '该账号当前无法使用这个分组，请核对权益和有效期。',
+  PLAN_NOT_AVAILABLE: '该商品当前不可购买，请刷新商品信息。',
   REDEEM_CODE_NOT_FOUND: '没有找到该兑换码。',
   REDEEM_CODE_USED: '该兑换码已使用。',
   REDEEM_CODE_EXPIRED: '该兑换码已过期。',
@@ -175,9 +226,11 @@ function overview(data: ComputeOverview) {
   return data
 }
 
-function checkoutOrder(order: RelayOrder) {
+function checkoutOrder(order: RelayOrder, subscription = false) {
   if (!Number.isSafeInteger(order?.order_id) || order.order_id <= 0 || !order.status
-    || !Number.isFinite(order.pay_amount) || !Number.isFinite(order.credit_amount)) throw new Error('订单响应格式有误，请在我的订单核对')
+    || !Number.isFinite(order.pay_amount)
+    || (subscription ? order.order_type !== 'subscription' || !Number.isSafeInteger(order.plan_id)
+      : order.order_type === 'subscription' || !Number.isFinite(order.credit_amount))) throw new Error('订单响应格式有误，请在我的订单核对')
   return order
 }
 
@@ -187,6 +240,24 @@ export const fetchRelayUsage = (page: number, signal: AbortSignal, filters: Reco
 export const fetchRelayOptions = (signal: AbortSignal) => request<RelayRechargeOptions>('/recharge/options', { signal })
 export const fetchRelayOrders = (page: number, signal: AbortSignal) => paged<RelayOrder>('/recharge/orders', page, signal)
 export const fetchRelayOrder = async (orderId: string, signal: AbortSignal) => checkoutOrder(await request<RelayOrder>(`/recharge/orders/${encodeURIComponent(orderId)}`, { signal }))
+export async function fetchRelayCatalog(signal: AbortSignal) {
+  const catalog = await request<RelayCatalog>('/subscription/plans', { signal })
+  if (!Array.isArray(catalog?.plans) || typeof catalog.enabled !== 'boolean') throw new Error('套餐目录响应格式有误')
+  return catalog
+}
+export async function fetchRelayEntitlements(signal: AbortSignal) {
+  const response = await request<{ items: RelayEntitlement[] }>('/subscriptions', { signal })
+  if (!Array.isArray(response?.items)) throw new Error('算力权益响应格式有误')
+  return response.items
+}
+export const fetchSubscriptionOrders = (page: number, signal: AbortSignal) => paged<RelayOrder>('/subscription/orders', page, signal)
+export const fetchSubscriptionOrder = async (id: string, signal: AbortSignal) =>
+  checkoutOrder(await request<RelayOrder>(`/subscription/orders/${encodeURIComponent(id)}`, { signal }), true)
+export const cancelSubscriptionOrder = async (id: string, signal: AbortSignal) =>
+  checkoutOrder(await post<RelayOrder>(`/subscription/orders/${encodeURIComponent(id)}/cancel`, {}, { signal }), true)
+export const createSubscriptionOrder = async (planId: number, channel: string, intent: string, signal: AbortSignal) =>
+  checkoutOrder(await post<RelayOrder>('/subscription/orders', { plan_id: planId, payment_type: channel },
+    { headers: { 'Idempotency-Key': intent }, signal }), true)
 export const fetchRelayRedemptions = (page: number, signal: AbortSignal) => paged<RelayRedemption>('/redeem/history', page, signal)
 export const redeemComputeCode = (code: string, signal: AbortSignal) => post<RelayRedemption>('/redeem', { code }, { signal })
 

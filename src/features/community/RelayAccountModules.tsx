@@ -1,9 +1,10 @@
 import { relayMoney, relayPaidMoney } from '../../lib/relayMoney'
+import { modelProduct, relayPoints, sourceName, usageSource } from '../../lib/relayProducts'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   createRelayKey, deleteRelayKey, fetchRelayKeys, fetchRelayModels, fetchRelayOrders, fetchRelayRedemptions, fetchRelayReferral,
-  fetchRelayUsage, redeemComputeCode, relayHttpsUrl, relaySite, relayUserError,
-  type RelayModel, type RelayOrder, type RelayPage, type RelayRedemption, type RelayReferral,
+  fetchRelayUsage, fetchSubscriptionOrders, redeemComputeCode, relayHttpsUrl, relaySite, relayUserError,
+  type RelayModel, type RelayOrder, type RelayPage, type RelayProduct, type RelayRedemption, type RelayReferral,
 } from '../../lib/communityComputeApi'
 import type { UserError } from '../../lib/userError'
 import { RelayInlineError, RelayOrderCard, relayDate, relayOrderStatus } from './RelayOrderCard'
@@ -92,11 +93,13 @@ export function RelayUsageModule() {
     {list.data ? <>
       <div className="compute-table-wrap" tabIndex={0} role="region" aria-label="使用记录表格">
         <table className="compute-table">
-          <thead><tr><th scope="col">调用时间</th><th scope="col">模型</th><th scope="col">输入 Token</th><th scope="col">输出 Token</th><th scope="col">写入缓存</th><th scope="col">读取缓存</th><th scope="col">消耗</th></tr></thead>
+          <thead><tr><th scope="col">调用时间</th><th scope="col">模型</th><th scope="col">扣费来源</th><th scope="col">实扣算力</th><th scope="col">输入 Token</th><th scope="col">输出 Token</th><th scope="col">写入缓存</th><th scope="col">读取缓存</th></tr></thead>
           <tbody>{list.data.items.map((item) => <tr key={item.id}>
             <td>{relayDate(item.created_at)}</td><th scope="row">{item.model}{item.response_model && item.response_model !== item.model ? <small>实际响应 {item.response_model}</small> : null}</th>
-            <td>{relayNumber(item.input_tokens)}</td><td>{relayNumber(item.output_tokens)}</td><td>{relayNumber(item.cache_creation_tokens)}</td><td>{relayNumber(item.cache_read_tokens)}</td><td>{relayMoney(item.actual_cost)}</td>
-          </tr>)}{list.data.items.length === 0 ? <tr><td colSpan={7}>暂无符合条件的使用记录。</td></tr> : null}</tbody>
+            <td><span className="relay-source-tag" data-source={usageSource(item)}>{sourceName(usageSource(item))}</span>
+              {item.billing_type === 1 && item.subscription_id ? <small>权益 #{item.subscription_id}</small> : null}</td><td>{relayPoints(item.actual_cost)}</td>
+            <td>{relayNumber(item.input_tokens)}</td><td>{relayNumber(item.output_tokens)}</td><td>{relayNumber(item.cache_creation_tokens)}</td><td>{relayNumber(item.cache_read_tokens)}</td>
+          </tr>)}{list.data.items.length === 0 ? <tr><td colSpan={8}>暂无符合条件的使用记录。</td></tr> : null}</tbody>
         </table>
       </div>
       <RelayPagination page={list.page} pages={list.data.pages} disabled={list.loading} onPage={list.setPage} />
@@ -104,26 +107,30 @@ export function RelayUsageModule() {
   </section>
 }
 
-export function RelayOrdersModule({ revision, onOrderChange }: { revision: number; onOrderChange: (order: RelayOrder) => void }) {
+export function RelayOrdersModule({ revision, subscription, onSwitch, onOrderChange }: { revision: number; subscription: boolean; onSwitch: (value: boolean) => void; onOrderChange: (order: RelayOrder) => void }) {
   const load = useCallback((page: number, signal: AbortSignal) => {
     void revision
-    return fetchRelayOrders(page, signal)
-  }, [revision])
+    return (subscription ? fetchSubscriptionOrders : fetchRelayOrders)(page, signal)
+  }, [revision, subscription])
   const list = useRelayPage(load)
   const [orderId, setOrderId] = useState('')
   return <section className="relay-stack">
     <div className="relay-card">
       <h2>我的订单</h2>
+      <div className="relay-actions" role="group" aria-label="订单类型">
+        <button className="community-button" aria-pressed={!subscription} onClick={() => onSwitch(false)}>钱包充值</button>
+        <button className="community-button" aria-pressed={subscription} onClick={() => onSwitch(true)}>流量包与 Token Plan</button>
+      </div>
       {list.error ? <RelayInlineError error={list.error} /> : null}
-      {list.loading ? <p role="status">正在读取充值订单。</p> : null}
+      {list.loading ? <p role="status">正在读取订单。</p> : null}
       {list.data ? <>
         <div className="compute-table-wrap" tabIndex={0} role="region" aria-label="订单表格">
           <table className="compute-table">
-            <thead><tr><th scope="col">订单号</th><th scope="col">金额</th><th scope="col">到账面额</th><th scope="col">状态</th><th scope="col">操作</th></tr></thead>
+            <thead><tr><th scope="col">订单号</th><th scope="col">金额</th><th scope="col">{subscription ? '权益期限' : '到账面额'}</th><th scope="col">状态</th><th scope="col">操作</th></tr></thead>
             <tbody>{list.data.items.map((order) => <tr key={order.order_id}>
-              <th scope="row">{order.order_id}</th><td>{relayPaidMoney(order.pay_amount, order.pay_currency)}</td><td>{relayMoney(order.credit_amount, order.balance_unit)}</td><td>{relayOrderStatus(order.status)}</td>
+              <th scope="row">{order.order_id}</th><td>{relayPaidMoney(order.pay_amount, order.pay_currency)}</td><td>{subscription ? `${sourceName(order.product_type ?? 'subscription')} · ${order.validity_days} 天` : relayMoney(order.credit_amount, order.balance_unit)}</td><td>{relayOrderStatus(order.status)}</td>
               <td><button className="community-button" type="button" onClick={() => setOrderId(String(order.order_id))}>查询订单</button></td>
-            </tr>)}{list.data.items.length === 0 ? <tr><td colSpan={5}>暂无充值订单。</td></tr> : null}</tbody>
+            </tr>)}{list.data.items.length === 0 ? <tr><td colSpan={5}>暂无此类订单。</td></tr> : null}</tbody>
           </table>
         </div>
         <RelayPagination page={list.page} pages={list.data.pages} disabled={list.loading} onPage={list.setPage} />
@@ -131,7 +138,7 @@ export function RelayOrdersModule({ revision, onOrderChange }: { revision: numbe
       <button className="community-button" type="button" onClick={list.refresh}>刷新订单列表</button>
     </div>
     {orderId ? <div className="relay-stack">
-      <RelayOrderCard key={orderId} orderId={orderId} onUpdate={onOrderChange} />
+      <RelayOrderCard key={orderId} orderId={orderId} subscription={subscription} onUpdate={onOrderChange} />
       <button className="community-button" type="button" onClick={() => setOrderId('')}>关闭订单详情</button>
     </div> : null}
   </section>
@@ -207,12 +214,14 @@ export function RelayRedeemModule({ enabled, onRedeemed }: { enabled: boolean; o
 
 const optionalUnavailable = (error: UserError) => error.status === 404 || error.status === 501 || error.code === 'RELAY_UNAVAILABLE'
 
-export function RelayKeysModule() {
+export function RelayKeysModule({ preferredGroup }: { preferredGroup?: number }) {
   const list = useRelayPage(fetchRelayKeys)
   const keys = list.data?.items
   const error = list.error
   const [models, setModels] = useState<RelayModel[] | null>(null)
   const [modelRevision, setModelRevision] = useState(0)
+  const [source, setSource] = useState<RelayProduct | ''>('')
+  const [selection, setSelection] = useState('')
   const [modelError, setModelError] = useState<UserError | null>(null)
   const [actionError, setActionError] = useState<UserError | null>(null)
   const [busy, setBusy] = useState(false)
@@ -258,8 +267,66 @@ export function RelayKeysModule() {
     }
   }
 
-  const groups = new Map(models?.map((model) => [model.group_id, model.group_name]))
+  const groups = new Map(models?.map((model) => [model.group_id, model]))
+  const preferred = preferredGroup ? groups.get(preferredGroup) : undefined
+  const product = source || (preferred ? modelProduct(preferred) : '')
+  const eligible = [...groups.values()].filter((model) => modelProduct(model) === product && product !== 'unknown')
+  const selected = selection || (!source && preferred ? String(preferred.group_id) : eligible.length === 1 ? String(eligible[0].group_id) : '')
+  const availableSources = new Set([...groups.values()].map(modelProduct))
+  const sources: RelayProduct[] = ['wallet', 'traffic_pack', 'token_plan']
+  if (availableSources.has('subscription')) sources.push('subscription')
   return <section className="relay-card">
+    <h2>API Key</h2>
+    {error && optionalUnavailable(error) ? <p>主站密钥管理暂未开放。你可以在中转站管理现有密钥。</p>
+      : error ? <RelayInlineError error={error} /> : null}
+    {error ? <button className="community-button" type="button" onClick={list.refresh}>重新读取密钥</button> : null}
+    {!keys && !error ? <p role="status">正在读取 API 密钥。</p> : null}
+    {keys ? <>
+      <form className="community-filters" onSubmit={(event) => {
+        event.preventDefault()
+        const form = event.currentTarget
+        const values = new FormData(form)
+        const name = String(values.get('name') ?? '').trim()
+        const groupId = Number(values.get('group_id'))
+        if (!name || !eligible.some((model) => model.group_id === groupId)) return
+        void action(async (signal) => {
+          const value = await createRelayKey(name, groupId, signal)
+          if (signal.aborted) return
+          if (!value?.key) throw new Error('密钥响应未提供明文，请核对密钥列表。')
+          setSecret(value.key)
+          form.reset()
+        })
+      }}>
+        <label className="community-field">密钥名称<input name="name" required maxLength={80} disabled={busy} /></label>
+        <label className="community-field">扣费来源<select name="billing_source" value={product} required disabled={busy || !models?.length} onChange={(event) => { setSource(event.target.value as RelayProduct); setSelection('') }}>
+          <option value="">请选择扣费来源</option>
+          {sources.map((kind) => <option key={kind} value={kind} disabled={!availableSources.has(kind)}>{sourceName(kind)}{!availableSources.has(kind) ? '（当前不可用）' : ''}</option>)}
+        </select></label>
+        <label className="community-field">模型分组<select name="group_id" value={selected} onChange={(event) => setSelection(event.target.value)} required disabled={busy || !eligible.length}>
+          <option value="">请选择分组</option>
+          {eligible.map((model) => <option key={model.group_id} value={model.group_id}>{model.group_name}</option>)}
+        </select></label>
+        <button className="community-button is-primary" type="submit" disabled={busy || !selected || !eligible.some((m) => String(m.group_id) === selected)}>新建密钥</button>
+      </form>
+      {actionError ? <RelayInlineError error={actionError} /> : null}
+      <div className="compute-table-wrap" tabIndex={0} role="region" aria-label="密钥表格">
+        <table className="compute-table">
+          <thead><tr><th scope="col">名称</th><th scope="col">脱敏前缀</th><th scope="col">状态</th><th scope="col">创建时间</th><th scope="col">消耗</th><th scope="col">操作</th></tr></thead>
+          <tbody>{keys.map((key) => {
+            const enabled = ['active', 'enabled'].includes(key.status?.toLowerCase() ?? '')
+            return <tr key={key.id}>
+              <th scope="row">{key.name}<small>{sourceName(key.product_type ?? (groups.has(key.group_id) ? modelProduct(groups.get(key.group_id)!) : 'unknown'))} · {groups.get(key.group_id)?.group_name ?? `分组 #${key.group_id}`}</small></th><td><code>{key.masked_key}</code></td><td>{enabled ? '已启用' : key.status}</td><td>{relayDate(key.created_at)}</td><td>{relayPoints(key.total_actual_cost)}</td>
+              <td><div className="compute-row-actions">
+                <button className="community-button" type="button" disabled={busy} onClick={() => {
+                  if (window.confirm(`删除密钥「${key.name}」？`)) void action((signal) => deleteRelayKey(key.id, signal))
+                }}>删除</button>
+              </div></td>
+            </tr>
+          })}{keys.length === 0 ? <tr><td colSpan={6}>暂无密钥。</td></tr> : null}</tbody>
+        </table>
+      </div>
+      <RelayPagination page={list.page} pages={list.data?.pages ?? 0} disabled={busy || list.loading} onPage={list.setPage} />
+    </> : null}
     <h2>可用模型</h2>
     {modelError && <><RelayInlineError error={modelError} /><button className="community-button" type="button" onClick={() => setModelRevision((value) => value + 1)}>重新读取模型</button></>}
     {!models && !modelError && <p role="status">正在读取可用模型。</p>}
@@ -278,53 +345,6 @@ export function RelayKeysModule() {
         </tr>)}</tbody>
       </table>
     </div>}
-    <h2>API Key</h2>
-    {error && optionalUnavailable(error) ? <p>主站密钥管理暂未开放。你可以在中转站管理现有密钥。</p>
-      : error ? <RelayInlineError error={error} /> : null}
-    {error ? <button className="community-button" type="button" onClick={list.refresh}>重新读取密钥</button> : null}
-    {!keys && !error ? <p role="status">正在读取 API 密钥。</p> : null}
-    {keys ? <>
-      <form className="community-filters" onSubmit={(event) => {
-        event.preventDefault()
-        const form = event.currentTarget
-        const values = new FormData(form)
-        const name = String(values.get('name') ?? '').trim()
-        const groupId = Number(values.get('group_id'))
-        if (!name || !groups.has(groupId)) return
-        void action(async (signal) => {
-          const value = await createRelayKey(name, groupId, signal)
-          if (signal.aborted) return
-          if (!value?.key) throw new Error('密钥响应未提供明文，请核对密钥列表。')
-          setSecret(value.key)
-          form.reset()
-        })
-      }}>
-        <label className="community-field">密钥名称<input name="name" required maxLength={80} disabled={busy} /></label>
-        <label className="community-field">模型分组<select name="group_id" required disabled={busy || groups.size === 0}>
-          <option value="">请选择分组</option>
-          {Array.from(groups, ([id, name]) => <option key={id} value={id}>{name}</option>)}
-        </select></label>
-        <button className="community-button is-primary" type="submit" disabled={busy || groups.size === 0}>新建密钥</button>
-      </form>
-      {actionError ? <RelayInlineError error={actionError} /> : null}
-      <div className="compute-table-wrap" tabIndex={0} role="region" aria-label="密钥表格">
-        <table className="compute-table">
-          <thead><tr><th scope="col">名称</th><th scope="col">脱敏前缀</th><th scope="col">状态</th><th scope="col">创建时间</th><th scope="col">消耗</th><th scope="col">操作</th></tr></thead>
-          <tbody>{keys.map((key) => {
-            const enabled = ['active', 'enabled'].includes(key.status?.toLowerCase() ?? '')
-            return <tr key={key.id}>
-              <th scope="row">{key.name}<br />{groups.get(key.group_id) ?? key.group_id}</th><td><code>{key.masked_key}</code></td><td>{enabled ? '已启用' : key.status}</td><td>{relayDate(key.created_at)}</td><td>{relayMoney(key.total_actual_cost)}</td>
-              <td><div className="compute-row-actions">
-                <button className="community-button" type="button" disabled={busy} onClick={() => {
-                  if (window.confirm(`删除密钥「${key.name}」？`)) void action((signal) => deleteRelayKey(key.id, signal))
-                }}>删除</button>
-              </div></td>
-            </tr>
-          })}{keys.length === 0 ? <tr><td colSpan={6}>暂无密钥。</td></tr> : null}</tbody>
-        </table>
-      </div>
-      <RelayPagination page={list.page} pages={list.data?.pages ?? 0} disabled={busy || list.loading} onPage={list.setPage} />
-    </> : null}
     <dialog className="community-dialog" ref={dialog} onClose={() => { setSecret(''); setCopyStatus('') }} aria-label="新建 API Key">
       {secret ? <><h2>保存新建的密钥</h2><p>明文仅显示这一次，请在关闭前复制保存。</p><code>{secret}</code>
         <button className="community-button" type="button" onClick={() => {

@@ -1,3 +1,4 @@
+import { relayPoints } from '../../lib/relayProducts'
 import { relayMoney } from '../../lib/relayMoney'
 import { useEffect, useRef, useState } from 'react'
 import { Apple, BookOpen, Monitor } from 'lucide-react'
@@ -15,20 +16,24 @@ import { RelayKeysModule, RelayOrdersModule, RelayRedeemModule, RelayUsageModule
 import { useSiteConfig } from './useSiteConfig'
 import { RelayInlineError, relayOrderSettled } from './RelayOrderCard'
 import { RelayRecharge } from './RelayRecharge'
+import { RelayAssets, RelayProductPage, useRelayProducts } from './RelayProducts'
 import './CommunityComputePage.css'
 
 const modules = [
-  { id: 'dashboard', label: '仪表盘' },
+  { id: 'dashboard', label: '我的算力' },
+  { id: 'recharge', label: '按量钱包' },
+  { id: 'traffic_pack', label: '流量包' },
+  { id: 'token_plan', label: 'Token Plan' },
   { id: 'keys', label: '模型与 API Key' },
   { id: 'usage', label: '使用记录' },
-  { id: 'recharge', label: '充值' },
   { id: 'orders', label: '我的订单' },
   { id: 'redeem', label: '兑换' },
 ] as const
-type ComputeModule = (typeof modules)[number]['id']
+type ComputeModule = (typeof modules)[number]['id'] | 'subscription-orders'
 
 function currentModule(): ComputeModule {
   const hash = typeof window === 'undefined' ? '' : window.location.hash
+  if (hash === '#relay-subscription-orders') return 'subscription-orders'
   return modules.find((entry) => hash === `#relay-${entry.id}`)?.id ?? 'dashboard'
 }
 
@@ -45,6 +50,9 @@ export default function CommunityComputePage({ userId, authReady = true, navigat
   const [opening, setOpening] = useState(false)
   const [revision, setRevision] = useState(0)
   const [ordersRevision, setOrdersRevision] = useState(0)
+  const [preferredGroup, setPreferredGroup] = useState<number>()
+  const wantsProducts = module === 'dashboard' || module === 'traffic_pack' || module === 'token_plan'
+  const products = useRelayProducts(Boolean(authReady && userId && wantsProducts), Boolean(overview?.linked), revision + ordersRevision)
   const [charge, setCharge] = useState(0)
   const openingRequest = useRef<AbortController | null>(null)
   const previousBalance = useRef<number | null>(null)
@@ -86,6 +94,7 @@ export default function CommunityComputePage({ userId, authReady = true, navigat
   }, [linkUrl, overview, userId])
 
   function selectModule(value: ComputeModule) {
+    setPreferredGroup(undefined)
     setModule(value)
     window.history.replaceState(window.history.state, '', `#relay-${value}`)
   }
@@ -120,7 +129,7 @@ export default function CommunityComputePage({ userId, authReady = true, navigat
     }
   }
 
-  const title = modules.find((value) => value.id === module)?.label ?? '仪表盘'
+  const title = modules.find((value) => value.id === module)?.label ?? '我的订单'
   function startAuth(path: '/login' | '/register') {
     prepareAuthRedirect(window.location.pathname + window.location.search + window.location.hash)
     navigate(path)
@@ -131,7 +140,7 @@ export default function CommunityComputePage({ userId, authReady = true, navigat
   else if (!userId) content = <section className="compute-intro" aria-labelledby="compute-intro-title" data-service-pixel-trigger="">
     <div>
       <h2 id="compute-intro-title">为 AI 学习和创作提供算力</h2>
-      <p>登录后开通中转账号或绑定已有账号，即可查看{module === 'dashboard' ? '余额、今日用量和模型接入地址' : title}。</p>
+      <p>登录后管理按量钱包、流量包和 Token Plan，创建 API Key 并查看每次调用的扣费来源。</p>
       <div className="relay-actions">
         <button className="community-button is-primary" type="button" onClick={() => startAuth('/login')}>登录 Aha 账号</button>
         <button className="community-button" type="button" onClick={() => startAuth('/register')}>注册 Aha 账号</button>
@@ -148,7 +157,13 @@ export default function CommunityComputePage({ userId, authReady = true, navigat
     </div>
   </section>
   else if (!overview) content = <div className="relay-status"><p role="status">正在读取算力总览。</p></div>
-  else if (module === 'recharge') content = <RelayRecharge userId={userId} overview={overview} presets={config?.rechargePresets} onOverviewChange={refreshBalance} onOrderChange={orderChanged} />
+  else if (module === 'recharge') content = <div className="relay-stack">
+    {overview.linked ? <section className="relay-card" data-source="wallet"><h2>按量钱包</h2><strong className="compute-value">{relayMoney(overview.balance, overview.balance_unit)}</strong><p>钱包可用面额，每 1 点对应 ¥1.00 面额。</p></section> : null}
+    <RelayRecharge userId={userId} overview={overview} presets={config?.rechargePresets} onOverviewChange={refreshBalance} onOrderChange={orderChanged} />
+  </div>
+  else if (module === 'traffic_pack' || module === 'token_plan') content = <RelayProductPage key={module} kind={module} products={products} linked={overview.linked} userId={userId}
+    onKey={(group) => { selectModule('keys'); setPreferredGroup(group) }} onAccount={() => selectModule('dashboard')}
+    onRefresh={() => setRevision((n) => n + 1)} onChange={orderChanged} />
   else if (!overview.linked) content = <section className="compute-intro" aria-labelledby="relay-link-title" data-service-pixel-trigger="">
     <div>
       <h2 id="relay-link-title">开通或绑定中转账号</h2>
@@ -162,19 +177,19 @@ export default function CommunityComputePage({ userId, authReady = true, navigat
     </div>
     <span className="compute-intro-icon"><CommunityServicePixel kind="battery" /></span>
   </section>
-  else if (module === 'keys') content = <RelayKeysModule />
+  else if (module === 'keys') content = <RelayKeysModule preferredGroup={preferredGroup} />
   else if (module === 'usage') content = <RelayUsageModule />
-  else if (module === 'orders') content = <RelayOrdersModule revision={ordersRevision} onOrderChange={orderChanged} />
+  else if (module === 'orders' || module === 'subscription-orders') content = <RelayOrdersModule key={module} revision={ordersRevision} subscription={module === 'subscription-orders'} onSwitch={(value) => selectModule(value ? 'subscription-orders' : 'orders')} onOrderChange={orderChanged} />
   else if (module === 'redeem') content = <RelayRedeemModule enabled={overview.redeem_enabled} onRedeemed={refreshBalance} />
-  else content = <RelayDashboard overview={overview} charge={charge} />
+  else content = <div className="relay-stack"><RelayAssets overview={overview} products={products} charge={charge} onSelect={selectModule} onRetry={refreshBalance} /><RelayDashboard overview={overview} /></div>
 
   return <main className="community-page compute-page">
     <header className="compute-heading">
       <h1>社区算力</h1>
-      <p>在 Aha 社区开通中转账号、查看使用记录和管理算力余额。</p>
+      <p>管理钱包与套餐，选择 API Key 的扣费来源，查看算力用量。</p>
     </header>
     <nav aria-label="社区算力功能" className="relay-modules">
-      {modules.map(({ id, label }) => <button key={id} type="button" className="community-button" aria-pressed={module === id} onClick={() => selectModule(id)}>{label}</button>)}
+      {modules.map(({ id, label }) => <button key={id} type="button" className="community-button" aria-pressed={module === id || (module === 'subscription-orders' && id === 'orders')} onClick={() => selectModule(id)}>{label}</button>)}
     </nav>
     <div id={`relay-${module}`} className="relay-content relay-stack">
       {overview && error ? <div className="relay-status">
@@ -187,15 +202,10 @@ export default function CommunityComputePage({ userId, authReady = true, navigat
   </main>
 }
 
-function RelayDashboard({ overview, charge }: { overview: ComputeOverview; charge: number }) {
+function RelayDashboard({ overview }: { overview: ComputeOverview }) {
   return <div className="relay-stack">
     <section className="compute-grid compute-stats" aria-label="算力总览">
-      <article className="compute-card compute-stat compute-stat-balance" data-service-pixel-trigger="">
-        <div className="compute-card-heading"><h2>可用余额</h2><span className="compute-icon"><CommunityServicePixel kind="battery" charge={charge} /></span></div>
-        <strong className="compute-value">{relayMoney(overview.balance, overview.balance_unit)}</strong>
-        <p>每 1 个中转额度显示为 ¥1.00 面额。充值实付金额以订单为准。</p>
-      </article>
-      <article className="compute-card compute-stat"><h2>今日消耗</h2><strong className="compute-value">{relayMoney(overview.today_actual_cost, overview.balance_unit)}</strong></article>
+      <article className="compute-card compute-stat"><h2>今日消耗</h2><strong className="compute-value">{relayPoints(overview.today_actual_cost)}</strong></article>
       <article className="compute-card compute-stat"><h2>今日请求数</h2><strong className="compute-value">{relayNumber(overview.today_requests)}</strong></article>
       <article className="compute-card compute-stat"><h2>今日 Token 数</h2><strong className="compute-value">{relayNumber(overview.today_tokens)}</strong></article>
     </section>

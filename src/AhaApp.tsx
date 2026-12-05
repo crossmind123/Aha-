@@ -3682,7 +3682,7 @@ export function AhaApp() {
   } else if (route.pathname === '/activity' || route.pathname === '/aha') content = <ActivityIntroductionPage search={route.search} navigate={navigate} />
   else if (route.pathname === '/compute') content = <CommunityComputePage key={currentUser?.id ?? 'guest'} userId={currentUser?.id} authReady={authReady} navigate={navigate} />
   else if (route.pathname === '/relay/authorize') content = <RelayAuthorizePage key={route.search} user={currentUser} authReady={authReady} search={route.search} navigate={navigate} />
-  else if (route.pathname === '/relay/recharge/result') content = <RelayRechargeResultPage key={route.search} userId={currentUser?.id} authReady={authReady} search={route.search} navigate={navigate} />
+  else if (['/relay/recharge/result', '/relay/subscription/result'].includes(route.pathname)) content = <RelayRechargeResultPage key={route.pathname + route.search} subscription={route.pathname === '/relay/subscription/result'} userId={currentUser?.id} authReady={authReady} search={route.search} navigate={navigate} />
   else if (route.pathname === '/feedback') content = <FeedbackPage />
   else if (route.pathname === '/subscription') content = <SubscriptionPage />
   else if (route.pathname.startsWith('/profile')) {

@@ -199,7 +199,25 @@
 .relay-metrics dd { margin: .25rem 0 0; color: var(--dw-primary, #0052d9); font-weight: 700; }
 .relay-payment { display: grid; justify-items: start; gap: .75rem; }
 .relay-payment img { display: block; width: min(240px, 100%); height: auto; border-radius: .5rem; }
-.compute-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.compute-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.relay-asset-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr)); gap: 1rem; }
+.compute-page [data-source="wallet"] { --relay-accent: var(--dw-primary, #285dd0); }
+.compute-page [data-source="traffic_pack"] { --relay-accent: #247356; }
+.compute-page [data-source="token_plan"] { --relay-accent: #7152bd; }
+.relay-asset-card, .relay-offer { background: linear-gradient(135deg, color-mix(in srgb, var(--relay-accent) 7%, var(--aha-panel, white)), var(--aha-panel, white)); }
+.relay-asset-card { display: grid; align-content: start; grid-template-rows: auto auto 1fr auto; gap: .8rem; min-width: 0; padding: 1.25rem; border: 1px solid color-mix(in srgb, var(--relay-accent) 28%, var(--aha-line, #ddd)); border-radius: .85rem; }
+.relay-asset-card :is(h2,p), .relay-offer h4 { margin: 0; }
+.relay-asset-card h2 { font-size: 1rem; }
+.relay-asset-title { display: flex; align-items: center; gap: .55rem; }
+.relay-asset-title > :is(svg,span:first-child) { width: 1.65rem; height: 1.65rem; color: var(--relay-accent); }
+.relay-asset-card > strong, .relay-offer-price strong { font-size: clamp(1.5rem, 2.35vw, 2rem); font-variant-numeric: tabular-nums; }
+.relay-asset-card > button { justify-self: start; }
+.relay-asset-error { grid-column: 1/-1; }
+.relay-offer > div, .relay-entitlement > dl { max-width: 100%; }
+.relay-entitlement progress { width: min(100%, 36rem); accent-color: var(--relay-accent); }
+.relay-model-chips { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .5rem; }
+.relay-model-chips code, .relay-source-tag { padding: .2rem .55rem; border-radius: .4rem; background: color-mix(in srgb, var(--relay-accent, #697381) 9%, var(--aha-panel, white)); color: var(--aha-ink, #242830); }
+.relay-source-tag { white-space: nowrap; }
 
 @media (max-width: 50rem) {
   .compute-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .875rem; }
