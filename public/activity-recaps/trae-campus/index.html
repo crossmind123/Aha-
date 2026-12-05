@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="一个晚上不写一行代码，用AI做出自己的个人主页。Aha community新文科AI社区与TRAE、深大AIGC协会的校园活动回顾。">
+  <title>一个晚上不写一行代码，用AI做出自己的个人主页｜Aha community</title>
+  <link rel="icon" href="assets/aha-logo-light.svg" type="image/svg+xml">
+  <style>
+    :root {
+      color-scheme: light;
+      --paper: #f7f6f1;
+      --ink: #141413;
+      --muted: #62605b;
+      --line: #d8d3c9;
+      --page-width: min(100%, 720px);
+      font-family: "Bahnschrift", "YouYuan", "幼圆", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+      color: var(--ink);
+      background: var(--paper);
+      font-synthesis: none;
+      -webkit-font-smoothing: antialiased;
+      text-rendering: optimizeLegibility;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    h1, h2, p, figure { margin: 0; }
+    img { display: block; max-width: 100%; height: auto; }
+    .page {
+      width: var(--page-width);
+      margin: 0 auto;
+      background: var(--paper);
+      container-type: inline-size;
+      overflow: clip;
+    }
+    .inset { padding-inline: 8.889cqw; }
+    .brand { width: 39.63cqw; height: auto; }
+    .latin { font-size: 1em; font-weight: 200; }
+    .hero { padding-top: 7.407cqw; }
+    .hero h1 {
+      font-size: 7.407cqw;
+      font-weight: 600;
+      line-height: 1.24;
+      letter-spacing: -.222cqw;
+    }
+    .hero h1 > span { display: block; }
+    .hero-photo { margin-top: 4.074cqw; padding-bottom: 6.667cqw; }
+    .hero-photo img { width: 100%; }
+    figcaption, .works-caption { margin-top: 1.852cqw; color: var(--muted); font-size: 2.778cqw; line-height: 1.5; }
+    .hero-photo figcaption { padding-inline: 8.889cqw; }
+    .story { padding-block: 7.407cqw 8.333cqw; }
+    h2 { font-size: 5.926cqw; line-height: 1.38; font-weight: 600; letter-spacing: -.148cqw; }
+    .prose { margin-top: 4.074cqw; font-size: calc(max(16px, 4.259cqw) * .7); line-height: 1.68; font-weight: 400; }
+    .prose p + p { margin-top: 2.222cqw; }
+    .prose strong { font-weight: 600; }
+    .place-list {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 5.556cqw;
+      margin-top: 5.556cqw;
+    }
+    .place-list .date { font-size: 5.556cqw; letter-spacing: -.185cqw; line-height: 1.1; }
+    .place-list .campus { margin-top: 1.481cqw; font-size: 3.148cqw; line-height: 1.5; color: var(--muted); }
+    .photo-row { display: grid; grid-template-columns: 1fr 1fr; gap: 2.222cqw; margin-top: 5.556cqw; align-items: start; }
+    .photo-row img { width: 100%; }
+    .photo-wide { margin-top: 5.556cqw; }
+    .photo-wide img { width: 100%; }
+    .workshop .photo-row { grid-template-columns: 1.07fr 1fr; align-items: end; }
+    .workshop .photo-row > figure:first-child { padding-bottom: 4.63cqw; }
+    .moment {
+      padding-block: 8.333cqw 9.259cqw;
+    }
+    .moment .eyebrow { font-size: 2.593cqw; line-height: 1.4; letter-spacing: .185cqw; color: var(--muted); }
+    .social .prose, .community .prose { margin-top: 0; }
+    .social .photo-row { margin-top: 2.222cqw; }
+    .community { padding-bottom: 9.259cqw; }
+    .community .photo-wide + .photo-wide { margin-top: 3.704cqw; }
+    .ending {
+      padding-block: 8.889cqw 5.556cqw;
+    }
+    .ending .prose { margin-top: 0; }
+    .signature { display: grid; grid-template-columns: minmax(0, 1fr) max(112px, 22.222cqw); align-items: center; gap: 5.556cqw; margin-top: 8.333cqw; }
+    .signature-brand { min-width: 0; }
+    .signature .brand { width: min(46.296cqw, 100%); }
+    .signature-brand > p { margin-top: 2.593cqw; font-size: 3.148cqw; line-height: 1.5; color: var(--muted); }
+    .join-code img { width: 100%; }
+    .join-code figcaption { margin-top: 1.481cqw; font-size: max(10px, 2.037cqw); line-height: 1.5; text-align: center; }
+    .page[data-output="xiaohongshu"] .signature { display: block; }
+    .page[data-output="xiaohongshu"] .join-code { display: none; }
+    .credits {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 1.852cqw 3.704cqw;
+      margin-top: 7.407cqw;
+      padding-top: 3.704cqw;
+      border-top: 1px solid #c8c2b6;
+      color: var(--muted);
+      font-size: 2.778cqw;
+      line-height: 1.5;
+    }
+    @media print {
+      :root { background: var(--paper); }
+      .page { width: 1080px; }
+      body { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+    }
+  </style>
+</head>
+<body>
+  <main class="page">
+    <header class="hero" data-export-group="opening">
+      <div class="inset">
+        <h1><span>一个晚上不写一行代码，</span><span>用<span class="latin">AI</span>做出自己的</span><span>个人主页</span></h1>
+      </div>
+      <figure class="hero-photo">
+        <img src="assets/original-18.jpg" width="4032" height="3024" alt="粤海校区活动参与者全体合影">
+        <figcaption><span class="latin">09.28</span> · 粤海校区大合照</figcaption>
+      </figure>
+    </header>
+
+    <section class="story inset" data-export-group="meeting">
+      <h2><span class="latin">TRAE on Campus AI Coding Meetup</span>落幕</h2>
+      <div class="prose">
+        <p><span class="latin">9</span> 月 <span class="latin">28</span> 日和 <span class="latin">29</span> 日，<span class="latin">Aha community</span>新文科<span class="latin">AI</span>社区、字节跳动 <span class="latin">TRAE</span> 与深圳大学 <span class="latin">AIGC</span> 协会，分别在粤海校区和丽湖校区举办了 <span class="latin">AI</span> 编程实践活动。</p>
+        <p>来自不同院系的同学带着电脑来到现场。这两个晚上，大家跟随分享嘉宾学习使用 <span class="latin">TRAE</span>，动手制作自己的个人网页。</p>
+      </div>
+      <div class="place-list" aria-label="两场活动的时间与校区">
+        <div><p class="date"><span class="latin">09.28</span></p><p class="campus">深圳大学 · 粤海校区</p></div>
+        <div><p class="date"><span class="latin">09.29</span></p><p class="campus">深圳大学 · 丽湖校区</p></div>
+      </div>
+      <figure class="photo-wide">
+        <img src="assets/original-07.jpg" width="3840" height="2160" alt="同学们在深圳大学活动会场参加分享">
+        <figcaption>同学们带着电脑，参加现场教学。</figcaption>
+      </figure>
+      <div class="photo-row">
+        <figure>
+          <img src="assets/original-02.jpg" width="5712" height="4284" alt="粤海校区的活动现场">
+          <figcaption>粤海校区</figcaption>
+        </figure>
+        <figure>
+          <img src="assets/original-03.jpg" width="4032" height="3024" alt="丽湖校区的活动开场">
+          <figcaption>丽湖校区</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="story workshop inset" data-export-group="making">
+      <h2>不懂代码怎么用<span class="latin">AI</span>开始编程？</h2>
+      <div class="prose">
+        <p>分享嘉宾从 <span class="latin">TRAE</span> 的下载和环境配置讲起，接着介绍 <span class="latin">AI</span> 基础知识，演示个人网页的制作方法。助教在现场协助安装，回答同学们操作时遇到的问题。</p>
+        <p>同学们跟着演示制作网页，查看效果后继续修改。完成的作品提交到 <span class="latin">Aha</span>，准备在现场展示。</p>
+      </div>
+      <div class="photo-row">
+        <figure>
+          <img src="assets/original-08.jpg" width="3024" height="4032" alt="分享嘉宾在现场讲解网页制作">
+          <figcaption>分享嘉宾讲解网页制作。</figcaption>
+        </figure>
+        <figure>
+          <img src="assets/original-00.jpg" width="3024" height="4032" alt="同学们围绕电脑一起制作网页">
+          <figcaption>围着电脑讨论问题。</figcaption>
+        </figure>
+      </div>
+      <figure class="photo-wide">
+        <img src="assets/original-09.jpg" width="3840" height="2160" alt="同学们在电脑上进行网页制作练习">
+        <figcaption>在自己的电脑上尝试制作。</figcaption>
+      </figure>
+    </section>
+
+    <section class="story social inset" data-export-group="connecting" aria-label="茶歇与抽奖">
+      <div class="prose">
+        <p>分享间隙，大家拿起茶点，聊聊各自的想法。抽奖也在这段时间进行，多位同学收到了小礼物。</p>
+      </div>
+      <figure class="photo-wide">
+        <img src="assets/original-25.jpg" width="3840" height="2160" alt="同学们在茶歇时间自由交流">
+        <figcaption>茶歇时，大家自由交流。</figcaption>
+      </figure>
+      <div class="photo-row">
+        <figure><img src="assets/original-22.jpg" width="4032" height="3024" alt="为活动准备的茶点和饮料"></figure>
+        <figure><img src="assets/original-23.jpg" width="3840" height="2160" alt="同学们领取礼物并交流"></figure>
+      </div>
+    </section>
+
+    <section class="moment inset" data-export-group="showing" aria-label="作品展示">
+      <p class="eyebrow"><span class="latin">DEMO TIME</span></p>
+      <div class="prose">
+        <p>作品展示时，同学们走到台前，打开自己制作的网页，介绍创作想法。台下的同学也借这个机会，看看其他人做出了怎样的页面。</p>
+      </div>
+      <figure class="photo-wide">
+        <img src="assets/original-06.jpg" width="3840" height="2160" alt="同学在台上展示自己的作品">
+        <figcaption>同学在台前展示自己的网页。</figcaption>
+      </figure>
+    </section>
+
+    <section class="story community inset" data-export-group="community" aria-label="两校区合影">
+      <div class="prose">
+        <p>活动临近结束，大家听完 <span class="latin">Aha community</span>新文科<span class="latin">AI</span>社区和深大 <span class="latin">AIGC</span> 协会的介绍，了解后续参与学习与交流的方式，随后一起合影。</p>
+        <p>谢谢来到现场的同学，也谢谢分享嘉宾、助教和组织者。</p>
+      </div>
+      <figure class="photo-wide">
+        <img src="assets/original-18.jpg" width="4032" height="3024" alt="粤海校区活动参与者全体合影">
+        <figcaption><span class="latin">09.28</span> · 粤海校区</figcaption>
+      </figure>
+      <figure class="photo-wide">
+        <img src="assets/original-19.jpg" width="1706" height="1279" alt="丽湖校区活动参与者全体合影">
+        <figcaption><span class="latin">09.29</span> · 丽湖校区</figcaption>
+      </figure>
+      <div class="photo-row work-samples" aria-label="优秀作品展示">
+        <figure><img src="assets/excellent-work-01.png" width="2559" height="1398" alt="活动优秀作品展示，第一张"></figure>
+        <figure><img src="assets/excellent-work-02.png" width="2559" height="1398" alt="活动优秀作品展示，第二张"></figure>
+      </div>
+      <p class="works-caption">优秀作品</p>
+    </section>
+
+    <footer class="ending inset" data-export-group="ending">
+      <div class="prose">
+        <p><span class="latin">Aha&nbsp;Community</span>&nbsp;源于深大，是一个专为新文科打造的<span class="latin">AI</span>社区，我们希望从新文科出发让<span class="latin">AI</span>释放真正的潜力👾</p>
+        <p>欢迎各位经管法、文史哲、教育与艺术类，以及交叉学科背景的同学们！在这里你会走完从&nbsp;入门&nbsp;<span class="latin">AI</span>、“<span class="latin">AI+</span>”项目<span class="latin">0-1</span>、就业与创业&nbsp;的完整<span class="latin">AI</span>大神养成之路⛰️</p>
+      </div>
+      <div class="signature">
+        <div class="signature-brand">
+          <img class="brand" src="assets/aha-logo-light.svg" width="1020" height="152" alt="Aha community">
+          <p>专为新文科打造的 <span class="latin">AI</span> 社区</p>
+        </div>
+        <figure class="join-code">
+          <img src="assets/community-join-qr.webp" width="724" height="724" alt="小灵的微信二维码">
+          <figcaption>扫码加入社区</figcaption>
+        </figure>
+      </div>
+      <div class="credits">
+        <p>文案 陈文凤</p>
+        <p>摄影 李芷琪</p>
+        <p>联合举办 <span class="latin">TRAE</span> × <span class="latin">Aha community</span>新文科<span class="latin">AI</span>社区 × 深大 <span class="latin">AIGC</span> 协会</p>
+      </div>
+    </footer>
+  </main>
+</body>
+</html>

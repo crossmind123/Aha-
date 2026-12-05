@@ -1,5 +1,5 @@
 .aha-desktop-experience-gate {
-  min-height: 100dvh;
+  min-height: 100%;
   display: grid;
   place-content: center;
   justify-items: center;

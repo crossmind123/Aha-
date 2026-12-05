@@ -4,6 +4,8 @@ import {
   ArrowLeft,
   Bell,
   Bookmark,
+  CalendarDays,
+  Cpu,
   CheckCheck,
   Code2,
   Compass,
@@ -22,7 +24,6 @@ import {
   Search,
   Share2,
   Sparkles,
-  UserRound,
   X,
 } from 'lucide-react'
 import {
@@ -68,6 +69,7 @@ import {
 } from './lib/aiWorkspaceApi'
 import { prepareAuthRedirect } from './lib/authRedirect'
 import { isMobileClassDevice } from './lib/device'
+import { DesktopExperienceGate, useDesktopExperienceGate } from './features/device/DesktopExperienceGate'
 import { AHA_DEFAULT_CAMPUS_ID, AHA_DEFAULT_PLACE_ID, AHA_PUBLISH_CONTEXT } from './lib/publishContext'
 import { getApiErrorCode, getApiErrorStatus, logDevelopmentError, toUserError, type UserError } from './lib/userError'
 import { AhaToast, type AhaToastKind } from './AhaToast'
@@ -96,7 +98,10 @@ import { notificationCommentQuery, notificationFallbackTargetUrl, notificationPo
 
 const AccountRoutes = lazy(() => import('./AccountPages').then((module) => ({ default: module.AccountRoutes })))
 const AuthDialog = lazy(() => import('./features/auth/AuthDialog').then((module) => ({ default: module.AuthDialog })))
-const AhaPage = lazy(() => import('./AhaPage').then((module) => ({ default: module.AhaPage })))
+const ActivityIntroductionPage = lazy(() => import('./features/community/ActivityIntroductionPage'))
+const CommunityComputePage = lazy(() => import('./features/community/CommunityComputePage'))
+const RelayAuthorizePage = lazy(() => import('./features/community/RelayAuthorizePage'))
+const RelayRechargeResultPage = lazy(() => import('./features/community/RelayRechargeResultPage'))
 const FeedbackPage = lazy(() => import('./FeedbackPage').then((module) => ({ default: module.FeedbackPage })))
 const LegalPage = lazy(() => import('./LegalPage').then((module) => ({ default: module.LegalPage })))
 const SubscriptionPage = lazy(() => import('./SubscriptionPage').then((module) => ({ default: module.SubscriptionPage })))
@@ -1176,18 +1181,17 @@ function AhaAppShell({
 }) {
   const pathname = route.pathname
   const navItems = [
-    { href: '/', label: '广场', icon: Lightbulb, active: pathname === '/', mobileOnly: false },
-    { href: '/create', label: '创作', icon: Folder, active: pathname.startsWith('/create') || pathname.startsWith('/memory/edit'), mobileOnly: false },
+    { href: '/', label: '广场', icon: Lightbulb, active: pathname === '/' },
+    { href: '/create', label: '创作', icon: Folder, active: pathname.startsWith('/create') || pathname.startsWith('/memory/edit') },
+    { href: '/activity', label: '活动', icon: CalendarDays, active: pathname === '/activity' || pathname === '/aha' },
+    { href: '/compute', label: '社区算力', icon: Cpu, active: pathname === '/compute' || pathname.startsWith('/relay/') },
     {
       href: currentUser ? '/my-apps' : '/login',
       label: '收藏',
       icon: Bookmark,
       active: pathname === '/my-apps',
-      mobileOnly: false,
       onClick: currentUser ? undefined : () => prepareAuthRedirect('/my-apps', '请先登录'),
     },
-    { href: '/subscription', label: '会员', icon: CreditCard, active: pathname === '/subscription', mobileOnly: true },
-    { href: currentUser ? '/profile' : '/login', label: '个人中心', icon: UserRound, active: pathname.startsWith('/profile'), mobileOnly: true },
   ]
 
   return (
@@ -1200,7 +1204,7 @@ function AhaAppShell({
           {navItems.map((item) => {
             const Icon = item.icon
             return (
-              <AhaLink href={item.href} onClick={'onClick' in item ? item.onClick : undefined} className={`aha-nav-item${item.mobileOnly ? ' aha-nav-mobile-only' : ''} ${item.active ? 'is-active' : ''}`} key={item.label}>
+              <AhaLink href={item.href} onClick={'onClick' in item ? item.onClick : undefined} className={`aha-nav-item ${item.active ? 'is-active' : ''}`} key={item.label}>
                 <Icon size={20} />
                 <span>{item.label}</span>
               </AhaLink>
@@ -3393,6 +3397,7 @@ function RouteLoadingFallback() {
 }
 
 export function AhaApp() {
+  const mobileDevice = useDesktopExperienceGate()
   const route = useRoute()
   const mobileHomeViewport = useMobileHomeViewport()
   const [currentUser, setCurrentUser] = useState<AhaUser | null>(null)
@@ -3645,7 +3650,7 @@ export function AhaApp() {
       />
     )
   } else if (aiProjectEditorMatch) {
-    content = (
+    content = mobileDevice ? <DesktopExperienceGate /> : (
       <AiProjectEditorPage
         projectId={decodeURIComponent(aiProjectEditorMatch[1])}
         authReady={authReady}
@@ -3657,7 +3662,7 @@ export function AhaApp() {
   } else if (route.pathname === '/create' || route.pathname === '/memory/edit/page') {
     const createSearchParams = new URLSearchParams(route.search)
     const initialView = createSearchParams.get('view') === 'earnings' ? 'earnings' : 'workspace'
-    content = <CreatePage currentUser={currentUser} authReady={authReady} initialView={initialView} />
+    content = mobileDevice ? <DesktopExperienceGate /> : <CreatePage currentUser={currentUser} authReady={authReady} initialView={initialView} />
   } else if (route.pathname === '/brainstorm' && !isBrainstormCompose) content = <GalleryPage mode="home" currentUser={currentUser} />
   else if (isBrainstormCompose || brainstormMatch) {
     const brainstormSearchParams = new URLSearchParams(route.search)
@@ -3674,7 +3679,10 @@ export function AhaApp() {
         showNotice={showNotice}
       />
     )
-  } else if (route.pathname === '/activity' || route.pathname === '/aha') content = <AhaPage showNotice={showNotice} />
+  } else if (route.pathname === '/activity' || route.pathname === '/aha') content = <ActivityIntroductionPage search={route.search} navigate={navigate} />
+  else if (route.pathname === '/compute') content = <CommunityComputePage key={currentUser?.id ?? 'guest'} userId={currentUser?.id} authReady={authReady} requireAuth={requireAuth} />
+  else if (route.pathname === '/relay/authorize') content = <RelayAuthorizePage key={route.search} user={currentUser} authReady={authReady} search={route.search} navigate={navigate} />
+  else if (route.pathname === '/relay/recharge/result') content = <RelayRechargeResultPage key={route.search} userId={currentUser?.id} authReady={authReady} search={route.search} navigate={navigate} />
   else if (route.pathname === '/feedback') content = <FeedbackPage />
   else if (route.pathname === '/subscription') content = <SubscriptionPage />
   else if (route.pathname.startsWith('/profile')) {
@@ -3683,7 +3691,7 @@ export function AhaApp() {
     content = <LegalPage />
   } else content = <NotFoundPage />
 
-  const fullBleed = Boolean(aiProjectEditorMatch)
+  const fullBleed = Boolean(aiProjectEditorMatch) && !mobileDevice
     || Boolean(fullscreenAppMatch)
     || Boolean(workMatch || legacyWorkMatch)
     || route.pathname === '/feedback'

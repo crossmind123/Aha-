@@ -4,7 +4,7 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev": "npm run build:community && vite",
+    "dev": "npm run build:community -- --mode development && vite",
     "build": "npm run build:community && tsc && vite build",
     "build:community": "vite build --config community-site/vite.config.mjs",
     "preview": "vite preview"

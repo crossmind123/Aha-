@@ -25,6 +25,7 @@ export default defineConfig(({ mode }) => {
   }
 
   return {
+    base: env.VITE_PUBLIC_ASSET_BASE || '/',
     plugins: [
       react(),
       {

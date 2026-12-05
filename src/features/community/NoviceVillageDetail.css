@@ -1,0 +1,31 @@
+.novice-village-detail { max-width: 1100px; }
+.novice-event-panel { min-width: 0; padding: clamp(16px, 3vw, 30px); border: 1px solid var(--aha-line, #dedfe5); border-radius: 16px; background: var(--aha-panel, #fff); }
+.novice-event-hero { margin-top: 16px; }
+.novice-event-hero h1 { margin: .85rem 0 .6rem; font-size: clamp(1.6rem, 3vw, 2.6rem); line-height: 1.25; }
+.novice-event-info { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; padding-block: 1rem; border-block: 1px solid var(--aha-line, #dedfe5); }
+.novice-event-info dt, .novice-event-agenda dt { font-weight: 650; }
+.novice-event-info dd, .novice-event-agenda dd { margin: .25em 0 0; }
+.novice-event-actions { display: flex; gap: .65rem; flex-wrap: wrap; }
+.novice-event-primary { background: #5145cd; border-color: #5145cd; color: #fff; font-weight: 650; }
+.novice-event-notice { margin-bottom: 0; color: var(--aha-muted, #525966); }
+.novice-village-detail section { margin-top: 32px; }
+.novice-event-timeline, .novice-event-awards { list-style: none; margin: 0; padding: 0; display: grid; gap: .75rem; }
+.novice-event-timeline { border-inline-start: 2px solid #8780de; padding-inline-start: 1rem; }
+.novice-event-timeline h3, .novice-event-timeline p { margin: .4rem 0 0; }
+.novice-event-timeline span { color: var(--aha-muted, #525966); font-size: .875rem; }
+.novice-event-agenda { margin-top: 1rem; }
+.novice-event-agenda summary { cursor: pointer; font-weight: 650; }
+.novice-event-agenda dl { margin-bottom: 0; }
+.novice-event-agenda dl > div { display: grid; grid-template-columns: 8rem minmax(0, 1fr); padding-block: .5rem; border-bottom: 1px solid var(--aha-line, #dedfe5); }
+.novice-event-prize { margin-top: 0; font-size: 1.15rem; }
+.novice-event-awards li, .novice-event-criteria article { border: 1px solid var(--aha-line, #dedfe5); border-radius: 10px; padding: .75rem; }
+.novice-event-awards span { display: block; margin-top: .25rem; }
+.novice-event-awards p, .novice-event-criteria p { margin: .35rem 0 0; }
+.novice-event-criteria { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
+.novice-event-criteria h4 { margin: 0; }
+.novice-event-criteria progress { width: 100%; accent-color: #5145cd; }
+#novice-village-awards { scroll-margin-top: 16px; }
+@media (max-width: 630px) {
+  .novice-event-info, .novice-event-criteria { grid-template-columns: minmax(0, 1fr); }
+  .novice-event-agenda dl > div { grid-template-columns: minmax(0, 1fr); }
+}

@@ -1,0 +1,35 @@
+.activity-introduction { width: min(1440px, calc(100% - clamp(32px, 6vw, 96px))); margin-inline: auto; padding-block: 36px 56px; }
+.activity-introduction h1 { margin: 0 0 1rem; }
+.activity-directory-filters { display: flex; gap: clamp(14px, 3vw, 42px); border-bottom: 1px solid var(--aha-line, #dedfe5); margin-bottom: clamp(22px, 3vw, 42px); overflow-x: auto; }
+.activity-directory-filters button { flex: none; padding: .6rem .12rem .8rem; border: 0; border-bottom: 3px solid transparent; font: inherit; color: inherit; background: transparent; cursor: pointer; }
+.activity-directory-filters button[aria-pressed="true"] { color: #2e59bd; border-bottom-color: currentColor; font-weight: 650; }
+.activity-directory-grid { --activity-gap: clamp(14px, 2vw, 30px); display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, max(225px, calc((100% - 3 * var(--activity-gap)) / 4))), 1fr)); gap: var(--activity-gap); }
+.activity-directory-card { display: flex; flex-direction: column; min-height: 355px; min-width: 0; overflow: hidden; border: 1px solid var(--aha-line, #dedfe5); border-radius: 15px; background: var(--aha-panel, #fff); box-shadow: 0 4px 12px rgb(25 34 61 / 10%); }
+.activity-directory-body { flex: 1; display: flex; flex-direction: column; align-items: flex-start; gap: .6rem; padding: 15px 18px 18px; }
+.activity-directory-body h2 { margin: 0; font-size: clamp(1rem, 1.5vw, 1.25rem); line-height: 1.4; overflow-wrap: anywhere; }
+.activity-directory-body p { margin: 0; }
+.activity-directory-meta { width: 100%; margin-top: auto; padding-top: .5rem; font-size: .875rem; color: var(--aha-muted, #525966); }
+.activity-directory-meta p + p { margin-top: .4rem; }
+.activity-directory-meta p:has(svg) { display: flex; align-items: flex-start; gap: .35rem; }
+.activity-directory-meta svg { flex: none; margin-top: .12rem; }
+.activity-directory-meta button, .activity-directory-meta a { margin-top: .55rem; }
+.activity-directory-cover { display: grid; place-items: center; width: 100%; height: 168px; flex: none; background: linear-gradient(135deg, #202e50, #383361 66%, #25364a); overflow: hidden; }
+.activity-directory-photo { width: 100%; height: 100%; object-fit: cover; }
+.activity-directory-logo { width: 50%; max-height: 58%; object-fit: contain; }
+.activity-directory-labels { display: flex; flex-wrap: wrap; gap: .4rem; }
+.activity-directory-status, .activity-directory-category { display: inline-block; padding: 3px 9px; border-radius: 6px; background: var(--aha-bg, #f1f3f7); font-size: .8rem; }
+.activity-directory-category { color: #344d87; background: #eaf0ff; }
+.activity-directory-status[data-open="true"] { color: #155734; background: #e0f5e8; }
+.activity-directory-empty { padding-block: 18px; color: var(--aha-muted, #525966); }
+.activity-directory-button { display: inline-flex; align-items: center; border: 1px solid var(--aha-line, #dedfe5); border-radius: 8px; padding: 8px 14px; background: var(--aha-panel, #fff); color: inherit; font: inherit; text-decoration: none; cursor: pointer; }
+.activity-directory-button:disabled { opacity: .6; cursor: default; }
+.activity-directory-card-link { color: inherit; text-decoration: none; }
+.activity-directory-card-link:hover, .activity-directory-card-link:focus-visible { border-color: #6e72a5; box-shadow: 0 7px 18px rgb(25 34 61 / 16%); }
+.activity-directory-upcoming { position: relative; }
+.activity-directory-card-overlay { color: inherit; text-decoration: none; }
+.activity-directory-card-overlay::after { position: absolute; inset: 0; content: ''; }
+.activity-directory-card-overlay:focus-visible::after { outline: 2px solid #315bc2; outline-offset: -3px; border-radius: 15px; }
+.activity-directory-registration { position: relative; z-index: 1; }
+.activity-recap-page { height: 100%; min-width: 0; display: flex; flex-direction: column; }
+.activity-recap-toolbar { flex: none; padding: 12px 20px; border-bottom: 1px solid var(--aha-line, #dedfe5); }
+.activity-recap-frame { display: block; width: 100%; flex: 1 1 auto; min-height: 0; border: 0; background: #f8f7f3; }
