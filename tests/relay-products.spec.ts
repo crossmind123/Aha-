@@ -37,7 +37,7 @@ test('separate funds, bound keys, ledger sources and recoverable checkout', asyn
     if (path.endsWith('/relay/overview')) json = { linked: true, balance: 8.5, balance_unit: 'USD', recharge_enabled: true, redeem_enabled: true }
     if (path.endsWith('/subscription/plans')) json = { enabled: true, plans: groups.slice(1).map((g, i) => ({
       group_id: g.id, product_type: g.type, plan_id: 100 + i, name: g.name, pay_amount_cents: i ? 9900 : 500,
-      rate_multiplier: 0.8, pay_currency: 'CNY', validity_days: i ? 30 : 7, weekly_limit_usd: i ? null : 8.5,
+      rate_multiplier: i ? 0.75 : 0.8, pay_currency: 'CNY', validity_days: i ? 30 : 7, weekly_limit_usd: i ? null : 8.5,
       monthly_limit_usd: i ? 168.3 : null, model_allowlist: ['Aha-configured-model'], payment_methods: i ? ['wxpay'] : [],
       once_per_user: !i, purchase_state: i ? undefined : 'purchased',
     })) }
@@ -89,6 +89,7 @@ test('separate funds, bound keys, ledger sources and recoverable checkout', asyn
   for (const label of ['按量钱包', '新人流量包', 'Token Plan']) await expect(page.getByRole('cell', { name: label, exact: false })).toBeVisible()
   await expect(page.getByRole('cell', { name: '0.00022304 点' })).toHaveCount(3)
   await nav.getByRole('button', { name: 'Token Plan' }).click()
+  await expect(page.getByText('官方目录价的 75%')).toBeVisible()
   const buy = page.getByRole('button', { name: '微信支付购买Token Plan' })
   await buy.click()
   await expect(page.getByRole('alert')).toBeVisible()

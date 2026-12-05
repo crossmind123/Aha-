@@ -154,7 +154,7 @@ export function RelayProductPage({ kind, products, linked, userId, onAccount, on
       <div className="relay-offer-price"><strong>{relayPaidMoney(plan.pay_amount_cents / 100, plan.pay_currency)}</strong><span> / {plan.validity_days} 天</span></div>
       <dl className="relay-metrics">
         <div><dt>套餐额度</dt><dd>{relayPoints(planLimit(plan))}</dd></div>
-        <div><dt>模型费率</dt><dd>官方价 × {plan.rate_multiplier}</dd></div>
+        <div><dt>调用计价</dt><dd>官方目录价的 {new Intl.NumberFormat('zh-CN', { style: 'percent', maximumFractionDigits: 2 }).format(plan.rate_multiplier)}</dd></div>
         {plan.once_per_user ? <div><dt>购买次数</dt><dd>每个中转账号限购一次</dd></div> : null}
       </dl>
       {plan.model_allowlist?.length ? <div><h4>适用模型</h4><div className="relay-model-chips">{plan.model_allowlist.map((model) => <code key={model}>{model}</code>)}</div></div> : <p>开通后可在「模型与 API Key」查看当前可用模型。</p>}
