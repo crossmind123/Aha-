@@ -1,3 +1,4 @@
+import { relayMoney, relayPaidMoney } from '../../lib/relayMoney'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   createRelayKey, deleteRelayKey, fetchRelayKeys, fetchRelayModels, fetchRelayOrders, fetchRelayRedemptions, fetchRelayReferral,
@@ -5,7 +6,7 @@ import {
   type RelayModel, type RelayOrder, type RelayPage, type RelayRedemption, type RelayReferral,
 } from '../../lib/communityComputeApi'
 import type { UserError } from '../../lib/userError'
-import { RelayInlineError, RelayOrderCard, relayDate, relayMoney, relayOrderStatus } from './RelayOrderCard'
+import { RelayInlineError, RelayOrderCard, relayDate, relayOrderStatus } from './RelayOrderCard'
 
 const numberFormat = new Intl.NumberFormat('zh-CN')
 export const relayNumber = (value?: number | null) => value != null && Number.isFinite(value) ? numberFormat.format(value) : '—'
@@ -118,9 +119,9 @@ export function RelayOrdersModule({ revision, onOrderChange }: { revision: numbe
       {list.data ? <>
         <div className="compute-table-wrap" tabIndex={0} role="region" aria-label="订单表格">
           <table className="compute-table">
-            <thead><tr><th scope="col">订单号</th><th scope="col">金额</th><th scope="col">到账额度</th><th scope="col">状态</th><th scope="col">操作</th></tr></thead>
+            <thead><tr><th scope="col">订单号</th><th scope="col">金额</th><th scope="col">到账面额</th><th scope="col">状态</th><th scope="col">操作</th></tr></thead>
             <tbody>{list.data.items.map((order) => <tr key={order.order_id}>
-              <th scope="row">{order.order_id}</th><td>{relayMoney(order.pay_amount, order.pay_currency)}</td><td>{relayMoney(order.credit_amount, order.balance_unit)}</td><td>{relayOrderStatus(order.status)}</td>
+              <th scope="row">{order.order_id}</th><td>{relayPaidMoney(order.pay_amount, order.pay_currency)}</td><td>{relayMoney(order.credit_amount, order.balance_unit)}</td><td>{relayOrderStatus(order.status)}</td>
               <td><button className="community-button" type="button" onClick={() => setOrderId(String(order.order_id))}>查询订单</button></td>
             </tr>)}{list.data.items.length === 0 ? <tr><td colSpan={5}>暂无充值订单。</td></tr> : null}</tbody>
           </table>

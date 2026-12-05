@@ -1,3 +1,4 @@
+import { relayMoney, relayPaidMoney } from '../../lib/relayMoney'
 import { useEffect, useRef, useState } from 'react'
 import {
   createRelayOrder, fetchRelayOptions, fetchRelayQuote, relayUserError,
@@ -5,7 +6,7 @@ import {
 } from '../../lib/communityComputeApi'
 import type { UserError } from '../../lib/userError'
 import type { RechargePreset } from '../../lib/communityContentApi'
-import { RelayInlineError, RelayOrderCard, relayMoney } from './RelayOrderCard'
+import { RelayInlineError, RelayOrderCard } from './RelayOrderCard'
 
 type CheckoutIntent = {
   amountCents: number
@@ -202,9 +203,9 @@ export function RelayRecharge({ userId, overview, presets, onOverviewChange, onO
       </form>
       {currentQuote ? <div className="relay-status">
         <dl className="relay-metrics">
-          <div><dt>人民币应付</dt><dd>{relayMoney(currentQuote.pay_amount_cents / 100, currentQuote.pay_currency)}</dd></div>
-          <div><dt>到账额度</dt><dd>{relayMoney(currentQuote.credit_amount, currentQuote.balance_unit)}</dd></div>
-          {currentQuote.bonus_amount > 0 ? <div><dt>赠送额度</dt><dd>{relayMoney(currentQuote.bonus_amount, currentQuote.balance_unit)}</dd></div> : null}
+          <div><dt>人民币应付</dt><dd>{relayPaidMoney(currentQuote.pay_amount_cents / 100, currentQuote.pay_currency)}</dd></div>
+          <div><dt>到账面额</dt><dd>{relayMoney(currentQuote.credit_amount, currentQuote.balance_unit)}</dd></div>
+          {currentQuote.bonus_amount > 0 ? <div><dt>赠送面额</dt><dd>{relayMoney(currentQuote.bonus_amount, currentQuote.balance_unit)}</dd></div> : null}
         </dl>
         <button className="community-button is-primary" type="button" disabled={Boolean(busy)} onClick={() => void checkout('order')}>
           {busy === 'order' ? '正在确认订单' : currentIntent ? '继续原订单' : overview.linked ? '确认下单' : '开通并充值'}

@@ -57,8 +57,9 @@ export default function RelayAuthorizePage({ user, authReady, search, navigate }
       {!valid ? <p>授权请求无效。请在中转站登录或绑定页面重新发起。</p>
         : !authReady ? <p role="status">正在确认 Aha 登录状态。</p>
           : !user ? <>
-            <p>请登录 Aha 账号后确认授权。</p>
+            <p>使用 Aha 账号登录或注册，然后确认授权。</p>
             <button className="community-button is-primary" type="button" onClick={() => { prepareAuthRedirect(returnTo); navigate('/login') }}>登录 Aha 账号</button>
+            <button className="community-button" type="button" onClick={() => { prepareAuthRedirect(returnTo); navigate('/register') }}>注册 Aha 账号</button>
           </> : <>
             <p>当前 Aha 账号 <strong>{user.name || user.displayName || user.phone || user.id}</strong></p>
             <p>确认后会返回中转站，由中转站完成登录或绑定。授权请求有效期为 5 分钟。</p>

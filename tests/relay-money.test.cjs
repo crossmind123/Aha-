@@ -1,0 +1,21 @@
+const assert = require('node:assert/strict')
+const test = require('node:test')
+const { readFileSync } = require('node:fs')
+const { join } = require('node:path')
+const ts = require('typescript')
+
+test('wallet face value and cash payments use their own units', async () => {
+  const source = readFileSync(join(__dirname, '../src/lib/relayMoney.ts'), 'utf8')
+  const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext } }).outputText
+  const { relayMoney, relayPaidMoney } = await import('data:text/javascript;base64,' + Buffer.from(js).toString('base64'))
+  assert.equal(relayPaidMoney(500 / 100, 'CNY'), '¥5.00')
+  assert.equal(relayMoney(8.5, 'USD'), '¥8.50')
+  assert.equal(relayMoney(365), '¥365.00')
+  assert.equal(relayMoney(0), '¥0.00')
+  assert.equal(relayMoney(0.00022304), '¥0.00022304')
+  assert.equal(relayMoney(99, 'CNY'), '¥99.00')
+  assert.equal(relayMoney(null), '—')
+  assert.equal(relayMoney(NaN), '—')
+  assert.equal(relayMoney(20, 'EUR'), '—')
+  assert.match(relayPaidMoney(5, 'USD'), /USD/)
+})

@@ -288,7 +288,7 @@ export function App() {
         <div className="membership__rights">
           <h2>加入即可获得</h2>
           <ol>
-            <li><span>01</span><strong>价值 365 美元的 AI Token 额度</strong></li>
+            <li><span>01</span><strong>价值 365 元的 AI Token 额度</strong></li>
             <li><span>02</span><strong>AI 基础线上课程</strong></li>
             <li><span>03</span><strong>活动提前锁定名额权益</strong></li>
             <li><span>04</span><strong>“AI+”项目训练营免试入营资格及会员价格减免 365 元</strong></li>

@@ -3,6 +3,7 @@ import { toUserError } from './userError'
 
 export const COMPUTE_BALANCE_CHANGED = 'aha:compute-balance-changed'
 export const relaySite = 'https://aiapi.aha-idea.com'
+export const relayApiBase = `${relaySite}/v1`
 
 export type ComputeOverview = {
   linked: boolean

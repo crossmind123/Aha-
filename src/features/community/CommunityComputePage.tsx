@@ -1,17 +1,19 @@
+import { relayMoney } from '../../lib/relayMoney'
 import { useEffect, useRef, useState } from 'react'
 import { Apple, BookOpen, Monitor } from 'lucide-react'
 import { communityHref, type SiteConfig } from '../../lib/communityContentApi'
 import {
-  COMPUTE_BALANCE_CHANGED, fetchComputeOverview, openComputeAccount, relayHttpsUrl, relaySite, relayUserError,
+  COMPUTE_BALANCE_CHANGED, fetchComputeOverview, openComputeAccount, relayApiBase, relayHttpsUrl, relaySite, relayUserError,
   type ComputeOverview, type RelayOrder,
 } from '../../lib/communityComputeApi'
+import { prepareAuthRedirect } from '../../lib/authRedirect'
 import type { UserError } from '../../lib/userError'
 import { SubscriptionIcon } from '../subscription/SubscriptionIcon'
 import { CommunityServicePixel } from './CommunityServicePixel'
 import { publishedLearningResources } from './communityLearning'
 import { RelayKeysModule, RelayOrdersModule, RelayRedeemModule, RelayUsageModule, relayNumber } from './RelayAccountModules'
 import { useSiteConfig } from './useSiteConfig'
-import { RelayInlineError, relayMoney, relayOrderSettled } from './RelayOrderCard'
+import { RelayInlineError, relayOrderSettled } from './RelayOrderCard'
 import { RelayRecharge } from './RelayRecharge'
 import './CommunityComputePage.css'
 
@@ -30,10 +32,10 @@ function currentModule(): ComputeModule {
   return modules.find((entry) => hash === `#relay-${entry.id}`)?.id ?? 'dashboard'
 }
 
-export default function CommunityComputePage({ userId, authReady = true, requireAuth }: {
+export default function CommunityComputePage({ userId, authReady = true, navigate }: {
   userId?: string
   authReady?: boolean
-  requireAuth: (message?: string) => boolean
+  navigate: (path: string) => void
 }) {
   const config = useSiteConfig('/compute')
   const [module, setModule] = useState<ComputeModule>(currentModule)
@@ -119,13 +121,21 @@ export default function CommunityComputePage({ userId, authReady = true, require
   }
 
   const title = modules.find((value) => value.id === module)?.label ?? '仪表盘'
+  function startAuth(path: '/login' | '/register') {
+    prepareAuthRedirect(window.location.pathname + window.location.search + window.location.hash)
+    navigate(path)
+  }
+
   let content
   if (!authReady) content = <div className="relay-status"><p role="status">正在确认 Aha 登录状态。</p></div>
   else if (!userId) content = <section className="compute-intro" aria-labelledby="compute-intro-title" data-service-pixel-trigger="">
     <div>
       <h2 id="compute-intro-title">为 AI 学习和创作提供算力</h2>
       <p>登录后开通中转账号或绑定已有账号，即可查看{module === 'dashboard' ? '余额、今日用量和模型接入地址' : title}。</p>
-      <button className="community-button is-primary" type="button" onClick={() => requireAuth('登录后使用社区算力')}>登录使用社区算力</button>
+      <div className="relay-actions">
+        <button className="community-button is-primary" type="button" onClick={() => startAuth('/login')}>登录 Aha 账号</button>
+        <button className="community-button" type="button" onClick={() => startAuth('/register')}>注册 Aha 账号</button>
+      </div>
     </div>
     <span className="compute-intro-icon"><CommunityServicePixel kind="battery" /></span>
   </section>
@@ -142,7 +152,7 @@ export default function CommunityComputePage({ userId, authReady = true, require
   else if (!overview.linked) content = <section className="compute-intro" aria-labelledby="relay-link-title" data-service-pixel-trigger="">
     <div>
       <h2 id="relay-link-title">开通或绑定中转账号</h2>
-      <p>首次使用请选择开通。已有账号请前往中转站个人资料，绑定 Aha 账号后可以继续使用原余额和密钥。</p>
+      <p>首次使用，点击“开通中转账号”。已有中转账号，先用原账号登录中转站，在个人资料中绑定 Aha，即可继续使用已有余额、套餐和 API Key。</p>
       {openingError ? <RelayInlineError error={openingError} /> : null}
       <div className="relay-actions">
         <button className="community-button is-primary" type="button" onClick={() => void openAccount()} disabled={opening}>{opening ? '正在开通' : '开通中转账号'}</button>
@@ -173,35 +183,42 @@ export default function CommunityComputePage({ userId, authReady = true, require
       </div> : null}
       <div className="relay-module-panel">{content}</div>
     </div>
-    {module === 'dashboard' ? <RelaySetup config={config} /> : null}
+    {module === 'dashboard' ? <><RelayConnection /><RelaySetup config={config} /></> : null}
   </main>
 }
 
 function RelayDashboard({ overview, charge }: { overview: ComputeOverview; charge: number }) {
-  const [copyStatus, setCopyStatus] = useState('')
-  const address = relayHttpsUrl(overview.relay_api_base_url)?.href
   return <div className="relay-stack">
     <section className="compute-grid compute-stats" aria-label="算力总览">
       <article className="compute-card compute-stat compute-stat-balance" data-service-pixel-trigger="">
         <div className="compute-card-heading"><h2>可用余额</h2><span className="compute-icon"><CommunityServicePixel kind="battery" charge={charge} /></span></div>
         <strong className="compute-value">{relayMoney(overview.balance, overview.balance_unit)}</strong>
-        <p>余额按固定汇率折算为人民币展示。</p>
+        <p>每 1 个中转额度显示为 ¥1.00 面额。充值实付金额以订单为准。</p>
       </article>
       <article className="compute-card compute-stat"><h2>今日消耗</h2><strong className="compute-value">{relayMoney(overview.today_actual_cost, overview.balance_unit)}</strong></article>
       <article className="compute-card compute-stat"><h2>今日请求数</h2><strong className="compute-value">{relayNumber(overview.today_requests)}</strong></article>
       <article className="compute-card compute-stat"><h2>今日 Token 数</h2><strong className="compute-value">{relayNumber(overview.today_tokens)}</strong></article>
     </section>
-    <section className="relay-card">
-      <h2>统一接入地址</h2>
-      {address ? <>
-        <code>{address}</code>
-        <button className="community-button" type="button" onClick={() => {
-          void navigator.clipboard.writeText(address).then(() => setCopyStatus('已复制接入地址。'), () => setCopyStatus('复制失败，请手动选择并复制。'))
-        }}>复制 Base URL</button>
-        {copyStatus ? <p role="status">{copyStatus}</p> : null}
-      </> : <p>暂未获取接入地址。</p>}
-    </section>
   </div>
+}
+
+function RelayConnection() {
+  const [copyStatus, setCopyStatus] = useState('')
+  return <section className="relay-card">
+    <h2>模型 API 接入地址</h2>
+    <p>在兼容 OpenAI 的客户端填写以下 Base URL，并使用中转站创建的 API Key。</p>
+    <code>{relayApiBase}</code>
+    <div className="relay-actions">
+      <button className="community-button" type="button" onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(relayApiBase)
+          setCopyStatus('已复制接入地址。')
+        } catch { setCopyStatus('请手动复制上方接入地址。') }
+      }}>复制 Base URL</button>
+      <a className="community-text-link" href={`${relaySite}/login`} target="_blank" rel="noreferrer">登录中转控制台</a>
+    </div>
+    {copyStatus ? <p role="status">{copyStatus}</p> : null}
+  </section>
 }
 
 function RelaySetup({ config }: { config: SiteConfig | null }) {

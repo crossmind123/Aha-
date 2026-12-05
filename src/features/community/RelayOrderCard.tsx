@@ -1,3 +1,4 @@
+import { relayMoney, relayPaidMoney } from '../../lib/relayMoney'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { UserErrorMeta } from '../../components/UserErrorMeta'
 import { fetchRelayOrder, relayHttpsUrl, relayUserError, type RelayOrder, type RelayQuote } from '../../lib/communityComputeApi'
@@ -19,16 +20,6 @@ export const relayDate = (value?: string | null) => {
   const date = value ? new Date(value) : null
   return date && Number.isFinite(date.valueOf()) ? dateTime.format(date) : '—'
 }
-export function relayMoney(value: number | null | undefined, unit = 'USD') {
-  if (value == null || !Number.isFinite(value)) return '—'
-  const currency = unit.toUpperCase()
-  if (currency === 'USD' || currency === 'CNY') {
-    const amount = new Intl.NumberFormat('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 6 }).format(value)
-    return `${amount} ${currency === 'USD' ? '美元' : '元'}`
-  }
-  return `${value} ${unit}`
-}
-
 export function RelayInlineError({ error }: { error: UserError }) {
   return <div className="relay-status" role="alert"><p>{error.message}</p><UserErrorMeta errorId={error.errorId} /></div>
 }
@@ -147,9 +138,9 @@ export function RelayOrderCard({ orderId, initial, quote, onUpdate }: {
       {order ? <>
         <span className="compute-tag" data-tone={relayOrderSettled(order.status) ? 'success' : 'active'}>{relayOrderStatus(order.status)}</span>
         <dl className="relay-metrics">
-          <div><dt>应付金额</dt><dd>{relayMoney(order.pay_amount, order.pay_currency)}</dd></div>
-          <div><dt>到账额度</dt><dd>{relayMoney(order.credit_amount, order.balance_unit)}</dd></div>
-          {order.bonus_amount > 0 ? <div><dt>赠送额度</dt><dd>{relayMoney(order.bonus_amount, order.balance_unit)}</dd></div> : null}
+          <div><dt>应付金额</dt><dd>{relayPaidMoney(order.pay_amount, order.pay_currency)}</dd></div>
+          <div><dt>到账面额</dt><dd>{relayMoney(order.credit_amount, order.balance_unit)}</dd></div>
+          {order.bonus_amount > 0 ? <div><dt>赠送面额</dt><dd>{relayMoney(order.bonus_amount, order.balance_unit)}</dd></div> : null}
           <div><dt>有效期至</dt><dd>{relayDate(order.expires_at)}</dd></div>
         </dl>
         {needsConfirmation && !expired ? <div className="relay-status">
