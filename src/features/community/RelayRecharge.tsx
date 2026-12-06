@@ -1,5 +1,7 @@
 import { relayMoney, relayPaidMoney } from '../../lib/relayMoney'
 import { useEffect, useRef, useState } from 'react'
+import * as RadioGroup from '@radix-ui/react-radio-group'
+import { ArrowRight, Check, CreditCard, LoaderCircle, ScanLine } from 'lucide-react'
 import {
   createRelayOrder, fetchRelayOptions, fetchRelayQuote, relayUserError,
   type ComputeOverview, type RelayOrder, type RelayPaymentMethod, type RelayQuote, type RelayRechargeOptions,
@@ -59,19 +61,26 @@ export function RelayRecharge({ userId, overview, presets, onOverviewChange, onO
   const [intent, setIntent] = useState(() => savedCheckout(storageKey))
   const [orderId, setOrderId] = useState(intent?.orderId ?? '')
   const [initialOrder, setInitialOrder] = useState<RelayOrder>()
-  const [amount, setAmount] = useState(intent ? String(intent.amountCents / 100) : '')
+  const [amount, setAmount] = useState(intent ? String(intent.amountCents / 100) : '20')
   const [channel, setChannel] = useState(intent?.paymentType ?? '')
-  const [quote, setQuote] = useState<RelayQuote | null>(intent?.quote ?? null)
+  const [quote, setQuote] = useState<RelayQuote | null>(null)
   const [quoteChannel, setQuoteChannel] = useState(intent?.paymentType ?? '')
   const [options, setOptions] = useState<RelayRechargeOptions | null>(null)
   const [optionsError, setOptionsError] = useState<UserError | null>(null)
   const [error, setError] = useState<UserError | null>(null)
-  const [busy, setBusy] = useState<'quote' | 'order'>()
+  const [busy, setBusy] = useState(false)
   const [revision, setRevision] = useState(0)
   const activeRequest = useRef<AbortController | null>(null)
+  const receipt = useRef<HTMLElement>(null)
   const rechargeEnabled = overview.recharge_enabled
 
   useEffect(() => () => activeRequest.current?.abort(), [])
+  useEffect(() => {
+    if (!orderId || !receipt.current) return
+    const panel = receipt.current
+    panel.focus({ preventScroll: true })
+    if (panel.getBoundingClientRect().top > window.innerHeight / 2) panel.scrollIntoView({ block: 'start' })
+  }, [orderId])
   useEffect(() => {
     if (!rechargeEnabled) return
     const request = new AbortController()
@@ -89,7 +98,8 @@ export function RelayRecharge({ userId, overview, presets, onOverviewChange, onO
   const paymentType = method?.payment_type ?? ''
   const range = amountRange(options, method)
   const allowed = (value: number) => value >= range.min && value <= range.max
-  const shortcuts = presets?.filter((preset) => allowed(preset.amountCents / 100)) ?? []
+  const shortcuts = [...new Set(presets?.map((preset) => preset.amountCents) ?? [500, 2000, 5000, 10000])]
+    .filter((value) => Number.isSafeInteger(value) && value > 0 && allowed(value / 100))
   const amountCents = cents(amount)
   const checkoutEnabled = Boolean(rechargeEnabled && options?.enabled && method)
   const currentIntent = intent?.paymentType === paymentType && intent.amountCents === amountCents ? intent : null
@@ -100,38 +110,39 @@ export function RelayRecharge({ userId, overview, presets, onOverviewChange, onO
     setRevision((value) => value + 1)
   }
 
-  async function checkout(mode: 'quote' | 'order') {
+  async function checkout() {
     if (!checkoutEnabled || activeRequest.current) return
     setError(null)
     if (!Number.isSafeInteger(amountCents) || amountCents <= 0 || !allowed(amountCents / 100)) {
       setError(relayUserError(new Error('请输入可用范围内的充值金额，最多保留两位小数。'), '充值金额无效。'))
       return
     }
-    if (mode === 'order' && !currentQuote) return
+    if (currentIntent?.orderId) {
+      setOrderId(currentIntent.orderId)
+      return
+    }
     const request = new AbortController()
     activeRequest.current = request
-    setBusy(mode)
+    setBusy(true)
     let opening = false
     try {
-      if (mode === 'quote') {
-        const nextQuote = await fetchRelayQuote(amountCents, paymentType, request.signal)
-        if (!request.signal.aborted) {
-          setQuote(nextQuote)
-          setQuoteChannel(paymentType)
-        }
+      // After an ambiguous submission, retry the saved intent against the same order.
+      const nextQuote = currentIntent?.quote ?? await fetchRelayQuote(amountCents, paymentType, request.signal)
+      if (request.signal.aborted) return
+      const atFaceValue = nextQuote.pay_amount_cents === amountCents && nextQuote.credit_amount === amountCents / 100 && nextQuote.bonus_amount === 0
+      const confirmed = currentQuote && currentQuote.pay_amount_cents === nextQuote.pay_amount_cents &&
+        currentQuote.credit_amount === nextQuote.credit_amount && currentQuote.bonus_amount === nextQuote.bonus_amount
+      if (!currentIntent && (currentQuote ? !confirmed : !atFaceValue)) {
+        setQuote(nextQuote)
+        setQuoteChannel(paymentType)
         return
       }
-      if (!currentQuote) return
-      const draft = currentIntent ? { ...currentIntent, quote: currentQuote } : {
-        amountCents, paymentType, openAccount: !overview.linked, idempotencyKey: crypto.randomUUID(), quote: currentQuote,
+      const draft = currentIntent ?? {
+        amountCents, paymentType, openAccount: !overview.linked, idempotencyKey: crypto.randomUUID(), quote: nextQuote,
       }
       window.sessionStorage.setItem(storageKey, JSON.stringify(draft))
       setIntent(draft)
       opening = draft.openAccount
-      if (draft.orderId) {
-        setOrderId(draft.orderId)
-        return
-      }
       const order = await createRelayOrder(draft, request.signal)
       if (request.signal.aborted) return
       const saved = { ...draft, orderId: String(order.order_id) }
@@ -143,13 +154,13 @@ export function RelayRecharge({ userId, overview, presets, onOverviewChange, onO
       if (opening) onOverviewChange()
     } catch (reason) {
       if (request.signal.aborted) return
-      const detail = relayUserError(reason, mode === 'quote' ? '无法读取充值报价。' : '暂时无法确认下单结果，请重试原订单。')
+      const detail = relayUserError(reason, '暂时无法发起充值，请重试。')
       setError(detail)
       if (['RELAY_PAYMENT_METHOD_UNAVAILABLE', 'INVALID_AMOUNT'].includes(detail.code)) refreshOptions()
       if (opening || detail.code === 'RELAY_ACCOUNT_UNLINKED') onOverviewChange()
     } finally {
       if (activeRequest.current === request) activeRequest.current = null
-      if (!request.signal.aborted) setBusy(undefined)
+      if (!request.signal.aborted) setBusy(false)
     }
   }
 
@@ -163,7 +174,13 @@ export function RelayRecharge({ userId, overview, presets, onOverviewChange, onO
     setInitialOrder(undefined)
   }
 
-  if (orderId) return <section className="relay-stack">
+  function changeAmount(value: string) {
+    setAmount(value)
+    setQuote(null)
+    setError(null)
+  }
+
+  if (orderId) return <section className="relay-stack relay-topup-receipt" aria-label="充值订单" ref={receipt} tabIndex={-1}>
     <RelayOrderCard key={orderId} orderId={orderId} initial={initialOrder} quote={intent?.quote} onUpdate={(order) => {
       onOrderChange(order)
       if (!pendingStatuses.includes(order.status)) {
@@ -186,33 +203,33 @@ export function RelayRecharge({ userId, overview, presets, onOverviewChange, onO
     {options?.enabled && !method ? <p>暂无可用的人民币支付方式。</p> : null}
     {checkoutEnabled ? <>
       {!overview.linked ? <p>可以开通新账号并充值。已有中转账号时，请先选择绑定已有账号。</p> : null}
-      <form className="relay-stack" onSubmit={(event) => { event.preventDefault(); void checkout('quote') }}>
-        {shortcuts.length ? <div className="relay-actions" role="group" aria-label="充值快捷金额">
-          {shortcuts.map(({ amountCents: value, badge }, index) => <button className="community-button" type="button" aria-pressed={amountCents === value}
-            key={`${value}:${index}`} disabled={Boolean(busy)} onClick={() => { setAmount(String(value / 100)); setQuote(null) }}>
-            {value / 100} 元{badge ? ` · ${badge}` : ''}
-          </button>)}
-        </div> : null}
-        <div className="community-filters">
-          <label className="community-field">充值金额（元）<input value={amount} onChange={(event) => { setAmount(event.target.value); setQuote(null) }} inputMode="decimal" required disabled={Boolean(busy)} /></label>
-          <label className="community-field">支付方式<select value={paymentType} onChange={(event) => { setChannel(event.target.value); setQuote(null) }} disabled={Boolean(busy)}>
-            {methods.map((item) => <option key={item.payment_type} value={item.payment_type}>{item.display_name || (item.payment_type === 'wxpay' ? '微信支付' : item.payment_type === 'alipay' ? '支付宝' : item.payment_type)}</option>)}
-          </select></label>
-          <button className="community-button" type="submit" disabled={Boolean(busy)}>{busy === 'quote' ? '正在获取报价' : '获取充值报价'}</button>
+      <form className="relay-topup-form" onSubmit={(event) => { event.preventDefault(); void checkout() }}>
+        <div className="relay-topup-inputs">
+          {shortcuts.length > 0 && <RadioGroup.Root className="relay-amounts" aria-label="充值快捷金额" value={String(amountCents)} disabled={busy} onValueChange={(v) => changeAmount(String(Number(v) / 100))}>
+            {shortcuts.map((v) => <RadioGroup.Item type="button" key={v} value={String(v)} aria-label={`${v / 100} 元`}>
+              <span className="relay-amount-unit">¥</span>{v / 100}<RadioGroup.Indicator className="relay-picked"><Check size={12} /></RadioGroup.Indicator>
+            </RadioGroup.Item>)}
+          </RadioGroup.Root>}
+          <label className="community-field">充值金额（元）<input value={amount} onChange={(e) => changeAmount(e.target.value)} inputMode="decimal" required disabled={busy} /></label>
+          <fieldset className="relay-methods"><legend>支付方式</legend><RadioGroup.Root value={paymentType} aria-label="支付方式" disabled={busy} onValueChange={(v) => { setChannel(v); setQuote(null); setError(null) }}>
+            {methods.map((item) => <RadioGroup.Item type="button" key={item.payment_type} value={item.payment_type}>
+              {item.payment_type === 'wxpay' ? <ScanLine size={17} /> : <CreditCard size={17} />}
+              {item.display_name || (item.payment_type === 'wxpay' ? '微信支付' : item.payment_type === 'alipay' ? '支付宝' : item.payment_type)}
+              <RadioGroup.Indicator><Check size={14} /></RadioGroup.Indicator>
+            </RadioGroup.Item>)}
+          </RadioGroup.Root></fieldset>
+        </div>
+        <div className="relay-topup-total">
+          <span>本次到账</span>
+          <strong>{relayMoney(currentQuote?.credit_amount ?? (amountCents > 0 ? amountCents / 100 : null))}</strong>
+          {currentQuote && <p role="status">本次应付 {relayPaidMoney(currentQuote.pay_amount_cents / 100, 'CNY')}{currentQuote.bonus_amount > 0 && `，其中赠送面额 ${relayMoney(currentQuote.bonus_amount)}`}。请确认后支付。</p>}
+          <button className="community-button is-primary" type="submit" disabled={busy || !Number.isSafeInteger(amountCents) || amountCents <= 0 || !allowed(amountCents / 100)}>
+            {busy ? <><LoaderCircle className="relay-spinner" size={16} />正在准备支付</> : <>{currentIntent?.orderId ? '继续支付' : currentIntent ? '重试原订单' : !overview.linked ? '开通并充值' : currentQuote ? '确认支付' : '立即充值'}<ArrowRight size={16} /></>}
+          </button>
         </div>
       </form>
-      {currentQuote ? <div className="relay-status">
-        <dl className="relay-metrics">
-          <div><dt>人民币应付</dt><dd>{relayPaidMoney(currentQuote.pay_amount_cents / 100, currentQuote.pay_currency)}</dd></div>
-          <div><dt>到账面额</dt><dd>{relayMoney(currentQuote.credit_amount, currentQuote.balance_unit)}</dd></div>
-          {currentQuote.bonus_amount > 0 ? <div><dt>赠送面额</dt><dd>{relayMoney(currentQuote.bonus_amount, currentQuote.balance_unit)}</dd></div> : null}
-        </dl>
-        <button className="community-button is-primary" type="button" disabled={Boolean(busy)} onClick={() => void checkout('order')}>
-          {busy === 'order' ? '正在确认订单' : currentIntent ? '继续原订单' : overview.linked ? '确认下单' : '开通并充值'}
-        </button>
-      </div> : null}
     </> : null}
-    {intent?.orderId ? <button className="community-button" type="button" onClick={() => setOrderId(intent.orderId!)}>查询原订单 {intent.orderId}</button> : null}
+    {intent?.orderId && (!currentIntent || !checkoutEnabled) && <button className="community-button" type="button" onClick={() => setOrderId(intent.orderId!)}>查看上次充值订单</button>}
     {error ? <RelayInlineError error={error} /> : null}
   </section>
 }

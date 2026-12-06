@@ -17,9 +17,9 @@ test('separate funds, bound keys, ledger sources and recoverable checkout', asyn
   const created: number[] = []
   const attempts: string[] = []
   const groups = [
-    { id: 31, type: 'wallet', name: '测试按量组' },
-    { id: 63, type: 'traffic_pack', name: '新人算力体验' },
-    { id: 87, type: 'token_plan', name: '包月算力' },
+    { id: 31, type: 'wallet', name: '测试按量组', label: '按量钱包' },
+    { id: 63, type: 'traffic_pack', name: '新人算力体验', label: '流量包' },
+    { id: 87, type: 'token_plan', name: '包月算力', label: 'Token Plan' },
   ]
   const end = new Date(Date.now() + 6 * 86400_000).toISOString()
   const window = (limit: number, used: number) => ({ limit_points: limit, used_points: used, remaining_points: limit - used, resets_at: end })
@@ -48,7 +48,8 @@ test('separate funds, bound keys, ledger sources and recoverable checkout', asyn
     })) }
     if (path.endsWith('/relay/models')) json = { items: groups.map((g) => ({ id: 'Aha-configured-model', group_id: g.id, group_name: g.name,
       group_type: g.type === 'wallet' ? 'standard' : 'subscription', product_type: g.type, status: 'available', rate_multiplier: 0.8, points_per_million: { input: 1800, output: 7200 } })) }
-    if (path.endsWith('/relay/keys') && method === 'GET') json = list([])
+    if (path.endsWith('/relay/keys') && method === 'GET') json = list([{ id: 17, name: '工作台', group_id: 31, masked_key: 'sk-••••1234', status: 'active' },
+      { id: 18, name: '旧项目', group_id: 31, masked_key: 'sk-••••5678', status: 'disabled' }])
     if (path.endsWith('/relay/keys') && method === 'POST') {
       created.push(route.request().postDataJSON().group_id)
       json = { key: 'fixture-ephemeral-key' }
@@ -80,10 +81,14 @@ test('separate funds, bound keys, ledger sources and recoverable checkout', asyn
   const shelf = page.getByRole('region', { name: '可用模型' })
   await expect(shelf.getByRole('article')).toHaveCount(1)
   await expect(shelf).toContainText('1,800 点')
-  await expect(page.getByRole('combobox', { name: '扣费来源', exact: true })).toHaveValue('traffic_pack')
+  const funding = page.getByRole('radiogroup', { name: '扣费来源' })
+  await expect(funding.getByRole('radio', { name: '流量包' })).toBeChecked()
+  await expect(page.getByText('已启用', { exact: true })).toHaveAttribute('data-state', 'active')
+  await expect(page.getByText('已停用', { exact: true })).toHaveAttribute('data-state', 'disabled')
+  await expect(shelf.getByRole('combobox')).toHaveCount(0)
   for (const group of [groups[1], groups[0], groups[2]]) {
-    await page.getByRole('combobox', { name: '扣费来源', exact: true }).selectOption(group.type)
-    await expect(page.getByRole('combobox', { name: '模型分组', exact: true })).toHaveValue(String(group.id))
+    await funding.getByRole('radio', { name: group.label }).click()
+    await expect(page.getByRole('combobox', { name: '模型分组' })).toHaveCount(0)
     await page.getByLabel('密钥名称').fill('测试 Key')
     await page.getByRole('button', { name: '新建密钥', exact: true }).click()
     await page.getByRole('dialog').getByRole('button', { name: '关闭' }).click()
@@ -119,6 +124,100 @@ test('separate funds, bound keys, ledger sources and recoverable checkout', asyn
   await page.getByRole('link', { name: '前往我的订单' }).click()
   await expect(page.getByRole('list', { name: '订单列表' })).toContainText('30 天')
   await expect(page.getByRole('button', { name: '查看详情，订单 1147' })).toBeVisible()
+})
+
+test('one group selection controls both Key billing and illustrated model prices', async ({ page }) => {
+  const issued: number[] = []
+  await page.addInitScript(() => localStorage.setItem('aha_access_token', 'fixture-token'))
+  await page.route('**/api/**', async (route) => {
+    const path = new URL(route.request().url()).pathname
+    let json: unknown = {}
+    if (path === '/api/users/me' || path === '/api/auth/me') json = { id: 703, nickname: '验收用户' }
+    if (path.endsWith('/relay/overview')) json = { linked: true, balance: 22, balance_unit: 'CNY', recharge_enabled: true }
+    if (path.endsWith('/relay/models')) json = { items: [
+      { group_id: 14, product_type: 'wallet', group_name: '钱包', rate_multiplier: .95, points: 1520 },
+      { group_id: 28, product_type: 'token_plan', group_name: 'Lite', rate_multiplier: .9, points: 1440 },
+      { group_id: 30, product_type: 'token_plan', group_name: 'Max', rate_multiplier: .8, points: 1280 },
+    ].map((item) => ({ ...item, id: 'glm-5.3-flash', points_per_million: { input: item.points, output: item.points * 3.5 } })) }
+    if (path.endsWith('/relay/keys')) {
+      if (route.request().method() === 'POST') { issued.push(route.request().postDataJSON().group_id); json = { key: 'fixture-one-time' } }
+      else json = { items: [], pages: 1, page: 1, page_size: 20, total: 0 }
+    }
+    await route.fulfill({ json })
+  })
+  await page.goto(base + '/compute#relay-keys')
+  const catalog = page.getByRole('region', { name: '可用模型' })
+  await expect(catalog).toContainText('1,520 点')
+  await catalog.locator('img').evaluate((el) => el.decode())
+  await expect(catalog.getByRole('combobox')).toHaveCount(0)
+  await page.getByRole('radio', { name: 'Token Plan' }).click()
+  await expect(catalog).toContainText('1,440 点')
+  await page.getByRole('combobox', { name: '模型分组' }).click()
+  await page.getByRole('option', { name: 'Max' }).click()
+  await expect(catalog).toContainText('1,280 点')
+  await page.getByLabel('密钥名称').fill('部署测试')
+  await page.getByRole('button', { name: '新建密钥' }).click()
+  await expect(page.getByRole('dialog')).toContainText('fixture-one-time')
+  expect(issued).toEqual([30])
+})
+
+test('wallet recharge uses one action, resumes the order and confirms a changed amount', async ({ page }) => {
+  let fee = 0
+  let quotes = 0
+  let attempts = 0
+  let status = 'PENDING'
+  const keys: string[] = []
+  const order = () => ({ order_id: 6003, order_type: 'balance', pay_amount: 5, credit_amount: 5, bonus_amount: 0,
+    balance_unit: 'CNY', pay_currency: 'CNY', status, payment_type: 'wxpay', qr_code: 'weixin://test-topup',
+    expires_at: new Date(Date.now() + 600_000).toISOString() })
+  await page.addInitScript(() => localStorage.setItem('aha_access_token', 'fixture-token'))
+  await page.route('**/api/**', async (route) => {
+    const path = new URL(route.request().url()).pathname
+    let json: unknown = {}
+    if (path === '/api/users/me' || path === '/api/auth/me') json = { id: 703, nickname: '验收用户' }
+    if (path === '/api/site/config') json = { recharge_presets: [{ amount_cents: 500, badge: '体验包' }, { amount_cents: 2000 }] }
+    if (path.endsWith('/relay/overview')) json = { linked: true, balance: 20, balance_unit: 'CNY', recharge_enabled: true }
+    if (path.endsWith('/recharge/options')) json = { enabled: true, global_min: 1, global_max: 500,
+      methods: { wxpay: { currency: 'CNY', payment_type: 'wxpay', single_min: 1, single_max: 500 } } }
+    if (path.endsWith('/recharge/quote')) {
+      quotes++
+      const amount = route.request().postDataJSON().amount_cents
+      json = { amount_cents: amount, pay_amount_cents: amount + fee, credit_amount: amount / 100, bonus_amount: 0, pay_currency: 'CNY', balance_unit: 'CNY' }
+    }
+    if (path.endsWith('/recharge/orders') && route.request().method() === 'POST') {
+      attempts++
+      keys.push(route.request().headers()['idempotency-key'])
+      if (attempts === 1) return route.fulfill({ status: 503, json: { message: '暂时无法确认' } })
+      json = order()
+    }
+    if (path.endsWith('/recharge/orders/6003')) json = order()
+    await route.fulfill({ json })
+  })
+  await page.goto(base + '/compute#relay-recharge')
+  await page.getByRole('radio', { name: '5 元', exact: true }).click()
+  await expect(page.getByText(/体验包|获取充值报价/)).toHaveCount(0)
+  await expect(page.locator('.relay-topup-total')).toContainText('¥5.00')
+  await page.getByRole('button', { name: '立即充值' }).click()
+  await page.getByRole('button', { name: '重试原订单' }).click()
+  await expect(page.getByRole('img', { name: '订单支付二维码' })).toBeVisible()
+  expect(quotes).toBe(1)
+  expect(attempts).toBe(2)
+  expect(keys[0]).toBeTruthy()
+  expect(keys[0]).toBe(keys[1])
+  await page.getByRole('button', { name: '返回充值' }).click()
+  await page.getByRole('button', { name: '继续支付' }).click()
+  await expect(page.getByRole('img', { name: '订单支付二维码' })).toBeVisible()
+  status = 'COMPLETED'
+  await page.reload()
+  await expect(page.getByText('已到账', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: '返回充值' }).click()
+  fee = 10
+  await page.getByRole('radio', { name: '20 元', exact: true }).click()
+  await page.getByRole('button', { name: '立即充值' }).click()
+  await expect(page.getByText(/本次应付 ¥20.10/)).toBeVisible()
+  expect(attempts).toBe(2)
+  await page.getByLabel('充值金额（元）').fill('0')
+  await expect(page.getByRole('button', { name: '立即充值' })).toBeDisabled()
 })
 
 test('wallet purchase requires confirmation and submits the displayed price', async ({ page }) => {

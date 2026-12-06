@@ -9,6 +9,7 @@ import { relayMoney, relayPaidMoney } from '../../lib/relayMoney'
 import { relayModelCopy, relayPoints, relayRateLabel } from '../../lib/relayProducts'
 import type { UserError } from '../../lib/userError'
 import { RelayInlineError, RelayOrderCard, relayDate } from './RelayOrderCard'
+import { modelFamily } from './RelayModelCatalog'
 
 export function useRelayProducts(enabled: boolean, linked: boolean, revision: number) {
   const [catalog, setCatalog] = useState<RelayCatalog | null>(null)
@@ -62,7 +63,7 @@ export function RelayAssets({ overview, products, onSelect, onRetry }: {
       const remaining = owned?.length && owned.every((item) => quotaFor(item)?.remaining_points != null)
         ? relayPoints(owned.reduce((n, item) => n + quotaFor(item)!.remaining_points, 0))
         : owned?.length ? `${owned.length} 份权益` : owned ? '未开通' : '—'
-      return <button key={kind} type="button" className="relay-asset-row" aria-label={`查看${titleFor(kind)}`} onClick={() => onSelect(kind)}>
+      return <button key={kind} type="button" className="relay-asset-row" data-source={kind} aria-label={`查看${titleFor(kind)}`} onClick={() => onSelect(kind)}>
         <span className="relay-asset-symbol"><Icon size={19} aria-hidden="true" /></span>
         <span className="relay-asset-info"><b>{titleFor(kind)}</b><small>{owned?.length === 1 ? `${relayDate(owned[0].expires_at)} 到期` : owned?.length ? `${owned.length} 份有效权益` : offers?.length ? `${relayPaidMoney(Math.min(...offers.map((p) => p.pay_amount_cents)) / 100, 'CNY')} 起` : ''}</small></span>
         <strong>{remaining}</strong><ChevronRight size={16} aria-hidden="true" />
@@ -122,6 +123,7 @@ export function RelayProductPage({ kind, products, linked, balance, userId, onAc
         const offer = catalog.plans.find((item) => item.plan_id === plan.plan_id)
         if (!catalog.enabled || !offer || !offer.payment_methods.includes(channel)
           || offer.group_id !== plan.group_id || offer.rate_multiplier !== plan.rate_multiplier || offer.quota_points !== plan.quota_points
+          || (plan.model_allowlist ?? []).some((model) => !offer.model_allowlist?.includes(model))
           || offer.validity_days !== plan.validity_days || offer.pay_currency !== plan.pay_currency
           || offer.pay_amount_cents !== plan.pay_amount_cents || offer.wallet_price_cents !== plan.wallet_price_cents
           || offer.purchase_state === 'pending' || offer.purchase_state === 'purchased') {
@@ -181,11 +183,13 @@ export function RelayProductPage({ kind, products, linked, balance, userId, onAc
       const cents = wallet ? plan.wallet_price_cents : plan.pay_amount_cents
       const shortBalance = wallet && (balance == null || cents == null || balance < cents / 100)
       const renew = !plan.once_per_user && owned?.some((ent) => ent.group_id === plan.group_id)
-      return <article key={plan.plan_id} className="relay-card relay-offer" data-source={kind}>
-        <div className="relay-offer-head"><h3>{plan.name}</h3><span className="relay-fold">{relayRateLabel(plan.rate_multiplier)}</span></div>
+      const OfferIcon = kind === 'token_plan' ? Layers3 : Package
+      return <article key={plan.plan_id} className="relay-card relay-offer" data-source={kind} data-tier={plan.rate_multiplier}>
+        <div className="relay-offer-head"><span className="relay-offer-icon"><OfferIcon size={20} aria-hidden="true" /></span><span className="relay-fold">{relayRateLabel(plan.rate_multiplier)}</span></div>
+        <h3>{plan.name}</h3>
         <div className="relay-offer-price"><strong>{relayPaidMoney(plan.pay_amount_cents / 100, plan.pay_currency)}</strong><span> / {plan.validity_days} 天</span></div>
-        <strong className="relay-allowance">{relayPoints(plan.quota_points)}</strong>
-        {plan.model_allowlist?.length ? <ul className="relay-model-chips" aria-label="适用模型">{plan.model_allowlist.map((model) => <li key={model} title={model}>{relayModelCopy[model.toLowerCase()]?.[0] ?? model}</li>)}</ul> : null}
+        <div className="relay-offer-quota"><span>可用算力</span><strong className="relay-allowance">{relayPoints(plan.quota_points)}</strong></div>
+        {plan.model_allowlist?.length ? <ul className="relay-model-chips" aria-label="适用模型">{plan.model_allowlist.map((model) => <li key={model} data-family={modelFamily(model)} title={model}>{relayModelCopy[model.toLowerCase()]?.[0] ?? model}</li>)}</ul> : null}
         {plan.once_per_user && <small>每个账号限购一次</small>}
         <div className="relay-offer-action">{!linked ? <button className="community-button" onClick={onAccount}>开通或绑定账号</button>
           : plan.purchase_state === 'pending' && plan.pending_order_id ? <button className="community-button" onClick={() => { storage.current = ''; setInitial(undefined); setOrderId(String(plan.pending_order_id)) }}>继续待付款订单</button>

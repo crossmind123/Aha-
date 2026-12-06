@@ -2,7 +2,7 @@ import { modelProduct, relayPoints, relayRateLabel } from '../../lib/relayProduc
 import { relayMoney } from '../../lib/relayMoney'
 import { useEffect, useRef, useState } from 'react'
 import * as Tabs from '@radix-ui/react-tabs'
-import { ArrowUpRight, Check, Copy } from 'lucide-react'
+import { Activity, ArrowUpRight, Check, Copy, Gift, KeyRound, Layers3, LayoutDashboard, Package, Receipt, Wallet } from 'lucide-react'
 import { communityHref, type SiteConfig } from '../../lib/communityContentApi'
 import {
   COMPUTE_BALANCE_CHANGED, fetchComputeOverview, fetchRelayModels, openComputeAccount, relayApiBase, relayHttpsUrl, relaySite, relayUserError,
@@ -21,14 +21,14 @@ import './CommunityComputePage.css'
 import './RelayWorkspace.css'
 
 const modules = [
-  { id: 'dashboard', label: '我的算力' },
-  { id: 'recharge', label: '按量钱包' },
-  { id: 'traffic_pack', label: '流量包' },
-  { id: 'token_plan', label: 'Token Plan' },
-  { id: 'keys', label: '模型与 API Key' },
-  { id: 'usage', label: '使用记录' },
-  { id: 'orders', label: '我的订单' },
-  { id: 'redeem', label: '兑换' },
+  { id: 'dashboard', label: '我的算力', icon: LayoutDashboard },
+  { id: 'recharge', label: '按量钱包', icon: Wallet },
+  { id: 'traffic_pack', label: '流量包', icon: Package },
+  { id: 'token_plan', label: 'Token Plan', icon: Layers3 },
+  { id: 'keys', label: '模型与 API Key', icon: KeyRound },
+  { id: 'usage', label: '使用记录', icon: Activity },
+  { id: 'orders', label: '我的订单', icon: Receipt },
+  { id: 'redeem', label: '兑换', icon: Gift },
 ] as const
 type ComputeModule = (typeof modules)[number]['id'] | 'subscription-orders' | 'wallet-orders'
 
@@ -218,8 +218,8 @@ export default function CommunityComputePage({ userId, authReady = true, navigat
       if (target) selectModule(target.id)
     }}>
       <nav ref={moduleNav} aria-label="社区算力功能" className="relay-tab-scroll">
-        <Tabs.List className="relay-modules" aria-label="算力功能">{modules.map(({ id, label }) =>
-          <Tabs.Trigger key={id} className="relay-tab" value={id}>{label}</Tabs.Trigger>
+        <Tabs.List className="relay-modules" aria-label="算力功能">{modules.map(({ id, label, icon: Icon }) =>
+          <Tabs.Trigger key={id} className="relay-tab" value={id}><Icon size={15} aria-hidden="true" />{label}</Tabs.Trigger>
         )}</Tabs.List>
       </nav>
       {modules.map(({ id }) => <Tabs.Content key={id} value={id} className="relay-content">
@@ -243,8 +243,9 @@ function WalletSummary({ overview }: { overview: ComputeOverview }) {
     }).catch(() => { /* Recharge remains available when model prices cannot be read. */ })
     return () => request.abort()
   }, [])
-  return <section className="relay-wallet-summary"><h2>钱包余额</h2><strong className="compute-value">{relayMoney(overview.balance, overview.balance_unit)}</strong>
-    <p>充值 ¥1 到账 ¥1{rate != null && ` · 模型调用按${relayRateLabel(rate)}`}</p></section>
+  return <section className="relay-wallet-summary"><h2><Wallet size={17} aria-hidden="true" />钱包余额</h2><strong className="compute-value">{relayMoney(overview.balance, overview.balance_unit)}</strong>
+    <p>充值 ¥1 到账 ¥1{rate != null && ` · 模型调用按${relayRateLabel(rate)}`}</p>
+    <span className="relay-wallet-art" aria-hidden="true"><i /><i /></span></section>
 }
 
 function RelayDashboard({ overview }: { overview: ComputeOverview }) {

@@ -1,42 +1,22 @@
 import { relayMoney } from '../../lib/relayMoney'
-import { modelProduct, relayModelCopy, relayPoints, relayRateLabel, sourceName, usageSource } from '../../lib/relayProducts'
+import { modelProduct, relayPoints, sourceName, usageSource } from '../../lib/relayProducts'
+import * as RadioGroup from '@radix-ui/react-radio-group'
+import * as Dialog from '@radix-ui/react-dialog'
+import { Activity, Gift, KeyRound, Layers3, Package, Plus, Wallet } from 'lucide-react'
+import { RelayGroupPicker, RelayModelCatalog } from './RelayModelCatalog'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   createRelayKey, deleteRelayKey, fetchRelayKeys, fetchRelayModels, fetchRelayRedemptions, fetchRelayReferral,
   fetchRelayUsage, redeemComputeCode, relayHttpsUrl, relayUserError,
-  type RelayModel, type RelayPage, type RelayProduct, type RelayRedemption, type RelayReferral,
+  type RelayKey, type RelayModel, type RelayPage, type RelayProduct, type RelayRedemption, type RelayReferral,
 } from '../../lib/communityComputeApi'
 import type { UserError } from '../../lib/userError'
 import { RelayInlineError, relayDate } from './RelayOrderCard'
 
 const numberFormat = new Intl.NumberFormat('zh-CN')
+const keyStatuses: Record<string, string> = { active: '已启用', enabled: '已启用', disabled: '已停用', inactive: '已停用', expired: '已到期', quota_exhausted: '额度已用尽' }
 export const relayNumber = (value?: number | null) => value != null && Number.isFinite(value) ? numberFormat.format(value) : '—'
 
-function RelayModelCards({ models }: { models: RelayModel[] }) {
-  const [choice, setChoice] = useState('')
-  const groups = new Map(models.map((model) => [String(model.group_id), model]))
-  const current = groups.has(choice) ? choice : String(models.find((model) => modelProduct(model) === 'wallet')?.group_id ?? models[0]?.group_id)
-  const cards = new Map(models.filter((model) => String(model.group_id) === current).map((model) => [model.id, model]))
-  return <section aria-label="可用模型" className="relay-stack">
-    <label className="community-field">查看计价来源<select value={current} onChange={(event) => setChoice(event.target.value)}>
-      {[...groups].map(([id, model]) => <option key={id} value={id}>{sourceName(modelProduct(model))} · {model.group_name}</option>)}
-    </select></label>
-    <p className="relay-rate-note">每百万 Token 点数 · {relayRateLabel(groups.get(current)!.rate_multiplier)}{modelProduct(groups.get(current)!) === 'wallet' ? ' · 2,000 点 = ¥1' : ''}</p>
-    <div className="relay-shop-grid">{[...cards.values()].map((model) => {
-      const copy = relayModelCopy[model.id.toLowerCase()]
-      const price = model.points_per_million
-      return <article key={model.id} className="relay-model-card">
-        <h3>{copy?.[0] || model.display_name || model.id}</h3><code>{model.id}</code>
-        {copy && <p>{copy[1]}</p>}
-        {price && price.input != null && price.output != null ? <dl className="relay-model-rates">
-          <div><dt>输入</dt><dd>{relayPoints(price.input)}</dd></div>
-          <div><dt>输出</dt><dd>{relayPoints(price.output)}</dd></div>
-          {price.cached_input != null && <div><dt>命中缓存</dt><dd>{relayPoints(price.cached_input)}</dd></div>}
-        </dl> : <p>此模型的计价请查看使用记录。</p>}
-      </article>
-    })}</div>
-  </section>
-}
 
 function useRelayPage<T>(loader: (page: number, signal: AbortSignal) => Promise<RelayPage<T>>) {
   const [page, setPage] = useState(1)
@@ -67,6 +47,7 @@ function useRelayPage<T>(loader: (page: number, signal: AbortSignal) => Promise<
 }
 
 function RelayPagination({ page, pages, disabled, onPage }: { page: number; pages: number; disabled: boolean; onPage: (value: number) => void }) {
+  if (pages <= 1 && page === 1) return null
   return <div className="relay-actions">
     <button className="community-button" type="button" disabled={disabled || page <= 1} onClick={() => onPage(page - 1)}>上一页</button>
     <span>第 {page} 页，共 {Math.max(pages, 1)} 页</span>
@@ -80,7 +61,7 @@ export function RelayUsageModule() {
   const load = useCallback((page: number, signal: AbortSignal) => fetchRelayUsage(page, signal, filters), [filters])
   const list = useRelayPage(load)
   return <section className="relay-card">
-    <h2>使用记录</h2>
+    <h2 className="relay-icon-title"><span><Activity size={19} aria-hidden="true" /></span>使用记录</h2>
     <form className="community-filters" onSubmit={(event) => {
       event.preventDefault()
       const form = new FormData(event.currentTarget)
@@ -167,7 +148,7 @@ export function RelayRedeemModule({ enabled, onRedeemed }: { enabled: boolean; o
   }
 
   return <section className="relay-card">
-    <h2>兑换算力</h2>
+    <h2 className="relay-icon-title"><span><Gift size={19} aria-hidden="true" /></span>兑换算力</h2>
     {enabled ? <form className="community-filters" onSubmit={(event) => { event.preventDefault(); void redeem() }}>
       <label className="community-field">算力兑换码<input value={code} onChange={(event) => setCode(event.target.value)} autoComplete="off" required disabled={busy} /></label>
       <button className="community-button is-primary" type="submit" disabled={busy}>{busy ? '正在兑换' : '兑换算力'}</button>
@@ -207,7 +188,7 @@ export function RelayKeysModule({ preferredGroup }: { preferredGroup?: number })
   const [busy, setBusy] = useState(false)
   const [secret, setSecret] = useState('')
   const [copyStatus, setCopyStatus] = useState('')
-  const dialog = useRef<HTMLDialogElement>(null)
+  const [remove, setRemove] = useState<RelayKey | null>(null)
   const pending = useRef<AbortController | null>(null)
 
   useEffect(() => () => pending.current?.abort(), [])
@@ -223,9 +204,6 @@ export function RelayKeysModule({ preferredGroup }: { preferredGroup?: number })
     )
     return () => request.abort()
   }, [modelRevision])
-  useEffect(() => {
-    if (secret && dialog.current && !dialog.current.open) dialog.current.showModal()
-  }, [secret])
 
   async function action(operation: (signal: AbortSignal) => Promise<unknown>) {
     if (pending.current) return
@@ -249,25 +227,26 @@ export function RelayKeysModule({ preferredGroup }: { preferredGroup?: number })
 
   const groups = new Map(models?.map((model) => [model.group_id, model]))
   const preferred = preferredGroup ? groups.get(preferredGroup) : undefined
-  const product = source || (preferred ? modelProduct(preferred) : '')
-  const eligible = [...groups.values()].filter((model) => modelProduct(model) === product && product !== 'unknown')
-  const selected = selection || (!source && preferred ? String(preferred.group_id) : eligible.length === 1 ? String(eligible[0].group_id) : '')
   const availableSources = new Set([...groups.values()].map(modelProduct))
+  const product = source || (preferred ? modelProduct(preferred) : availableSources.has('wallet') ? 'wallet' : [...availableSources][0])
+  const eligible = [...groups.values()].filter((model) => modelProduct(model) === product && product !== 'unknown')
+  const selected = eligible.some((group) => String(group.group_id) === selection) ? selection :
+    String((!source && preferred ? preferred.group_id : eligible[0]?.group_id) ?? '')
   const sources: RelayProduct[] = ['wallet', 'traffic_pack', 'token_plan']
   if (availableSources.has('subscription')) sources.push('subscription')
-  return <section className="relay-card">
-    <h2>API Key</h2>
+  return <div className="relay-stack relay-key-workspace"><section className="relay-card">
+    <h2 className="relay-icon-title"><span><KeyRound size={19} /></span>API Key</h2>
     {error && optionalUnavailable(error) ? <p>密钥管理暂未开放。</p>
       : error ? <RelayInlineError error={error} /> : null}
     {error ? <button className="community-button" type="button" onClick={list.refresh}>重新读取密钥</button> : null}
     {!keys && !error ? <p role="status">正在读取 API 密钥。</p> : null}
     {keys ? <>
-      <form className="community-filters" onSubmit={(event) => {
+      <form className="relay-key-form" onSubmit={(event) => {
         event.preventDefault()
         const form = event.currentTarget
         const values = new FormData(form)
         const name = String(values.get('name') ?? '').trim()
-        const groupId = Number(values.get('group_id'))
+        const groupId = Number(selected)
         if (!name || !eligible.some((model) => model.group_id === groupId)) return
         void action(async (signal) => {
           const value = await createRelayKey(name, groupId, signal)
@@ -277,29 +256,30 @@ export function RelayKeysModule({ preferredGroup }: { preferredGroup?: number })
           form.reset()
         })
       }}>
-        <label className="community-field">密钥名称<input name="name" required maxLength={80} disabled={busy} /></label>
-        <label className="community-field">扣费来源<select name="billing_source" value={product} required disabled={busy || !models?.length} onChange={(event) => { setSource(event.target.value as RelayProduct); setSelection('') }}>
-          <option value="">请选择扣费来源</option>
-          {sources.map((kind) => <option key={kind} value={kind} disabled={!availableSources.has(kind)}>{sourceName(kind)}{!availableSources.has(kind) ? '（当前不可用）' : ''}</option>)}
-        </select></label>
-        <label className="community-field">模型分组<select name="group_id" value={selected} onChange={(event) => setSelection(event.target.value)} required disabled={busy || !eligible.length}>
-          <option value="">请选择分组</option>
-          {eligible.map((model) => <option key={model.group_id} value={model.group_id}>{model.group_name}</option>)}
-        </select></label>
-        <button className="community-button is-primary" type="submit" disabled={busy || !selected || !eligible.some((m) => String(m.group_id) === selected)}>新建密钥</button>
+        <fieldset className="relay-funding"><legend>扣费来源</legend>
+          <RadioGroup.Root value={product ?? ''} aria-label="扣费来源" disabled={busy} onValueChange={(next) => { setSource(next as RelayProduct); setSelection('') }}>
+            {sources.filter((kind) => availableSources.has(kind)).map((kind) => {
+              const Icon = kind === 'wallet' ? Wallet : kind === 'traffic_pack' ? Package : Layers3
+              return <RadioGroup.Item key={kind} value={kind} type="button"><Icon size={16} />{sourceName(kind)}</RadioGroup.Item>
+            })}
+          </RadioGroup.Root>
+        </fieldset>
+        <div className="relay-key-fields">
+          <label className="community-field">密钥名称<input name="name" placeholder="例如：我的工作台" required maxLength={80} disabled={busy} /></label>
+          {eligible.length > 1 && <RelayGroupPicker groups={eligible} value={selected} onChange={setSelection} disabled={busy} />}
+          <button className="community-button is-primary" type="submit" disabled={busy || !selected}><Plus size={16} />新建密钥</button>
+        </div>
       </form>
       {actionError ? <RelayInlineError error={actionError} /> : null}
       <div className="compute-table-wrap" tabIndex={0} role="region" aria-label="密钥表格">
         <table className="compute-table">
           <thead><tr><th scope="col">名称</th><th scope="col">脱敏前缀</th><th scope="col">状态</th><th scope="col">创建时间</th><th scope="col">消耗</th><th scope="col">操作</th></tr></thead>
           <tbody>{keys.map((key) => {
-            const enabled = ['active', 'enabled'].includes(key.status?.toLowerCase() ?? '')
+            const state = key.status?.toLowerCase() || 'unknown'
             return <tr key={key.id}>
-              <th scope="row">{key.name}<small>{sourceName(key.product_type ?? (groups.has(key.group_id) ? modelProduct(groups.get(key.group_id)!) : 'unknown'))} · {groups.get(key.group_id)?.group_name ?? `分组 #${key.group_id}`}</small></th><td><code>{key.masked_key}</code></td><td>{enabled ? '已启用' : key.status}</td><td>{relayDate(key.created_at)}</td><td>{relayPoints(key.total_points)}</td>
+              <th scope="row">{key.name}<small>{sourceName(key.product_type ?? (groups.has(key.group_id) ? modelProduct(groups.get(key.group_id)!) : 'unknown'))} · {groups.get(key.group_id)?.group_name ?? `分组 #${key.group_id}`}</small></th><td><code>{key.masked_key}</code></td><td><span className="relay-key-state" data-state={state}>{keyStatuses[state] ?? (key.status || '状态未知')}</span></td><td>{relayDate(key.created_at)}</td><td>{relayPoints(key.total_points)}</td>
               <td><div className="compute-row-actions">
-                <button className="community-button" type="button" disabled={busy} onClick={() => {
-                  if (window.confirm(`删除密钥「${key.name}」？`)) void action((signal) => deleteRelayKey(key.id, signal))
-                }}>删除</button>
+                <button className="community-button" type="button" disabled={busy} onClick={() => setRemove(key)}>删除</button>
               </div></td>
             </tr>
           })}{keys.length === 0 ? <tr><td colSpan={6}>暂无密钥。</td></tr> : null}</tbody>
@@ -307,21 +287,33 @@ export function RelayKeysModule({ preferredGroup }: { preferredGroup?: number })
       </div>
       <RelayPagination page={list.page} pages={list.data?.pages ?? 0} disabled={busy || list.loading} onPage={list.setPage} />
     </> : null}
-    <h2>可用模型</h2>
+    </section>
     {modelError && <><RelayInlineError error={modelError} /><button className="community-button" type="button" onClick={() => setModelRevision((value) => value + 1)}>重新读取模型</button></>}
     {!models && !modelError && <p role="status">正在读取可用模型。</p>}
     {models?.length === 0 && <p>暂无可用模型。</p>}
-    {models && models.length > 0 && <RelayModelCards models={models} />}
-    <dialog className="community-dialog" ref={dialog} onClose={() => { setSecret(''); setCopyStatus('') }} aria-label="新建 API Key">
-      {secret ? <><h2>保存新建的密钥</h2><p>明文仅显示这一次，请在关闭前复制保存。</p><code>{secret}</code>
-        <button className="community-button" type="button" onClick={() => {
+    {models && models.length > 0 && <RelayModelCatalog models={models.filter((model) => String(model.group_id) === selected)} />}
+    <Dialog.Root open={Boolean(secret)} onOpenChange={(open) => { if (!open) { setSecret(''); setCopyStatus('') } }}>
+      <Dialog.Portal><Dialog.Overlay className="relay-dialog-overlay" /><Dialog.Content className="relay-checkout relay-key-dialog">
+        <Dialog.Title>保存新建的密钥</Dialog.Title><Dialog.Description>密钥仅显示一次，请先复制保存。</Dialog.Description>
+        <code>{secret}</code>
+        <button className="relay-confirm-payment" type="button" onClick={() => {
           void navigator.clipboard.writeText(secret).then(() => setCopyStatus('已复制密钥。'), () => setCopyStatus('复制失败，请手动选择并复制。'))
         }}>复制密钥</button>
         {copyStatus ? <p role="status">{copyStatus}</p> : null}
-      </> : null}
-      <form method="dialog"><button className="community-button" onClick={() => { setSecret(''); setCopyStatus('') }}>关闭</button></form>
-    </dialog>
-  </section>
+        <Dialog.Close className="relay-dialog-secondary">关闭</Dialog.Close>
+      </Dialog.Content></Dialog.Portal>
+    </Dialog.Root>
+    <Dialog.Root open={Boolean(remove)} onOpenChange={(open) => { if (!open && !busy) setRemove(null) }}>
+      <Dialog.Portal><Dialog.Overlay className="relay-dialog-overlay" /><Dialog.Content className="relay-checkout">
+        <Dialog.Title>删除密钥「{remove?.name}」？</Dialog.Title><Dialog.Description>使用此 Key 的应用将无法继续调用模型。</Dialog.Description>
+        <div className="relay-dialog-actions"><Dialog.Close className="relay-dialog-secondary" disabled={busy}>保留密钥</Dialog.Close>
+          <button className="relay-danger-button" disabled={busy} onClick={() => {
+            if (remove) void action(async (signal) => { await deleteRelayKey(remove.id, signal); if (!signal.aborted) setRemove(null) })
+          }}>删除密钥</button>
+        </div>{actionError && <RelayInlineError error={actionError} />}
+      </Dialog.Content></Dialog.Portal>
+    </Dialog.Root>
+  </div>
 }
 
 export function RelayReferralModule() {
