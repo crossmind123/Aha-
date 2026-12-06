@@ -67,9 +67,21 @@ export default function CommunityComputePage({ userId, authReady = true, navigat
       else if (target.left < viewport.left) nav.scrollLeft += target.left - viewport.left - 8
     }
     reveal()
-    const observer = new ResizeObserver(reveal)
+    let frame = 0
+    const schedule = () => {
+      window.cancelAnimationFrame(frame)
+      frame = window.requestAnimationFrame(reveal)
+    }
+    const observer = new ResizeObserver(schedule)
     observer.observe(nav)
-    return () => observer.disconnect()
+    if (tab.parentElement) observer.observe(tab.parentElement)
+    // A wide-to-narrow round trip can reset scrollLeft but end at the same observed width.
+    window.addEventListener('resize', schedule)
+    return () => {
+      observer.disconnect()
+      window.removeEventListener('resize', schedule)
+      window.cancelAnimationFrame(frame)
+    }
   }, [activeTab])
   const wantsProducts = module === 'dashboard' || module === 'traffic_pack' || module === 'token_plan'
   const products = useRelayProducts(Boolean(authReady && userId && wantsProducts), Boolean(overview?.linked), revision + ordersRevision)
