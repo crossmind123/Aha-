@@ -234,6 +234,13 @@ test('order history merges both sources across pages and opens the original rece
   await expect(rows.nth(1)).toContainText('钱包充值')
   await expect(rows.nth(2)).toContainText('付款时限已过')
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect.poll(() => page.getByRole('tab', { name: '我的订单' }).evaluate((tab) => {
+    const nav = tab.closest('nav')!.getBoundingClientRect()
+    const rect = tab.getBoundingClientRect()
+    return rect.left >= nav.left - 1 && rect.right <= nav.right + 1
+  })).toBe(true)
   await page.getByRole('button', { name: '显示更多订单' }).click()
   await expect(page.getByText('套餐订单读取失败')).toBeVisible()
   await expect(rows).toHaveCount(20)

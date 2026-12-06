@@ -58,11 +58,18 @@ export default function CommunityComputePage({ userId, authReady = true, navigat
   useEffect(() => {
     const nav = moduleNav.current
     const tab = nav?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
-    if (!nav || !tab || nav.scrollWidth <= nav.clientWidth) return
-    const viewport = nav.getBoundingClientRect()
-    const target = tab.getBoundingClientRect()
-    if (target.right > viewport.right) nav.scrollLeft += target.right - viewport.right + 8
-    else if (target.left < viewport.left) nav.scrollLeft += target.left - viewport.left - 8
+    if (!nav || !tab) return
+    const reveal = () => {
+      if (nav.scrollWidth <= nav.clientWidth) return
+      const viewport = nav.getBoundingClientRect()
+      const target = tab.getBoundingClientRect()
+      if (target.right > viewport.right) nav.scrollLeft += target.right - viewport.right + 8
+      else if (target.left < viewport.left) nav.scrollLeft += target.left - viewport.left - 8
+    }
+    reveal()
+    const observer = new ResizeObserver(reveal)
+    observer.observe(nav)
+    return () => observer.disconnect()
   }, [activeTab])
   const wantsProducts = module === 'dashboard' || module === 'traffic_pack' || module === 'token_plan'
   const products = useRelayProducts(Boolean(authReady && userId && wantsProducts), Boolean(overview?.linked), revision + ordersRevision)
