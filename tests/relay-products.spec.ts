@@ -25,6 +25,7 @@ test('separate funds, bound keys, ledger sources and recoverable checkout', asyn
   const window = (limit: number, used: number) => ({ limit_points: limit, used_points: used, remaining_points: limit - used, resets_at: end })
   const list = (items: unknown[]) => ({ items, page: 1, page_size: 20, total: items.length, pages: 1 })
   let status = 'PENDING'
+  let cancels = 0
   const order = () => ({ order_id: 1147, order_type: 'subscription', product_type: 'token_plan', plan_id: 101, group_id: 87,
     validity_days: 30, pay_currency: 'CNY', pay_amount: 99, status, expires_at: end, qr_code: 'weixin://test-order' })
   await page.addInitScript(() => { localStorage.setItem('aha_access_token', 'fixture-token') })
@@ -62,8 +63,9 @@ test('separate funds, bound keys, ledger sources and recoverable checkout', asyn
       json = order()
     }
     if (path.endsWith('/subscription/orders/1147')) json = order()
-    if (path.endsWith('/subscription/orders/1147/cancel')) { status = 'CANCELLED'; json = order() }
+    if (path.endsWith('/subscription/orders/1147/cancel')) { cancels++; status = 'CANCELLED'; json = order() }
     if (path.endsWith('/subscription/orders') && method === 'GET') json = list([order()])
+    if (path.endsWith('/recharge/orders')) json = list([])
     await route.fulfill({ json })
   })
   await page.goto(base + '/compute')
@@ -98,17 +100,25 @@ test('separate funds, bound keys, ledger sources and recoverable checkout', asyn
   await buy.click()
   await expect(page.getByRole('alert')).toBeVisible()
   await buy.click()
-  await page.getByRole('button', { name: '确认付款信息' }).click()
   await expect(page.getByRole('img', { name: '订单支付二维码' })).toBeVisible()
+  await expect(page.getByRole('button', { name: '确认付款信息' })).toHaveCount(0)
   expect(attempts).toHaveLength(2)
   expect(attempts[0]).toBeTruthy()
   expect(attempts[1]).toBe(attempts[0])
   await page.goto(base + '/relay/subscription/result?order_id=1147')
-  await expect(page.getByRole('heading', { name: '算力权益订单 1147' })).toBeVisible()
-  await page.getByRole('button', { name: '取消待付款订单' }).click()
+  await expect(page.getByText('#1147', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: '取消订单' }).click()
+  await page.getByRole('button', { name: '保留订单' }).click()
+  expect(cancels).toBe(0)
+  await expect(page.getByRole('img', { name: '订单支付二维码' })).toBeVisible()
+  await page.getByRole('button', { name: '取消订单' }).click()
+  await page.getByRole('button', { name: '确认取消' }).click()
   await expect(page.getByText('已取消', { exact: true })).toBeVisible()
+  expect(cancels).toBe(1)
+  await expect(page.getByRole('img', { name: '订单支付二维码' })).toHaveCount(0)
   await page.getByRole('link', { name: '前往我的订单' }).click()
-  await expect(page.getByRole('cell', { name: 'Token Plan · 30 天' })).toBeVisible()
+  await expect(page.getByRole('list', { name: '订单列表' })).toContainText('30 天')
+  await expect(page.getByRole('button', { name: '查看详情，订单 1147' })).toBeVisible()
 })
 
 test('wallet purchase requires confirmation and submits the displayed price', async ({ page }) => {
@@ -174,4 +184,125 @@ test('guest navigation supports a narrow screen, keyboard and reduced motion', a
   expect(await panel.evaluate((el) => parseFloat(getComputedStyle(el).animationDuration))).toBeLessThan(.01)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
   await expect(page.locator('a[href*="aiapi.aha-idea.com/login"]')).toHaveCount(0)
+})
+
+test('order history merges both sources across pages and opens the original receipt', async ({ page }) => {
+  const now = Date.now()
+  const writes: string[] = []
+  const reads: string[] = []
+  let failSecondPage = true
+  let settled = false
+  const orders = Array.from({ length: 48 }, (_, i) => ({
+    order_id: 8000 - i, order_type: i % 2 ? 'balance' : 'subscription', product_type: i % 2 ? 'wallet' : 'token_plan',
+    plan_id: i % 2 ? undefined : 37, group_id: i % 2 ? undefined : 52, validity_days: i % 2 ? undefined : 30,
+    pay_amount: i % 2 ? 25 : 49.9, credit_amount: i % 2 ? 25 : undefined, balance_unit: 'CNY', pay_currency: 'CNY',
+    payment_type: 'wxpay', status: i === 0 || i === 2 ? 'PENDING' : 'COMPLETED',
+    created_at: new Date(now - i * 60000).toISOString(), expires_at: new Date(now + (i === 2 ? -1 : 20) * 60000).toISOString(),
+  }))
+  await page.addInitScript(() => localStorage.setItem('aha_access_token', 'fixture-token'))
+  await page.route('**/api/**', async (route) => {
+    const request = route.request()
+    const url = new URL(request.url())
+    const path = url.pathname
+    if (request.method() !== 'GET') writes.push(path)
+    let json: unknown = {}
+    if (['/api/users/me', '/api/auth/me'].includes(path)) json = { id: 705, nickname: '订单测试' }
+    if (path.endsWith('/relay/overview')) json = { linked: true, balance: 50, balance_unit: 'CNY' }
+    if (path.endsWith('/subscription/plans')) json = { enabled: true, plans: [{ plan_id: 37, group_id: 52, name: 'Token Plan Pro' }] }
+    if (path.endsWith('/orders')) {
+      const sub = path.includes('/subscription/')
+      const num = Number(url.searchParams.get('page'))
+      reads.push(`${sub ? 'plan' : 'wallet'}:${num}`)
+      if (sub && num === 2 && failSecondPage) {
+        failSecondPage = false
+        return route.fulfill({ status: 503, json: { message: '暂时不可用' } })
+      }
+      const source = orders.filter((o) => o.order_type === (sub ? 'subscription' : 'balance'))
+      json = { items: source.slice((num - 1) * 20, num * 20), page: num, pages: 2, page_size: 20, total: source.length }
+    } else if (/\/orders\/\d+$/.test(path)) {
+      const order = orders.find((o) => path.endsWith('/' + o.order_id))!
+      json = { ...order, status: settled && order.order_id === 8000 ? 'COMPLETED' : order.status, qr_code: 'weixin://demo' }
+    }
+    await route.fulfill({ json })
+  })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto(base + '/compute#relay-orders')
+  const list = page.getByRole('list', { name: '订单列表' })
+  const rows = list.getByRole('listitem')
+  await expect(rows).toHaveCount(20)
+  await expect(rows.nth(0)).toContainText('Token Plan Pro')
+  await expect(rows.nth(1)).toContainText('钱包充值')
+  await expect(rows.nth(2)).toContainText('付款时限已过')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await page.getByRole('button', { name: '显示更多订单' }).click()
+  await expect(page.getByText('套餐订单读取失败')).toBeVisible()
+  await expect(rows).toHaveCount(20)
+  await page.getByRole('button', { name: '重试', exact: true }).click()
+  await expect(rows).toHaveCount(40)
+  await expect(rows.last()).toContainText('#7961')
+  expect(reads.filter((item) => item === 'wallet:2')).toHaveLength(1)
+  await page.getByRole('button', { name: '显示更多订单' }).click()
+  await expect(rows).toHaveCount(48)
+  await expect(rows.last()).toContainText('#7953')
+  const pay = page.getByRole('button', { name: '继续支付，订单 8000' })
+  await pay.click()
+  const dialog = page.getByRole('dialog', { name: '订单详情' })
+  await expect(dialog.getByRole('img', { name: '订单支付二维码' })).toBeVisible()
+  await expect(dialog).toContainText('¥49.90')
+  settled = true
+  await dialog.getByRole('button', { name: '刷新订单状态' }).click()
+  await expect(dialog.getByText('权益已开通', { exact: true })).toBeVisible()
+  await expect(dialog.getByRole('img')).toHaveCount(0)
+  await expect(dialog.getByText('付款截止', { exact: true })).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('button', { name: '查看详情，订单 8000' })).toBeFocused()
+  await expect(rows.first()).toContainText('权益已开通')
+  await page.getByRole('button', { name: '查看详情，订单 7998' }).click()
+  await expect(dialog.getByText('付款时限已过')).toBeVisible()
+  await expect(dialog.getByRole('img')).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  const filter = page.getByRole('button', { name: '钱包充值', exact: true })
+  await filter.click()
+  await expect(filter).toBeFocused()
+  await expect(rows.first()).toContainText('#7999')
+  await expect(page).toHaveURL(/#relay-wallet-orders$/)
+  await page.goto(base + '/compute#relay-subscription-orders')
+  await expect(page.getByRole('button', { name: '套餐购买', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  expect(writes.filter((path) => path.includes('/orders'))).toEqual([])
+})
+
+test('a changed checkout price needs confirmation and a paid cancellation follows the server', async ({ page }) => {
+  let status = 'PENDING'
+  let orderPosts = 0
+  const plan = { plan_id: 12, group_id: 29, product_type: 'token_plan', name: 'Token Plan Pro', pay_currency: 'CNY',
+    pay_amount_cents: 4990, wallet_price_cents: 4990, quota_points: 99800, rate_multiplier: .85, validity_days: 30, payment_methods: ['wxpay'] }
+  const order = () => ({ order_type: 'subscription', order_id: 9088, plan_id: 12, group_id: 29, product_type: 'token_plan',
+    pay_amount: 59.90, pay_currency: 'CNY', payment_type: 'wxpay', validity_days: 30, status,
+    expires_at: new Date(Date.now() + 600000).toISOString(), qr_code: 'weixin://fixture' })
+  await page.addInitScript(() => localStorage.setItem('aha_access_token', 'fixture-token'))
+  await page.route('**/api/**', async (route) => {
+    const path = new URL(route.request().url()).pathname
+    let json: unknown = {}
+    if (['/api/users/me', '/api/auth/me'].includes(path)) json = { id: 705, nickname: '订单测试' }
+    if (path.endsWith('/overview')) json = { linked: true, balance: 100, balance_unit: 'CNY' }
+    if (path.endsWith('/subscription/plans')) json = { enabled: true, plans: [plan] }
+    if (path.endsWith('/subscriptions')) json = { items: [] }
+    if (path.endsWith('/subscription/orders') && route.request().method() === 'POST') { orderPosts++; json = order() }
+    if (path.endsWith('/orders/9088/cancel')) { status = 'COMPLETED'; json = order() }
+    if (path.endsWith('/orders/9088')) json = order()
+    await route.fulfill({ json })
+  })
+  await page.goto(base + '/compute#relay-token_plan')
+  await page.getByRole('button', { name: '购买Token Plan Pro' }).click()
+  await page.getByRole('button', { name: '生成支付订单' }).click()
+  await expect(page.getByText('¥59.90', { exact: true })).toBeVisible()
+  await expect(page.getByRole('img', { name: '订单支付二维码' })).toHaveCount(0)
+  await page.getByRole('button', { name: '确认付款信息' }).click()
+  await expect(page.getByRole('img', { name: '订单支付二维码' })).toBeVisible()
+  await page.getByRole('button', { name: '取消订单' }).click()
+  await expect(page.getByRole('button', { name: '保留订单' })).toBeFocused()
+  await page.getByRole('button', { name: '确认取消' }).click()
+  await expect(page.getByText('权益已开通', { exact: true })).toBeVisible()
+  await expect(page.getByRole('img', { name: '订单支付二维码' })).toHaveCount(0)
+  expect(orderPosts).toBe(1)
 })

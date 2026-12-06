@@ -1,13 +1,13 @@
-import { relayMoney, relayPaidMoney } from '../../lib/relayMoney'
+import { relayMoney } from '../../lib/relayMoney'
 import { modelProduct, relayModelCopy, relayPoints, relayRateLabel, sourceName, usageSource } from '../../lib/relayProducts'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
-  createRelayKey, deleteRelayKey, fetchRelayKeys, fetchRelayModels, fetchRelayOrders, fetchRelayRedemptions, fetchRelayReferral,
-  fetchRelayUsage, fetchSubscriptionOrders, redeemComputeCode, relayHttpsUrl, relayUserError,
-  type RelayModel, type RelayOrder, type RelayPage, type RelayProduct, type RelayRedemption, type RelayReferral,
+  createRelayKey, deleteRelayKey, fetchRelayKeys, fetchRelayModels, fetchRelayRedemptions, fetchRelayReferral,
+  fetchRelayUsage, redeemComputeCode, relayHttpsUrl, relayUserError,
+  type RelayModel, type RelayPage, type RelayProduct, type RelayRedemption, type RelayReferral,
 } from '../../lib/communityComputeApi'
 import type { UserError } from '../../lib/userError'
-import { RelayInlineError, RelayOrderCard, relayDate, relayOrderStatus } from './RelayOrderCard'
+import { RelayInlineError, relayDate } from './RelayOrderCard'
 
 const numberFormat = new Intl.NumberFormat('zh-CN')
 export const relayNumber = (value?: number | null) => value != null && Number.isFinite(value) ? numberFormat.format(value) : '—'
@@ -123,42 +123,6 @@ export function RelayUsageModule() {
   </section>
 }
 
-export function RelayOrdersModule({ revision, subscription, onSwitch, onOrderChange }: { revision: number; subscription: boolean; onSwitch: (value: boolean) => void; onOrderChange: (order: RelayOrder) => void }) {
-  const load = useCallback((page: number, signal: AbortSignal) => {
-    void revision
-    return (subscription ? fetchSubscriptionOrders : fetchRelayOrders)(page, signal)
-  }, [revision, subscription])
-  const list = useRelayPage(load)
-  const [orderId, setOrderId] = useState('')
-  return <section className="relay-stack">
-    <div className="relay-card">
-      <h2>我的订单</h2>
-      <div className="relay-actions" role="group" aria-label="订单类型">
-        <button className="community-button" aria-pressed={!subscription} onClick={() => onSwitch(false)}>钱包充值</button>
-        <button className="community-button" aria-pressed={subscription} onClick={() => onSwitch(true)}>流量包与 Token Plan</button>
-      </div>
-      {list.error ? <RelayInlineError error={list.error} /> : null}
-      {list.loading ? <p role="status">正在读取订单。</p> : null}
-      {list.data ? <>
-        <div className="compute-table-wrap" tabIndex={0} role="region" aria-label="订单表格">
-          <table className="compute-table">
-            <thead><tr><th scope="col">订单号</th><th scope="col">金额</th><th scope="col">{subscription ? '权益期限' : '到账面额'}</th><th scope="col">状态</th><th scope="col">操作</th></tr></thead>
-            <tbody>{list.data.items.map((order) => <tr key={order.order_id}>
-              <th scope="row">{order.order_id}</th><td>{relayPaidMoney(order.pay_amount, order.pay_currency)}</td><td>{subscription ? `${sourceName(order.product_type ?? 'subscription')} · ${order.validity_days} 天` : relayMoney(order.credit_amount, order.balance_unit)}</td><td>{relayOrderStatus(order.status)}</td>
-              <td><button className="community-button" type="button" onClick={() => setOrderId(String(order.order_id))}>查询订单</button></td>
-            </tr>)}{list.data.items.length === 0 ? <tr><td colSpan={5}>暂无此类订单。</td></tr> : null}</tbody>
-          </table>
-        </div>
-        <RelayPagination page={list.page} pages={list.data.pages} disabled={list.loading} onPage={list.setPage} />
-      </> : null}
-      <button className="community-button" type="button" onClick={list.refresh}>刷新订单列表</button>
-    </div>
-    {orderId ? <div className="relay-stack">
-      <RelayOrderCard key={orderId} orderId={orderId} subscription={subscription} onUpdate={onOrderChange} />
-      <button className="community-button" type="button" onClick={() => setOrderId('')}>关闭订单详情</button>
-    </div> : null}
-  </section>
-}
 
 function redemptionValue(item: RelayRedemption) {
   return item.type === 'balance' ? relayMoney(item.value) : `${item.type} ${relayNumber(item.value)}`

@@ -97,6 +97,7 @@ export function RelayProductPage({ kind, products, linked, balance, userId, onAc
 }) {
   const [orderId, setOrderId] = useState('')
   const [initial, setInitial] = useState<RelayOrder>()
+  const [confirmedPlan, setConfirmedPlan] = useState<RelayPlan>()
   const [error, setError] = useState<UserError | null>(null)
   const [busy, setBusy] = useState(false)
   const [checkout, setCheckout] = useState<{ planId: number; channel: string } | null>(null)
@@ -135,6 +136,7 @@ export function RelayProductPage({ kind, products, linked, balance, userId, onAc
       storage.current = slot
       const order = await createSubscriptionOrder(plan.plan_id, channel, intent, abort.signal, channel === 'wallet' ? plan.wallet_price_cents : undefined)
       if (abort.signal.aborted) return
+      setConfirmedPlan(plan)
       setInitial(order)
       setOrderId(String(order.order_id))
       if (!['PENDING', 'PAID', 'RECHARGING'].includes(order.status)) sessionStorage.removeItem(slot)
@@ -154,7 +156,8 @@ export function RelayProductPage({ kind, products, linked, balance, userId, onAc
     }
   }
   if (orderId) return <section className="relay-stack">
-    <RelayOrderCard key={orderId} orderId={orderId} initial={initial} subscription onUpdate={(order) => {
+    <RelayOrderCard key={orderId} orderId={orderId} initial={initial} planQuote={initial ? confirmedPlan : undefined}
+      title={initial && confirmedPlan?.group_id === initial.group_id ? confirmedPlan?.name : undefined} subscription onUpdate={(order) => {
       if (storage.current && !['PENDING', 'PAID', 'RECHARGING'].includes(order.status)) sessionStorage.removeItem(storage.current)
       onChange(order)
     }} />

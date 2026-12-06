@@ -11,7 +11,8 @@ import {
 import { prepareAuthRedirect } from '../../lib/authRedirect'
 import type { UserError } from '../../lib/userError'
 import { publishedLearningResources } from './communityLearning'
-import { RelayKeysModule, RelayOrdersModule, RelayRedeemModule, RelayUsageModule, relayNumber } from './RelayAccountModules'
+import { RelayKeysModule, RelayRedeemModule, RelayUsageModule, relayNumber } from './RelayAccountModules'
+import { RelayOrdersModule } from './RelayOrdersModule'
 import { useSiteConfig } from './useSiteConfig'
 import { RelayInlineError, relayOrderSettled } from './RelayOrderCard'
 import { RelayRecharge } from './RelayRecharge'
@@ -29,11 +30,12 @@ const modules = [
   { id: 'orders', label: '我的订单' },
   { id: 'redeem', label: '兑换' },
 ] as const
-type ComputeModule = (typeof modules)[number]['id'] | 'subscription-orders'
+type ComputeModule = (typeof modules)[number]['id'] | 'subscription-orders' | 'wallet-orders'
 
 function currentModule(): ComputeModule {
   const hash = typeof window === 'undefined' ? '' : window.location.hash
   if (hash === '#relay-subscription-orders') return 'subscription-orders'
+  if (hash === '#relay-wallet-orders') return 'wallet-orders'
   return modules.find((entry) => hash === `#relay-${entry.id}`)?.id ?? 'dashboard'
 }
 
@@ -51,6 +53,17 @@ export default function CommunityComputePage({ userId, authReady = true, navigat
   const [revision, setRevision] = useState(0)
   const [ordersRevision, setOrdersRevision] = useState(0)
   const [preferredGroup, setPreferredGroup] = useState<number>()
+  const moduleNav = useRef<HTMLElement>(null)
+  const activeTab = module === 'subscription-orders' || module === 'wallet-orders' ? 'orders' : module
+  useEffect(() => {
+    const nav = moduleNav.current
+    const tab = nav?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
+    if (!nav || !tab || nav.scrollWidth <= nav.clientWidth) return
+    const viewport = nav.getBoundingClientRect()
+    const target = tab.getBoundingClientRect()
+    if (target.right > viewport.right) nav.scrollLeft += target.right - viewport.right + 8
+    else if (target.left < viewport.left) nav.scrollLeft += target.left - viewport.left - 8
+  }, [activeTab])
   const wantsProducts = module === 'dashboard' || module === 'traffic_pack' || module === 'token_plan'
   const products = useRelayProducts(Boolean(authReady && userId && wantsProducts), Boolean(overview?.linked), revision + ordersRevision)
   const openingRequest = useRef<AbortController | null>(null)
@@ -171,11 +184,12 @@ export default function CommunityComputePage({ userId, authReady = true, navigat
   </section>
   else if (module === 'keys') content = <RelayKeysModule preferredGroup={preferredGroup} />
   else if (module === 'usage') content = <RelayUsageModule />
-  else if (module === 'orders' || module === 'subscription-orders') content = <RelayOrdersModule key={module} revision={ordersRevision} subscription={module === 'subscription-orders'} onSwitch={(value) => selectModule(value ? 'subscription-orders' : 'orders')} onOrderChange={orderChanged} />
+  else if (module === 'orders' || module === 'subscription-orders' || module === 'wallet-orders') content = <RelayOrdersModule key={userId}
+    filter={module === 'orders' ? 'all' : module === 'subscription-orders' ? 'subscription' : 'balance'}
+    onFilter={(filter) => selectModule(filter === 'all' ? 'orders' : filter === 'balance' ? 'wallet-orders' : 'subscription-orders')} onOrderChange={orderChanged} />
   else if (module === 'redeem') content = <RelayRedeemModule enabled={overview.redeem_enabled} onRedeemed={refreshBalance} />
   else content = <div className="relay-overview"><RelayAssets overview={overview} products={products} onSelect={selectModule} onRetry={refreshBalance} /><RelayDashboard overview={overview} /></div>
 
-  const activeTab = module === 'subscription-orders' ? 'orders' : module
   return <main className="community-page compute-page relay-workspace">
     <header className="compute-heading">
       <h1>社区算力</h1>
@@ -184,7 +198,7 @@ export default function CommunityComputePage({ userId, authReady = true, navigat
       const target = modules.find((item) => item.id === id)
       if (target) selectModule(target.id)
     }}>
-      <nav aria-label="社区算力功能" className="relay-tab-scroll">
+      <nav ref={moduleNav} aria-label="社区算力功能" className="relay-tab-scroll">
         <Tabs.List className="relay-modules" aria-label="算力功能">{modules.map(({ id, label }) =>
           <Tabs.Trigger key={id} className="relay-tab" value={id}>{label}</Tabs.Trigger>
         )}</Tabs.List>
