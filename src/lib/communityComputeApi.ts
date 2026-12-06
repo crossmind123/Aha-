@@ -317,7 +317,8 @@ export async function approveRelayRequest(requestId: string, signal: AbortSignal
     body: JSON.stringify({ request_id: requestId }),
     signal,
   }) as { redirect_url?: string } | null
-  const redirect = relayHttpsUrl(data?.redirect_url, relaySite)
-  if (!redirect || redirect.pathname !== '/api/v1/auth/oauth/oidc/callback') throw new Error('授权返回地址有误，请重新发起授权')
+  const redirect = relayHttpsUrl(data?.redirect_url)
+  if (!redirect || ![relaySite, 'https://ai.lychee-memoir.cn'].includes(redirect.origin)
+    || redirect.pathname !== '/api/v1/auth/oauth/oidc/callback') throw new Error('授权返回地址有误，请重新发起授权')
   return redirect.href
 }

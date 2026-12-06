@@ -13,6 +13,25 @@ test.beforeAll(async () => {
 })
 test.afterAll(async () => { await server?.close() })
 
+test('Aha approval returns the browser to the registered relay that started the login', async ({ page }) => {
+  const callback = '/api/v1/auth/oauth/oidc/callback?code=test-code&state=test-state'
+  let destination = ''
+  await page.addInitScript(() => localStorage.setItem('aha_access_token', 'fixture-token'))
+  await page.route('**/api/**', async (route) => {
+    const path = new URL(route.request().url()).pathname
+    if (path === '/api/v1/auth/oauth/oidc/callback') return route.fulfill({ contentType: 'text/html', body: 'Test callback' })
+    const json = path === '/api/relay/oidc/approve' ? { redirect_url: destination }
+      : path === '/api/users/me' || path === '/api/auth/me' ? { id: 703, nickname: '验收用户' } : {}
+    await route.fulfill({ json })
+  })
+  for (const host of ['ai.lychee-memoir.cn', 'aiapi.aha-idea.com']) {
+    destination = 'https://' + host + callback
+    await page.goto(base + '/relay/authorize?request_id=' + 'A'.repeat(43))
+    await page.getByRole('button', { name: '继续到 API 中转' }).click()
+    await expect(page).toHaveURL(destination)
+  }
+})
+
 test('separate funds, bound keys, ledger sources and recoverable checkout', async ({ page }) => {
   const created: number[] = []
   const attempts: string[] = []
