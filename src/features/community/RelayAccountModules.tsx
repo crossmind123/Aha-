@@ -1,9 +1,9 @@
 import { relayMoney, relayPaidMoney } from '../../lib/relayMoney'
-import { modelProduct, relayPoints, sourceName, usageSource } from '../../lib/relayProducts'
+import { modelProduct, relayModelCopy, relayPoints, relayRateLabel, sourceName, usageSource } from '../../lib/relayProducts'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   createRelayKey, deleteRelayKey, fetchRelayKeys, fetchRelayModels, fetchRelayOrders, fetchRelayRedemptions, fetchRelayReferral,
-  fetchRelayUsage, fetchSubscriptionOrders, redeemComputeCode, relayHttpsUrl, relaySite, relayUserError,
+  fetchRelayUsage, fetchSubscriptionOrders, redeemComputeCode, relayHttpsUrl, relayUserError,
   type RelayModel, type RelayOrder, type RelayPage, type RelayProduct, type RelayRedemption, type RelayReferral,
 } from '../../lib/communityComputeApi'
 import type { UserError } from '../../lib/userError'
@@ -11,14 +11,6 @@ import { RelayInlineError, RelayOrderCard, relayDate, relayOrderStatus } from '.
 
 const numberFormat = new Intl.NumberFormat('zh-CN')
 export const relayNumber = (value?: number | null) => value != null && Number.isFinite(value) ? numberFormat.format(value) : '—'
-
-const modelCopy: Record<string, [string, string]> = {
-  'deepseek-v4.1-flash-1017': ['DeepSeek V4.1 Flash', '适合日常问答、代码辅助和批量文本处理。'],
-  'glm-5.3': ['GLM-5.3', '适合复杂指令、长文撰写和需要多步分析的任务。'],
-  'glm-5.3-flash': ['GLM-5.3 Flash', '适合摘要、分类和高频交互。'],
-  hy4: ['混元 Hy4', '适合中文对话、内容创作和文档分析。'],
-  'hy4-flash': ['混元 Hy4 Flash', '适合短文本改写、信息提取和实时问答。'],
-}
 
 function RelayModelCards({ models }: { models: RelayModel[] }) {
   const [choice, setChoice] = useState('')
@@ -29,9 +21,9 @@ function RelayModelCards({ models }: { models: RelayModel[] }) {
     <label className="community-field">查看计价来源<select value={current} onChange={(event) => setChoice(event.target.value)}>
       {[...groups].map(([id, model]) => <option key={id} value={id}>{sourceName(modelProduct(model))} · {model.group_name}</option>)}
     </select></label>
-    <p>当前每 100 万 Token 的算力点数。输入、输出和命中缓存分别计价，按量钱包每 2,000 点折合 ¥1。</p>
+    <p className="relay-rate-note">每百万 Token 点数 · {relayRateLabel(groups.get(current)!.rate_multiplier)}{modelProduct(groups.get(current)!) === 'wallet' ? ' · 2,000 点 = ¥1' : ''}</p>
     <div className="relay-shop-grid">{[...cards.values()].map((model) => {
-      const copy = modelCopy[model.id.toLowerCase()]
+      const copy = relayModelCopy[model.id.toLowerCase()]
       const price = model.points_per_million
       return <article key={model.id} className="relay-model-card">
         <h3>{copy?.[0] || model.display_name || model.id}</h3><code>{model.id}</code>
@@ -109,7 +101,7 @@ export function RelayUsageModule() {
       <button className="community-button" type="submit">筛选</button>
       <button className="community-button" type="reset" onClick={() => { setFormError(''); list.setPage(1); setFilters({}) }}>清空筛选</button>
     </form>
-    <p>日期范围按北京时间计算，包含起止日期。留空查看全部记录。</p>
+    <small>日期按北京时间计算</small>
     {formError ? <p role="alert">{formError}</p> : null}
     {list.error ? <RelayInlineError error={list.error} /> : null}
     {list.loading ? <p role="status">正在读取使用记录。</p> : null}
@@ -301,7 +293,7 @@ export function RelayKeysModule({ preferredGroup }: { preferredGroup?: number })
   if (availableSources.has('subscription')) sources.push('subscription')
   return <section className="relay-card">
     <h2>API Key</h2>
-    {error && optionalUnavailable(error) ? <p>主站密钥管理暂未开放。你可以在中转站管理现有密钥。</p>
+    {error && optionalUnavailable(error) ? <p>密钥管理暂未开放。</p>
       : error ? <RelayInlineError error={error} /> : null}
     {error ? <button className="community-button" type="button" onClick={list.refresh}>重新读取密钥</button> : null}
     {!keys && !error ? <p role="status">正在读取 API 密钥。</p> : null}
@@ -386,7 +378,6 @@ export function RelayReferralModule() {
   return <section className="relay-card">
     <h2>邀请返利</h2>
     {error && optionalUnavailable(error) ? <p>主站邀请返利暂未开放。</p> : error ? <RelayInlineError error={error} /> : null}
-    {error ? <a className="community-button" href={relaySite} target="_blank" rel="noreferrer">前往中转站</a> : null}
     {!referral && !error ? <p role="status">正在读取邀请返利信息。</p> : null}
     {referral ? <>
       {invite ? <div className="relay-stack"><p>专属邀请链接 <a className="community-text-link" href={invite} target="_blank" rel="noreferrer">{invite}</a></p>

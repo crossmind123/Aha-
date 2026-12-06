@@ -1,16 +1,15 @@
-import { relayPoints } from '../../lib/relayProducts'
+import { modelProduct, relayPoints, relayRateLabel } from '../../lib/relayProducts'
 import { relayMoney } from '../../lib/relayMoney'
 import { useEffect, useRef, useState } from 'react'
-import { Apple, BookOpen, Monitor } from 'lucide-react'
+import * as Tabs from '@radix-ui/react-tabs'
+import { ArrowUpRight, Check, Copy } from 'lucide-react'
 import { communityHref, type SiteConfig } from '../../lib/communityContentApi'
 import {
-  COMPUTE_BALANCE_CHANGED, fetchComputeOverview, openComputeAccount, relayApiBase, relayHttpsUrl, relaySite, relayUserError,
+  COMPUTE_BALANCE_CHANGED, fetchComputeOverview, fetchRelayModels, openComputeAccount, relayApiBase, relayHttpsUrl, relaySite, relayUserError,
   type ComputeOverview, type RelayOrder,
 } from '../../lib/communityComputeApi'
 import { prepareAuthRedirect } from '../../lib/authRedirect'
 import type { UserError } from '../../lib/userError'
-import { SubscriptionIcon } from '../subscription/SubscriptionIcon'
-import { CommunityServicePixel } from './CommunityServicePixel'
 import { publishedLearningResources } from './communityLearning'
 import { RelayKeysModule, RelayOrdersModule, RelayRedeemModule, RelayUsageModule, relayNumber } from './RelayAccountModules'
 import { useSiteConfig } from './useSiteConfig'
@@ -18,6 +17,7 @@ import { RelayInlineError, relayOrderSettled } from './RelayOrderCard'
 import { RelayRecharge } from './RelayRecharge'
 import { RelayAssets, RelayProductPage, useRelayProducts } from './RelayProducts'
 import './CommunityComputePage.css'
+import './RelayWorkspace.css'
 
 const modules = [
   { id: 'dashboard', label: '我的算力' },
@@ -53,9 +53,7 @@ export default function CommunityComputePage({ userId, authReady = true, navigat
   const [preferredGroup, setPreferredGroup] = useState<number>()
   const wantsProducts = module === 'dashboard' || module === 'traffic_pack' || module === 'token_plan'
   const products = useRelayProducts(Boolean(authReady && userId && wantsProducts), Boolean(overview?.linked), revision + ordersRevision)
-  const [charge, setCharge] = useState(0)
   const openingRequest = useRef<AbortController | null>(null)
-  const previousBalance = useRef<number | null>(null)
   const previousLinked = useRef<boolean | null>(null)
 
   useEffect(() => {
@@ -74,9 +72,7 @@ export default function CommunityComputePage({ userId, authReady = true, navigat
     fetchComputeOverview(request.signal).then(
       (data) => {
         if (request.signal.aborted) return
-        if (data.balance !== null && previousBalance.current !== null && data.balance > previousBalance.current) setCharge((value) => value + 1)
         if (data.linked && previousLinked.current === false) window.dispatchEvent(new Event(COMPUTE_BALANCE_CHANGED))
-        previousBalance.current = data.balance
         previousLinked.current = data.linked
         setOverview(data)
       },
@@ -137,37 +133,34 @@ export default function CommunityComputePage({ userId, authReady = true, navigat
 
   let content
   if (!authReady) content = <div className="relay-status"><p role="status">正在确认 Aha 登录状态。</p></div>
-  else if (!userId) content = <section className="compute-intro" aria-labelledby="compute-intro-title" data-service-pixel-trigger="">
+  else if (!userId) content = <section className="compute-intro" aria-labelledby="compute-intro-title">
     <div>
-      <h2 id="compute-intro-title">为 AI 学习和创作提供算力</h2>
-      <p>登录后管理按量钱包、流量包和 Token Plan，创建 API Key 并查看每次调用的扣费来源。</p>
+      <h2 id="compute-intro-title">登录后查看你的算力资产</h2>
       <div className="relay-actions">
         <button className="community-button is-primary" type="button" onClick={() => startAuth('/login')}>登录 Aha 账号</button>
         <button className="community-button" type="button" onClick={() => startAuth('/register')}>注册 Aha 账号</button>
       </div>
     </div>
-    <span className="compute-intro-icon"><CommunityServicePixel kind="battery" /></span>
   </section>
   else if (error && !overview) content = <section className="relay-card">
     <h2>算力账号</h2>
     <RelayInlineError error={error} />
     <div className="relay-actions">
       <button className="community-button" type="button" onClick={refreshBalance}>刷新算力总览</button>
-      <a className="community-text-link" href={relaySite} target="_blank" rel="noreferrer">前往中转站</a>
     </div>
   </section>
   else if (!overview) content = <div className="relay-status"><p role="status">正在读取算力总览。</p></div>
   else if (module === 'recharge') content = <div className="relay-stack">
-    {overview.linked ? <section className="relay-card" data-source="wallet"><h2>按量钱包</h2><strong className="compute-value">{relayMoney(overview.balance, overview.balance_unit)}</strong><p>充值 ¥1 到账 ¥1。按量调用直接扣余额，购买套餐按每 ¥1 获得 2,000 算力点。</p></section> : null}
+    {overview.linked && <WalletSummary key={userId} overview={overview} />}
     <RelayRecharge userId={userId} overview={overview} presets={config?.rechargePresets} onOverviewChange={refreshBalance} onOrderChange={orderChanged} />
   </div>
   else if (module === 'traffic_pack' || module === 'token_plan') content = <RelayProductPage key={module} kind={module} products={products} linked={overview.linked} balance={overview.balance} userId={userId}
     onKey={(group) => { selectModule('keys'); setPreferredGroup(group) }} onAccount={() => selectModule('dashboard')}
     onRefresh={() => setRevision((n) => n + 1)} onChange={orderChanged} />
-  else if (!overview.linked) content = <section className="compute-intro" aria-labelledby="relay-link-title" data-service-pixel-trigger="">
+  else if (!overview.linked) content = <section className="compute-intro" aria-labelledby="relay-link-title">
     <div>
-      <h2 id="relay-link-title">开通或绑定中转账号</h2>
-      <p>首次使用，点击“开通中转账号”。已有中转账号，先用原账号登录中转站，在个人资料中绑定 Aha，即可继续使用已有余额、套餐和 API Key。</p>
+      <h2 id="relay-link-title">开通算力账户</h2>
+      <p>已有中转账号？绑定后可继续使用原有余额、套餐和 Key。</p>
       {openingError ? <RelayInlineError error={openingError} /> : null}
       <div className="relay-actions">
         <button className="community-button is-primary" type="button" onClick={() => void openAccount()} disabled={opening}>{opening ? '正在开通' : '开通中转账号'}</button>
@@ -175,77 +168,93 @@ export default function CommunityComputePage({ userId, authReady = true, navigat
         <button className="community-button" type="button" onClick={refreshBalance}>刷新绑定状态</button>
       </div>
     </div>
-    <span className="compute-intro-icon"><CommunityServicePixel kind="battery" /></span>
   </section>
   else if (module === 'keys') content = <RelayKeysModule preferredGroup={preferredGroup} />
   else if (module === 'usage') content = <RelayUsageModule />
   else if (module === 'orders' || module === 'subscription-orders') content = <RelayOrdersModule key={module} revision={ordersRevision} subscription={module === 'subscription-orders'} onSwitch={(value) => selectModule(value ? 'subscription-orders' : 'orders')} onOrderChange={orderChanged} />
   else if (module === 'redeem') content = <RelayRedeemModule enabled={overview.redeem_enabled} onRedeemed={refreshBalance} />
-  else content = <div className="relay-stack"><RelayAssets overview={overview} products={products} charge={charge} onSelect={selectModule} onRetry={refreshBalance} /><RelayDashboard overview={overview} /></div>
+  else content = <div className="relay-overview"><RelayAssets overview={overview} products={products} onSelect={selectModule} onRetry={refreshBalance} /><RelayDashboard overview={overview} /></div>
 
-  return <main className="community-page compute-page">
+  const activeTab = module === 'subscription-orders' ? 'orders' : module
+  return <main className="community-page compute-page relay-workspace">
     <header className="compute-heading">
       <h1>社区算力</h1>
-      <p>管理钱包与套餐，选择 API Key 的扣费来源，查看算力用量。</p>
     </header>
-    <nav aria-label="社区算力功能" className="relay-modules">
-      {modules.map(({ id, label }) => <button key={id} type="button" className="community-button" aria-pressed={module === id || (module === 'subscription-orders' && id === 'orders')} onClick={() => selectModule(id)}>{label}</button>)}
-    </nav>
-    <div id={`relay-${module}`} className="relay-content relay-stack">
-      {overview && error ? <div className="relay-status">
-        <RelayInlineError error={error} />
-        <button type="button" className="community-button" onClick={refreshBalance}>重试刷新总览</button>
-      </div> : null}
-      <div className="relay-module-panel">{content}</div>
-    </div>
-    {module === 'dashboard' ? <><RelayConnection /><RelaySetup config={config} /></> : null}
+    <Tabs.Root value={activeTab} activationMode="manual" onValueChange={(id) => {
+      const target = modules.find((item) => item.id === id)
+      if (target) selectModule(target.id)
+    }}>
+      <nav aria-label="社区算力功能" className="relay-tab-scroll">
+        <Tabs.List className="relay-modules" aria-label="算力功能">{modules.map(({ id, label }) =>
+          <Tabs.Trigger key={id} className="relay-tab" value={id}>{label}</Tabs.Trigger>
+        )}</Tabs.List>
+      </nav>
+      {modules.map(({ id }) => <Tabs.Content key={id} value={id} className="relay-content">
+        {id === activeTab && <div id={`relay-${module}`} className="relay-module-panel">
+          {overview && error ? <div className="relay-status"><RelayInlineError error={error} /><button type="button" className="community-button" onClick={refreshBalance}>重试</button></div> : null}
+          {content}
+          {id === 'dashboard' && <section className="relay-integrations" aria-label="API 接入"><RelayConnection /><RelaySetup config={config} /></section>}
+        </div>}
+      </Tabs.Content>)}
+    </Tabs.Root>
   </main>
 }
 
+function WalletSummary({ overview }: { overview: ComputeOverview }) {
+  const [rate, setRate] = useState<number>()
+  useEffect(() => {
+    const request = new AbortController()
+    fetchRelayModels(request.signal).then((models) => {
+      const rates = new Set(models.filter((model) => modelProduct(model) === 'wallet').map((model) => model.rate_multiplier))
+      if (!request.signal.aborted && rates.size === 1) setRate(rates.values().next().value)
+    }).catch(() => { /* Recharge remains available when model prices cannot be read. */ })
+    return () => request.abort()
+  }, [])
+  return <section className="relay-wallet-summary"><h2>钱包余额</h2><strong className="compute-value">{relayMoney(overview.balance, overview.balance_unit)}</strong>
+    <p>充值 ¥1 到账 ¥1{rate != null && ` · 模型调用按${relayRateLabel(rate)}`}</p></section>
+}
+
 function RelayDashboard({ overview }: { overview: ComputeOverview }) {
-  return <div className="relay-stack">
-    <section className="compute-grid compute-stats" aria-label="算力总览">
-      <article className="compute-card compute-stat"><h2>今日消耗</h2><strong className="compute-value">{relayPoints(overview.today_points)}</strong></article>
-      <article className="compute-card compute-stat"><h2>今日请求数</h2><strong className="compute-value">{relayNumber(overview.today_requests)}</strong></article>
-      <article className="compute-card compute-stat"><h2>今日 Token 数</h2><strong className="compute-value">{relayNumber(overview.today_tokens)}</strong></article>
-    </section>
-  </div>
+  return <section className="relay-day" aria-labelledby="relay-today-title">
+    <h2 id="relay-today-title">今日用量</h2>
+    <dl className="compute-stats">
+      <div><dt>算力消耗</dt><dd>{relayPoints(overview.today_points)}</dd></div>
+      <div><dt>请求次数</dt><dd>{relayNumber(overview.today_requests)}</dd></div>
+      <div><dt>Token 用量</dt><dd>{relayNumber(overview.today_tokens)}</dd></div>
+    </dl>
+  </section>
 }
 
 function RelayConnection() {
   const [copyStatus, setCopyStatus] = useState('')
-  return <section className="relay-card">
-    <h2>模型 API 接入地址</h2>
-    <p>在兼容 OpenAI 的客户端填写以下 Base URL，并使用中转站创建的 API Key。</p>
-    <code>{relayApiBase}</code>
-    <div className="relay-actions">
-      <button className="community-button" type="button" onClick={async () => {
+  useEffect(() => {
+    if (!copyStatus) return
+    const timer = window.setTimeout(() => setCopyStatus(''), 2600)
+    return () => window.clearTimeout(timer)
+  }, [copyStatus])
+  return <div className="relay-endpoint">
+    <h2>API 接入地址</h2>
+    <div className="relay-endpoint-url"><code>{relayApiBase}</code>
+      <button className="relay-icon-button" aria-label="复制 API 接入地址" title="复制地址" type="button" onClick={async () => {
         try {
           await navigator.clipboard.writeText(relayApiBase)
-          setCopyStatus('已复制接入地址。')
-        } catch { setCopyStatus('请手动复制上方接入地址。') }
-      }}>复制 Base URL</button>
-      <a className="community-text-link" href={`${relaySite}/login`} target="_blank" rel="noreferrer">登录中转控制台</a>
+          setCopyStatus('已复制')
+        } catch { setCopyStatus('请手动复制地址') }
+      }}>{copyStatus === '已复制' ? <Check size={16} /> : <Copy size={16} />}</button>
     </div>
-    {copyStatus ? <p role="status">{copyStatus}</p> : null}
-  </section>
+    <span className="relay-copy-status" role="status">{copyStatus}</span>
+  </div>
 }
 
 function RelaySetup({ config }: { config: SiteConfig | null }) {
   const setupCards = [
-    ...(config?.setupAssistantUrl ? [{ title: '算力配置助手', description: '使用配置助手填写接入地址和 API Key。', url: config.setupAssistantUrl, icon: Monitor }] : [
-      { title: 'Windows 配置助手', description: '使用配置助手填写接入地址和 API Key。', url: communityHref(config?.setupDownloads?.windows), icon: Monitor },
-      { title: 'macOS 配置助手', description: '使用 macOS 配置助手完成模型接入。', url: communityHref(config?.setupDownloads?.macos), icon: Apple },
+    ...(config?.setupAssistantUrl ? [{ title: '配置助手', url: config.setupAssistantUrl }] : [
+      { title: 'Windows 配置助手', url: communityHref(config?.setupDownloads?.windows) },
+      { title: 'macOS 配置助手', url: communityHref(config?.setupDownloads?.macos) },
     ]),
-    { title: '开发工具接入指引', description: '查看 TRAE、Claude Code 和 Cursor 的配置步骤。', url: publishedLearningResources.find((item) => item.id === 'tools')?.url, icon: BookOpen },
+    { title: '开发工具接入指南', url: publishedLearningResources.find((item) => item.id === 'tools')?.url },
   ]
-  return <section className="community-section" id="compute-setup">
-    <h2>配置助手与使用指引</h2>
-    <div className="compute-grid compute-setup">
-      {setupCards.filter(({ url }) => Boolean(url)).map(({ title, description, url, icon }) => <a className="compute-card compute-setup-card" href={url} target="_blank" rel="noreferrer" key={title}>
-        <SubscriptionIcon className="compute-icon" icon={icon} size={21} motion="spark" />
-        <h3>{title}</h3><p>{description}</p>
-      </a>)}
-    </div>
-  </section>
+  return <div className="relay-guide-links" id="compute-setup">
+    {setupCards.filter(({ url }) => Boolean(url)).map(({ title, url }) => <a href={url} target="_blank" rel="noreferrer" key={title}>{title}<ArrowUpRight size={14} aria-hidden="true" /></a>)}
+  </div>
 }

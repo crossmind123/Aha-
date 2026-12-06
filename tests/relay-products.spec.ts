@@ -37,7 +37,7 @@ test('separate funds, bound keys, ledger sources and recoverable checkout', asyn
     if (path.endsWith('/relay/overview')) json = { linked: true, balance: 8.5, balance_unit: 'USD', recharge_enabled: true, redeem_enabled: true }
     if (path.endsWith('/subscription/plans')) json = { enabled: true, plans: groups.slice(1).map((g, i) => ({
       group_id: g.id, product_type: g.type, plan_id: 100 + i, name: g.name, pay_amount_cents: i ? 9900 : 500,
-      rate_multiplier: i ? 0.75 : 0.8, pay_currency: 'CNY', validity_days: i ? 30 : 7, weekly_limit_usd: i ? null : 8.5,
+      rate_multiplier: i ? 0.8 : 0.9, pay_currency: 'CNY', validity_days: i ? 30 : 7, weekly_limit_usd: i ? null : 8.5,
       quota_points: i ? 198000 : 10000, model_allowlist: ['Aha-configured-model'], payment_methods: i ? ['wxpay'] : [],
       once_per_user: !i, purchase_state: i ? undefined : 'purchased',
     })) }
@@ -88,12 +88,13 @@ test('separate funds, bound keys, ledger sources and recoverable checkout', asyn
   }
   expect(created).toEqual([63, 31, 87])
   const nav = page.getByRole('navigation', { name: '社区算力功能' })
-  await nav.getByRole('button', { name: '使用记录' }).click()
+  await nav.getByRole('tab', { name: '使用记录' }).click()
   for (const label of ['按量钱包', '流量包', 'Token Plan']) await expect(page.getByRole('cell', { name: label, exact: false })).toBeVisible()
   await expect(page.getByRole('cell', { name: /<1 点/ })).toHaveCount(3)
-  await nav.getByRole('button', { name: 'Token Plan' }).click()
-  await expect(page.getByText('官方目录价的 75%')).toBeVisible()
-  const buy = page.getByRole('button', { name: '微信支付购买Token Plan' })
+  await nav.getByRole('tab', { name: 'Token Plan' }).click()
+  await expect(page.getByText('官方价 8 折', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: '购买包月算力' }).click()
+  const buy = page.getByRole('dialog').getByRole('button', { name: '生成支付订单' })
   await buy.click()
   await expect(page.getByRole('alert')).toBeVisible()
   await buy.click()
@@ -112,6 +113,7 @@ test('separate funds, bound keys, ledger sources and recoverable checkout', asyn
 
 test('wallet purchase requires confirmation and submits the displayed price', async ({ page }) => {
   const submits: unknown[] = []
+  let currentRate = .8
   await page.addInitScript(() => localStorage.setItem('aha_access_token', 'fixture-token'))
   await page.route('**/api/**', async (route) => {
     const path = new URL(route.request().url()).pathname
@@ -121,7 +123,7 @@ test('wallet purchase requires confirmation and submits the displayed price', as
     if (path.endsWith('/subscription/plans')) json = { enabled: true, plans: [5, 9.9].map((price, i) => ({
       plan_id: 30 + i, group_id: 40 + i, product_type: 'traffic_pack', name: ['新人包', 'DeepSeek 体验包'][i],
       pay_amount_cents: price * 100, wallet_price_cents: price * 100, quota_points: price * 2000,
-      pay_currency: 'CNY', validity_days: [7, 15][i], rate_multiplier: .75, payment_methods: ['wallet'],
+      pay_currency: 'CNY', validity_days: [7, 15][i], rate_multiplier: i ? currentRate : .9, payment_methods: ['wallet'],
     })) }
     if (path.endsWith('/relay/subscriptions')) json = { items: [] }
     if (path.endsWith('/subscription/orders') && route.request().method() === 'POST') {
@@ -134,10 +136,42 @@ test('wallet purchase requires confirmation and submits the displayed price', as
   await page.getByRole('button', { name: '查看流量包' }).click()
   const offer = page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'DeepSeek 体验包' }) })
   await expect(offer).toContainText('19,800 点')
-  await offer.getByRole('button', { name: '钱包余额购买流量包' }).click()
+  await expect(page.getByRole('link', { name: /中转控制台|前往中转站/ })).toHaveCount(0)
+  await offer.getByRole('button', { name: '购买DeepSeek 体验包' }).click()
   expect(submits).toHaveLength(0)
-  await expect(offer.getByRole('group')).toContainText('¥25.00')
-  await offer.getByRole('button', { name: '确认用余额支付' }).click()
+  const dialog = page.getByRole('dialog', { name: 'DeepSeek 体验包' })
+  await expect(dialog).toContainText('¥25.00')
+  await page.keyboard.press('Escape')
+  await expect(dialog).not.toBeVisible()
+  await expect(offer.getByRole('button', { name: '购买DeepSeek 体验包' })).toBeFocused()
+  await page.keyboard.press('Enter')
+  currentRate = .85
+  await dialog.getByRole('button', { name: '确认用余额支付' }).click()
+  await expect(page.getByText('套餐信息已更新，请查看最新价格和权益。')).toBeVisible()
+  await expect(offer).toContainText('官方价 8.5 折')
+  expect(submits).toHaveLength(0)
+  await offer.getByRole('button', { name: '购买DeepSeek 体验包' }).click()
+  await dialog.getByRole('button', { name: '确认用余额支付' }).click()
   await expect(page.getByText('权益已开通', { exact: true })).toBeVisible()
   expect(submits).toEqual([{ plan_id: 31, payment_type: 'wallet', expected_amount_cents: 990 }])
+})
+
+test('guest navigation supports a narrow screen, keyboard and reduced motion', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto(base + '/compute')
+  const overview = page.getByRole('tab', { name: '我的算力' })
+  await expect(overview).toHaveAttribute('aria-selected', 'true')
+  await overview.focus()
+  await page.keyboard.press('ArrowRight')
+  const wallet = page.getByRole('tab', { name: '按量钱包' })
+  await expect(wallet).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(wallet).toHaveAttribute('aria-selected', 'true')
+  await expect(page).toHaveURL(/#relay-recharge$/)
+  const panel = page.getByRole('tabpanel', { name: '按量钱包' })
+  await expect(panel.getByRole('button', { name: '登录 Aha 账号' })).toBeVisible()
+  expect(await panel.evaluate((el) => parseFloat(getComputedStyle(el).animationDuration))).toBeLessThan(.01)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+  await expect(page.locator('a[href*="aiapi.aha-idea.com/login"]')).toHaveCount(0)
 })

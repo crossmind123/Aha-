@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
-import { Boxes, Layers3 } from 'lucide-react'
+import * as Dialog from '@radix-ui/react-dialog'
+import { ArrowRight, Check, ChevronRight, Layers3, Package, WalletCards, X } from 'lucide-react'
 import {
   createSubscriptionOrder, fetchRelayCatalog, fetchRelayEntitlements, relayUserError,
   type ComputeOverview, type PlanProduct, type RelayCatalog, type RelayEntitlement, type RelayOrder, type RelayPlan,
 } from '../../lib/communityComputeApi'
 import { relayMoney, relayPaidMoney } from '../../lib/relayMoney'
-import { relayPoints, sourceName } from '../../lib/relayProducts'
+import { relayModelCopy, relayPoints, relayRateLabel } from '../../lib/relayProducts'
 import type { UserError } from '../../lib/userError'
 import { RelayInlineError, RelayOrderCard, relayDate } from './RelayOrderCard'
-import { CommunityServicePixel } from './CommunityServicePixel'
 
 export function useRelayProducts(enabled: boolean, linked: boolean, revision: number) {
   const [catalog, setCatalog] = useState<RelayCatalog | null>(null)
@@ -44,27 +44,31 @@ const titleFor = (kind: PlanProduct) => kind === 'traffic_pack' ? '流量包' : 
 const quotaFor = (ent: RelayEntitlement) => ent.monthly ?? ent.weekly ?? ent.daily
 const channelName = (channel: string) => channel === 'wallet' ? '钱包余额' : channel === 'wxpay' ? '微信支付' : '支付宝'
 
-export function RelayAssets({ overview, products, charge, onSelect, onRetry }: {
-  overview: ComputeOverview; products: Products; charge: number; onSelect: (product: PlanProduct | 'recharge') => void; onRetry: () => void
+export function RelayAssets({ overview, products, onSelect, onRetry }: {
+  overview: ComputeOverview; products: Products; onSelect: (product: PlanProduct | 'recharge') => void; onRetry: () => void
 }) {
   return <section aria-label="我的算力资产" className="relay-asset-grid">
-    <article className="relay-asset-card" data-source="wallet" data-service-pixel-trigger="">
-      <div className="relay-asset-title"><CommunityServicePixel kind="battery" charge={charge} /><h2>按量钱包</h2></div>
-      <strong>{relayMoney(overview.balance, overview.balance_unit)}</strong>
-      <p>充值 ¥1 到账 ¥1，可按量调用或购买算力套餐。</p>
-      <button type="button" className="community-button" onClick={() => onSelect('recharge')}>充值钱包</button>
+    <article className="relay-wallet-hero">
+      <div className="relay-asset-title"><WalletCards aria-hidden="true" size={19} /><h2>钱包余额</h2></div>
+      <strong title={relayMoney(overview.balance, overview.balance_unit)}>{overview.balance != null && overview.balance > 0 && overview.balance < .01 ? '< ¥0.01' : relayPaidMoney(overview.balance, 'CNY')}</strong>
+      <button type="button" className="community-button is-primary" onClick={() => onSelect('recharge')}>充值钱包<ArrowRight aria-hidden="true" size={15} /></button>
+      <span aria-hidden="true" className="relay-wallet-art"><i /><i /></span>
     </article>
+    <div className="relay-asset-list">
     {productTypes.map((kind) => {
       const owned = products.entitlements?.filter((entry) => entry.product_type === kind)
       const offers = products.catalog?.plans.filter((entry) => entry.product_type === kind)
-      const Icon = kind === 'traffic_pack' ? Boxes : Layers3
-      return <article key={kind} className="relay-asset-card" data-source={kind}>
-        <div className="relay-asset-title"><Icon aria-hidden="true" /><h2>我的{titleFor(kind)}</h2></div>
-        <strong>{owned?.length && owned.every((item) => quotaFor(item)?.remaining_points != null) ? relayPoints(owned.reduce((n, item) => n + quotaFor(item)!.remaining_points, 0)) : owned?.length ? `${owned.length} 份权益` : owned ? '未开通' : '—'}</strong>
-        <p>{owned?.length === 1 ? `剩余算力 · ${relayDate(owned[0].expires_at)} 到期` : owned?.length ? `${owned.length} 份有效权益，按 Key 分别扣点` : offers?.length ? `${offers.length} 款可选 · ${relayPaidMoney(Math.min(...offers.map((p) => p.pay_amount_cents)) / 100, 'CNY')} 起` : '查看可用额度与有效期'}</p>
-        <button type="button" className="community-button" onClick={() => onSelect(kind)}>查看{titleFor(kind)}</button>
-      </article>
+      const Icon = kind === 'traffic_pack' ? Package : Layers3
+      const remaining = owned?.length && owned.every((item) => quotaFor(item)?.remaining_points != null)
+        ? relayPoints(owned.reduce((n, item) => n + quotaFor(item)!.remaining_points, 0))
+        : owned?.length ? `${owned.length} 份权益` : owned ? '未开通' : '—'
+      return <button key={kind} type="button" className="relay-asset-row" aria-label={`查看${titleFor(kind)}`} onClick={() => onSelect(kind)}>
+        <span className="relay-asset-symbol"><Icon size={19} aria-hidden="true" /></span>
+        <span className="relay-asset-info"><b>{titleFor(kind)}</b><small>{owned?.length === 1 ? `${relayDate(owned[0].expires_at)} 到期` : owned?.length ? `${owned.length} 份有效权益` : offers?.length ? `${relayPaidMoney(Math.min(...offers.map((p) => p.pay_amount_cents)) / 100, 'CNY')} 起` : ''}</small></span>
+        <strong>{remaining}</strong><ChevronRight size={16} aria-hidden="true" />
+      </button>
     })}
+    </div>
     {products.entitlementsError || products.catalogError ? <div className="relay-asset-error">
       <RelayInlineError error={(products.entitlementsError ?? products.catalogError)!} /><button type="button" className="community-button" onClick={onRetry}>重新读取</button>
     </div> : null}
@@ -95,7 +99,7 @@ export function RelayProductPage({ kind, products, linked, balance, userId, onAc
   const [initial, setInitial] = useState<RelayOrder>()
   const [error, setError] = useState<UserError | null>(null)
   const [busy, setBusy] = useState(false)
-  const [confirmPlan, setConfirmPlan] = useState<number | null>(null)
+  const [checkout, setCheckout] = useState<{ planId: number; channel: string } | null>(null)
   const pending = useRef<AbortController | null>(null)
   const storage = useRef('')
   useEffect(() => () => pending.current?.abort(), [])
@@ -110,8 +114,24 @@ export function RelayProductPage({ kind, products, linked, balance, userId, onAc
     setBusy(true)
     const slot = `aha:relay:plan-order:${encodeURIComponent(userId)}:${plan.plan_id}:${channel}`
     try {
-      const intent = sessionStorage.getItem(slot) || crypto.randomUUID()
-      sessionStorage.setItem(slot, intent)
+      let intent = sessionStorage.getItem(slot)
+      if (!intent) {
+        const catalog = await fetchRelayCatalog(abort.signal)
+        if (abort.signal.aborted) return
+        const offer = catalog.plans.find((item) => item.plan_id === plan.plan_id)
+        if (!catalog.enabled || !offer || !offer.payment_methods.includes(channel)
+          || offer.group_id !== plan.group_id || offer.rate_multiplier !== plan.rate_multiplier || offer.quota_points !== plan.quota_points
+          || offer.validity_days !== plan.validity_days || offer.pay_currency !== plan.pay_currency
+          || offer.pay_amount_cents !== plan.pay_amount_cents || offer.wallet_price_cents !== plan.wallet_price_cents
+          || offer.purchase_state === 'pending' || offer.purchase_state === 'purchased') {
+          setCheckout(null)
+          setError({ code: 'RELAY_OFFER_UPDATED', status: null, errorId: null, message: '套餐信息已更新，请查看最新价格和权益。' })
+          onRefresh()
+          return
+        }
+        intent = crypto.randomUUID()
+        sessionStorage.setItem(slot, intent)
+      }
       storage.current = slot
       const order = await createSubscriptionOrder(plan.plan_id, channel, intent, abort.signal, channel === 'wallet' ? plan.wallet_price_cents : undefined)
       if (abort.signal.aborted) return
@@ -125,7 +145,7 @@ export function RelayProductPage({ kind, products, linked, balance, userId, onAc
       setError(detail)
       if (['PLAN_ORDER_PENDING', 'PLAN_PURCHASE_LIMIT_REACHED', 'PLAN_NOT_AVAILABLE', 'RELAY_PAYMENT_METHOD_UNAVAILABLE', 'RELAY_PLAN_PRICE_CHANGED', 'RELAY_WALLET_INSUFFICIENT'].includes(detail.code)) {
         sessionStorage.removeItem(slot)
-        setConfirmPlan(null)
+        setCheckout(null)
         onRefresh()
       }
     } finally {
@@ -141,36 +161,58 @@ export function RelayProductPage({ kind, products, linked, balance, userId, onAc
     <button className="community-button" type="button" onClick={() => { setOrderId(''); setInitial(undefined); onRefresh() }}>返回{titleFor(kind)}</button>
   </section>
   return <div className="relay-stack">
-    <section className="relay-stack" aria-label={`我的${titleFor(kind)}`}>
+    {linked && (products.entitlementsError || !owned || owned.length > 0) && <section className="relay-stack" aria-label={`我的${titleFor(kind)}`}>
       <h2>我的{titleFor(kind)}</h2>
       {linked && products.entitlementsError ? <RelayInlineError error={products.entitlementsError} />
         : linked && !owned ? <p role="status">正在读取我的权益。</p> : owned?.length ? owned.map((item) => <EntitlementCard key={item.id} item={item} onKey={onKey} />)
-          : <p>{linked ? '当前没有有效权益。' : '开通或绑定中转账号后即可购买。'}</p>}
-    </section>
+          : null}
+    </section>}
     {products.catalogError ? <RelayInlineError error={products.catalogError} /> : !offers ? <p role="status">正在读取在售商品。</p> : null}
     {products.catalogError || products.entitlementsError ? <button type="button" className="community-button" onClick={onRefresh}>重新读取商品与权益</button> : null}
     {offers?.length === 0 ? <p>暂无在售{titleFor(kind)}。</p> : null}
-    <div className="relay-shop-grid">{offers?.map((plan) => <article key={plan.plan_id} className="relay-card relay-offer" data-source={kind}>
-      <h3>{plan.name}</h3>
-      <div className="relay-offer-price"><strong>{relayPaidMoney(plan.pay_amount_cents / 100, plan.pay_currency)}</strong><span> / {plan.validity_days} 天</span></div>
-      <dl className="relay-metrics">
-        <div><dt>套餐额度</dt><dd>{relayPoints(plan.quota_points)}</dd></div>
-        <div><dt>调用计价</dt><dd>官方目录价的 {new Intl.NumberFormat('zh-CN', { style: 'percent', maximumFractionDigits: 2 }).format(plan.rate_multiplier)}</dd></div>
-        {plan.once_per_user ? <div><dt>购买次数</dt><dd>每个中转账号限购一次</dd></div> : null}
-      </dl>
-      {plan.model_allowlist?.length ? <div><h4>适用模型</h4><div className="relay-model-chips">{plan.model_allowlist.map((model) => <code key={model}>{model}</code>)}</div></div> : null}
-      {owned?.some((ent) => ent.group_id === plan.group_id) && !plan.once_per_user ? <p>再次购买将续期 {plan.validity_days} 天，当前周期额度照常使用。</p> : null}
-      <div className="relay-actions">{!linked ? <button className="community-button is-primary" onClick={onAccount}>开通或绑定账号</button>
-        : plan.purchase_state === 'pending' && plan.pending_order_id ? <button className="community-button" onClick={() => { storage.current = ''; setInitial(undefined); setOrderId(String(plan.pending_order_id)) }}>继续待付款订单</button>
-          : plan.purchase_state === 'purchased' ? <span className="compute-tag">已购买</span>
-            : products.catalog?.enabled && plan.payment_methods.length ? plan.payment_methods.map((channel) => <button key={channel} disabled={busy} className={`community-button ${channel === 'wallet' ? 'is-primary' : ''}`} onClick={() => channel === 'wallet' ? setConfirmPlan(plan.plan_id) : void buy(plan, channel)}>{busy ? '正在创建订单' : `${channelName(channel)}购买${sourceName(kind)}`}</button>)
-              : <span>当前暂不可购买</span>}</div>
-      {confirmPlan === plan.plan_id && plan.wallet_price_cents != null ? <div className="relay-wallet-confirm" role="group" aria-label="确认钱包支付">
-        <p>从钱包支付 <strong>{relayPaidMoney(plan.wallet_price_cents / 100, 'CNY')}</strong> 购买「{plan.name}」。当前余额 {relayMoney(balance, 'CNY')}。</p>
-        <button type="button" className="community-button is-primary" disabled={busy || balance === null || balance < plan.wallet_price_cents / 100} onClick={() => void buy(plan, 'wallet')}>{balance !== null && balance < plan.wallet_price_cents / 100 ? '余额不足，请先充值钱包' : '确认用余额支付'}</button>
-        <button type="button" className="community-button" disabled={busy} onClick={() => setConfirmPlan(null)}>取消</button>
-      </div> : null}
-    </article>)}</div>
-    {error ? <RelayInlineError error={error} /> : null}
+    {offers && offers.length > 0 && <h2 className="relay-section-title">{titleFor(kind)}</h2>}
+    <div className="relay-shop-grid">{offers?.map((plan) => {
+      const isOpen = checkout?.planId === plan.plan_id
+      const channel = isOpen ? checkout.channel : ''
+      const wallet = channel === 'wallet'
+      const cents = wallet ? plan.wallet_price_cents : plan.pay_amount_cents
+      const shortBalance = wallet && (balance == null || cents == null || balance < cents / 100)
+      const renew = !plan.once_per_user && owned?.some((ent) => ent.group_id === plan.group_id)
+      return <article key={plan.plan_id} className="relay-card relay-offer" data-source={kind}>
+        <div className="relay-offer-head"><h3>{plan.name}</h3><span className="relay-fold">{relayRateLabel(plan.rate_multiplier)}</span></div>
+        <div className="relay-offer-price"><strong>{relayPaidMoney(plan.pay_amount_cents / 100, plan.pay_currency)}</strong><span> / {plan.validity_days} 天</span></div>
+        <strong className="relay-allowance">{relayPoints(plan.quota_points)}</strong>
+        {plan.model_allowlist?.length ? <ul className="relay-model-chips" aria-label="适用模型">{plan.model_allowlist.map((model) => <li key={model} title={model}>{relayModelCopy[model.toLowerCase()]?.[0] ?? model}</li>)}</ul> : null}
+        {plan.once_per_user && <small>每个账号限购一次</small>}
+        <div className="relay-offer-action">{!linked ? <button className="community-button" onClick={onAccount}>开通或绑定账号</button>
+          : plan.purchase_state === 'pending' && plan.pending_order_id ? <button className="community-button" onClick={() => { storage.current = ''; setInitial(undefined); setOrderId(String(plan.pending_order_id)) }}>继续待付款订单</button>
+          : plan.purchase_state === 'purchased' ? <span className="compute-tag"><Check size={13} aria-hidden="true" /> 已购买</span>
+          : products.catalog?.enabled && plan.payment_methods.length ? <Dialog.Root open={isOpen} onOpenChange={(open) => {
+            if (pending.current) return
+            setError(null)
+            const first = plan.payment_methods.find((method) => method !== 'wallet' || (plan.wallet_price_cents != null && balance != null && balance >= plan.wallet_price_cents / 100))
+            setCheckout(open ? { planId: plan.plan_id, channel: first ?? plan.payment_methods[0] } : null)
+          }}>
+            <Dialog.Trigger asChild><button type="button" disabled={busy} className="community-button is-primary" aria-label={`购买${plan.name}`}>{renew ? '续期' : '购买'}<ArrowRight size={14} aria-hidden="true" /></button></Dialog.Trigger>
+            <Dialog.Portal>
+              <Dialog.Overlay className="relay-dialog-overlay" />
+              <Dialog.Content className="relay-checkout">
+                <Dialog.Close asChild><button className="relay-icon-button relay-dialog-close" aria-label="关闭购买窗口" disabled={busy}><X size={17} /></button></Dialog.Close>
+                <Dialog.Title>{plan.name}</Dialog.Title>
+                <Dialog.Description>{relayPoints(plan.quota_points)} · {plan.validity_days} 天 · {relayRateLabel(plan.rate_multiplier)}</Dialog.Description>
+                {renew && <p>续期 {plan.validity_days} 天，当前周期的额度照常使用。</p>}
+                <fieldset disabled={busy}><legend>支付方式</legend>{plan.payment_methods.map((method) =>
+                  <label className="relay-pay-option" key={method}><input type="radio" name={`pay-${plan.plan_id}`} value={method} checked={channel === method} onChange={() => { setError(null); setCheckout({ planId: plan.plan_id, channel: method }) }} /><span>{channelName(method)}</span>{method === 'wallet' && <small>余额 {relayPaidMoney(balance, 'CNY')}</small>}</label>
+                )}</fieldset>
+                <div className="relay-pay-total"><span>应付</span><strong>{relayPaidMoney(cents == null ? null : cents / 100, plan.pay_currency)}</strong></div>
+                {shortBalance && <p role="status">余额不足，可先充值或选择其他支付方式。</p>}
+                {error && <RelayInlineError error={error} />}
+                <button type="button" className="relay-confirm-payment" disabled={busy || shortBalance || !plan.payment_methods.includes(channel)} onClick={() => void buy(plan, channel)}>{busy ? '正在下单' : wallet ? '确认用余额支付' : '生成支付订单'}</button>
+              </Dialog.Content>
+            </Dialog.Portal>
+          </Dialog.Root> : <span>暂不可购买</span>}</div>
+      </article>
+    })}</div>
+    {error && !checkout ? <RelayInlineError error={error} /> : null}
   </div>
 }
