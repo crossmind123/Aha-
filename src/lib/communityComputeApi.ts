@@ -10,6 +10,7 @@ export type ComputeOverview = {
   balance: number | null
   balance_unit: string
   today_actual_cost?: number
+  today_points?: number
   today_requests?: number
   today_tokens?: number
   recharge_enabled: boolean
@@ -27,6 +28,8 @@ export type RelayPlan = {
   product_type: RelayProduct
   name: string
   pay_amount_cents: number
+  quota_points: number
+  wallet_price_cents?: number
   pay_currency: string
   validity_days: number
   rate_multiplier: number
@@ -40,7 +43,7 @@ export type RelayPlan = {
   pending_order_id?: number
 }
 export type RelayCatalog = { enabled: boolean; plans: RelayPlan[] }
-export type RelayQuota = { limit_usd: number; used_usd: number; remaining_usd: number; resets_at: string | null }
+export type RelayQuota = { limit_points: number; used_points: number; remaining_points: number; resets_at: string | null }
 export type RelayEntitlement = {
   id: number
   group_id: number
@@ -63,6 +66,8 @@ export type RelayUsage = {
   cache_read_tokens: number
   image_count: number
   actual_cost: number
+  charged_points?: number
+  billing_group_name?: string
   billing_source?: RelayProduct
   billing_type?: number
   billing_group_id?: number | null
@@ -134,6 +139,7 @@ export type RelayKey = {
   status: string
   created_at?: string
   total_actual_cost?: number
+  total_points?: number
 }
 export type RelayModel = {
   id: string
@@ -147,6 +153,7 @@ export type RelayModel = {
   rate_multiplier: number
   current_peak_multiplier: number
   pricing?: unknown
+  points_per_million?: { input?: number; output?: number; cached_input?: number } | null
   image_rate_independent: boolean
   image_rate_multiplier: number
   video_rate_independent: boolean
@@ -162,6 +169,8 @@ export type RelayReferral = {
 }
 
 const relayErrorMessages: Record<string, string> = {
+  RELAY_WALLET_INSUFFICIENT: '钱包余额不足，请先充值。',
+  RELAY_PLAN_PRICE_CHANGED: '套餐价格已调整，请重新核对后购买。',
   RELAY_UNAVAILABLE: '该算力功能暂未开放。',
   RELAY_ACCOUNT_UNLINKED: '请先开通中转账号或绑定已有账号。',
   RELAY_ACCOUNT_DISABLED: '请到中转站确认账号状态。',
@@ -255,8 +264,8 @@ export const fetchSubscriptionOrder = async (id: string, signal: AbortSignal) =>
   checkoutOrder(await request<RelayOrder>(`/subscription/orders/${encodeURIComponent(id)}`, { signal }), true)
 export const cancelSubscriptionOrder = async (id: string, signal: AbortSignal) =>
   checkoutOrder(await post<RelayOrder>(`/subscription/orders/${encodeURIComponent(id)}/cancel`, {}, { signal }), true)
-export const createSubscriptionOrder = async (planId: number, channel: string, intent: string, signal: AbortSignal) =>
-  checkoutOrder(await post<RelayOrder>('/subscription/orders', { plan_id: planId, payment_type: channel },
+export const createSubscriptionOrder = async (planId: number, channel: string, intent: string, signal: AbortSignal, expectedCents?: number) =>
+  checkoutOrder(await post<RelayOrder>('/subscription/orders', { plan_id: planId, payment_type: channel, expected_amount_cents: expectedCents },
     { headers: { 'Idempotency-Key': intent }, signal }), true)
 export const fetchRelayRedemptions = (page: number, signal: AbortSignal) => paged<RelayRedemption>('/redeem/history', page, signal)
 export const redeemComputeCode = (code: string, signal: AbortSignal) => post<RelayRedemption>('/redeem', { code }, { signal })

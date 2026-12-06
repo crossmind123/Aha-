@@ -214,6 +214,16 @@
 .relay-asset-card > button { justify-self: start; }
 .relay-asset-error { grid-column: 1/-1; }
 .relay-offer > div, .relay-entitlement > dl { max-width: 100%; }
+.relay-shop-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: 1rem; align-items: stretch; }
+.relay-shop-grid .relay-offer { justify-content: flex-start; padding: 1.25rem; }
+.relay-shop-grid .relay-offer > .relay-actions { margin-top: auto; }
+.relay-wallet-confirm { border-top: 1px solid var(--aha-border, #ddd9e6); padding-top: .85rem; }
+.relay-wallet-confirm p { margin-bottom: .55rem; }
+.relay-model-card { min-width: 0; display: grid; align-content: start; gap: .5rem; padding: 1rem; border: 1px solid var(--aha-border, #ddd9e6); border-radius: .9rem; background: var(--aha-panel, white); }
+.relay-model-card code { font-size: .75rem; }
+.relay-model-rates { display: grid; gap: .35rem; margin: .25rem 0 0; font-variant-numeric: tabular-nums; }
+.relay-model-rates div { display: flex; justify-content: space-between; gap: .5rem; }
+.relay-model-rates dd { margin: 0; font-weight: 600; }
 .relay-entitlement progress { width: min(100%, 36rem); accent-color: var(--relay-accent); }
 .relay-model-chips { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .5rem; }
 .relay-model-chips code, .relay-source-tag { padding: .2rem .55rem; border-radius: .4rem; background: color-mix(in srgb, var(--relay-accent, #697381) 9%, var(--aha-panel, white)); color: var(--aha-ink, #242830); }

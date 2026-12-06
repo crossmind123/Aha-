@@ -12,15 +12,38 @@ import { RelayInlineError, RelayOrderCard, relayDate, relayOrderStatus } from '.
 const numberFormat = new Intl.NumberFormat('zh-CN')
 export const relayNumber = (value?: number | null) => value != null && Number.isFinite(value) ? numberFormat.format(value) : '—'
 
-function modelPriceRows(pricing: unknown): [string, string][] {
-  if (typeof pricing === 'number' && Number.isFinite(pricing)) return [['价格', relayMoney(pricing)]]
-  if (!pricing || typeof pricing !== 'object' || Array.isArray(pricing)) return []
-  const data = pricing as Record<string, unknown>
-  const unit = typeof data.currency === 'string' ? data.currency.toUpperCase() : 'USD'
-  return Object.entries(data).flatMap(([field, value]) => {
-    if (typeof value !== 'number' || !Number.isFinite(value) || !/(^|_)(price|cost)(_|$)|_usd$/.test(field)) return []
-    return [[field.replace(/_usd$/, ''), relayMoney(value, field.endsWith('_usd') ? 'USD' : unit)]]
-  })
+const modelCopy: Record<string, [string, string]> = {
+  'deepseek-v4.1-flash-1017': ['DeepSeek V4.1 Flash', '适合日常问答、代码辅助和批量文本处理。'],
+  'glm-5.3': ['GLM-5.3', '适合复杂指令、长文撰写和需要多步分析的任务。'],
+  'glm-5.3-flash': ['GLM-5.3 Flash', '适合摘要、分类和高频交互。'],
+  hy4: ['混元 Hy4', '适合中文对话、内容创作和文档分析。'],
+  'hy4-flash': ['混元 Hy4 Flash', '适合短文本改写、信息提取和实时问答。'],
+}
+
+function RelayModelCards({ models }: { models: RelayModel[] }) {
+  const [choice, setChoice] = useState('')
+  const groups = new Map(models.map((model) => [String(model.group_id), model]))
+  const current = groups.has(choice) ? choice : String(models.find((model) => modelProduct(model) === 'wallet')?.group_id ?? models[0]?.group_id)
+  const cards = new Map(models.filter((model) => String(model.group_id) === current).map((model) => [model.id, model]))
+  return <section aria-label="可用模型" className="relay-stack">
+    <label className="community-field">查看计价来源<select value={current} onChange={(event) => setChoice(event.target.value)}>
+      {[...groups].map(([id, model]) => <option key={id} value={id}>{sourceName(modelProduct(model))} · {model.group_name}</option>)}
+    </select></label>
+    <p>当前每 100 万 Token 的算力点数。输入、输出和命中缓存分别计价，按量钱包每 2,000 点折合 ¥1。</p>
+    <div className="relay-shop-grid">{[...cards.values()].map((model) => {
+      const copy = modelCopy[model.id.toLowerCase()]
+      const price = model.points_per_million
+      return <article key={model.id} className="relay-model-card">
+        <h3>{copy?.[0] || model.display_name || model.id}</h3><code>{model.id}</code>
+        {copy && <p>{copy[1]}</p>}
+        {price && price.input != null && price.output != null ? <dl className="relay-model-rates">
+          <div><dt>输入</dt><dd>{relayPoints(price.input)}</dd></div>
+          <div><dt>输出</dt><dd>{relayPoints(price.output)}</dd></div>
+          {price.cached_input != null && <div><dt>命中缓存</dt><dd>{relayPoints(price.cached_input)}</dd></div>}
+        </dl> : <p>此模型的计价请查看使用记录。</p>}
+      </article>
+    })}</div>
+  </section>
 }
 
 function useRelayPage<T>(loader: (page: number, signal: AbortSignal) => Promise<RelayPage<T>>) {
@@ -97,7 +120,8 @@ export function RelayUsageModule() {
           <tbody>{list.data.items.map((item) => <tr key={item.id}>
             <td>{relayDate(item.created_at)}</td><th scope="row">{item.model}{item.response_model && item.response_model !== item.model ? <small>实际响应 {item.response_model}</small> : null}</th>
             <td><span className="relay-source-tag" data-source={usageSource(item)}>{sourceName(usageSource(item))}</span>
-              {item.billing_type === 1 && item.subscription_id ? <small>权益 #{item.subscription_id}</small> : null}</td><td>{relayPoints(item.actual_cost)}</td>
+              {item.billing_group_name ? <small>{item.billing_group_name}</small> : item.billing_type === 1 && item.subscription_id ? <small>权益 #{item.subscription_id}</small> : null}</td>
+            <td title={item.charged_points != null ? `${item.charged_points.toLocaleString('zh-CN', { maximumFractionDigits: 8 })} 点` : undefined}>{relayPoints(item.charged_points)}{item.billing_type === 0 ? <small>{relayMoney(item.actual_cost, 'CNY')}</small> : null}</td>
             <td>{relayNumber(item.input_tokens)}</td><td>{relayNumber(item.output_tokens)}</td><td>{relayNumber(item.cache_creation_tokens)}</td><td>{relayNumber(item.cache_read_tokens)}</td>
           </tr>)}{list.data.items.length === 0 ? <tr><td colSpan={8}>暂无符合条件的使用记录。</td></tr> : null}</tbody>
         </table>
@@ -315,7 +339,7 @@ export function RelayKeysModule({ preferredGroup }: { preferredGroup?: number })
           <tbody>{keys.map((key) => {
             const enabled = ['active', 'enabled'].includes(key.status?.toLowerCase() ?? '')
             return <tr key={key.id}>
-              <th scope="row">{key.name}<small>{sourceName(key.product_type ?? (groups.has(key.group_id) ? modelProduct(groups.get(key.group_id)!) : 'unknown'))} · {groups.get(key.group_id)?.group_name ?? `分组 #${key.group_id}`}</small></th><td><code>{key.masked_key}</code></td><td>{enabled ? '已启用' : key.status}</td><td>{relayDate(key.created_at)}</td><td>{relayPoints(key.total_actual_cost)}</td>
+              <th scope="row">{key.name}<small>{sourceName(key.product_type ?? (groups.has(key.group_id) ? modelProduct(groups.get(key.group_id)!) : 'unknown'))} · {groups.get(key.group_id)?.group_name ?? `分组 #${key.group_id}`}</small></th><td><code>{key.masked_key}</code></td><td>{enabled ? '已启用' : key.status}</td><td>{relayDate(key.created_at)}</td><td>{relayPoints(key.total_points)}</td>
               <td><div className="compute-row-actions">
                 <button className="community-button" type="button" disabled={busy} onClick={() => {
                   if (window.confirm(`删除密钥「${key.name}」？`)) void action((signal) => deleteRelayKey(key.id, signal))
@@ -331,20 +355,7 @@ export function RelayKeysModule({ preferredGroup }: { preferredGroup?: number })
     {modelError && <><RelayInlineError error={modelError} /><button className="community-button" type="button" onClick={() => setModelRevision((value) => value + 1)}>重新读取模型</button></>}
     {!models && !modelError && <p role="status">正在读取可用模型。</p>}
     {models?.length === 0 && <p>暂无可用模型。</p>}
-    {models && models.length > 0 && <div className="compute-table-wrap" tabIndex={0} role="region" aria-label="可用模型">
-      <table className="compute-table">
-        <thead><tr><th scope="col">模型</th><th scope="col">分组</th><th scope="col">平台</th><th scope="col">状态</th><th scope="col">倍率与价格</th></tr></thead>
-        <tbody>{models.map((model) => <tr key={`${model.group_id}:${model.id}`}>
-          <th scope="row">{model.display_name || model.id}{model.display_name && model.display_name !== model.id && <><br /><code>{model.id}</code></>}</th>
-          <td>{model.group_name}</td><td>{model.platform}</td><td>{model.status === 'available' ? '可用' : model.status}</td>
-          <td>基础 {relayNumber(model.rate_multiplier)} · 高峰 {relayNumber(model.current_peak_multiplier)}
-            {model.image_rate_independent && ` · 图片 ${relayNumber(model.image_rate_multiplier)}`}
-            {model.video_rate_independent && ` · 视频 ${relayNumber(model.video_rate_multiplier)}`}
-            {modelPriceRows(model.pricing).map(([label, price]) => <div key={label}>{label} · {price}</div>)}
-          </td>
-        </tr>)}</tbody>
-      </table>
-    </div>}
+    {models && models.length > 0 && <RelayModelCards models={models} />}
     <dialog className="community-dialog" ref={dialog} onClose={() => { setSecret(''); setCopyStatus('') }} aria-label="新建 API Key">
       {secret ? <><h2>保存新建的密钥</h2><p>明文仅显示这一次，请在关闭前复制保存。</p><code>{secret}</code>
         <button className="community-button" type="button" onClick={() => {

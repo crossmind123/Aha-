@@ -1,15 +1,17 @@
 import type { RelayModel, RelayProduct, RelayUsage } from './communityComputeApi'
 
-const pointFormat = new Intl.NumberFormat('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 10 })
+const pointFormat = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 0 })
 
 export function relayPoints(amount?: number | null) {
-  return typeof amount === 'number' && Number.isFinite(amount) ? `${pointFormat.format(amount)} 点` : '—'
+  if (typeof amount !== 'number' || !Number.isFinite(amount)) return '—'
+  if (amount > 0 && amount < 1) return '<1 点'
+  return `${pointFormat.format(amount)} 点`
 }
 
 export function sourceName(source?: RelayProduct) {
   switch (source) {
     case 'wallet': return '按量钱包'
-    case 'traffic_pack': return '新人流量包'
+    case 'traffic_pack': return '流量包'
     case 'token_plan': return 'Token Plan'
     case 'subscription': return '订阅权益'
     default: return '来源未记录'

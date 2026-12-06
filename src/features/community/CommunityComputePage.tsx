@@ -158,10 +158,10 @@ export default function CommunityComputePage({ userId, authReady = true, navigat
   </section>
   else if (!overview) content = <div className="relay-status"><p role="status">正在读取算力总览。</p></div>
   else if (module === 'recharge') content = <div className="relay-stack">
-    {overview.linked ? <section className="relay-card" data-source="wallet"><h2>按量钱包</h2><strong className="compute-value">{relayMoney(overview.balance, overview.balance_unit)}</strong><p>钱包可用面额，每 1 点对应 ¥1.00 面额。</p></section> : null}
+    {overview.linked ? <section className="relay-card" data-source="wallet"><h2>按量钱包</h2><strong className="compute-value">{relayMoney(overview.balance, overview.balance_unit)}</strong><p>充值 ¥1 到账 ¥1。按量调用直接扣余额，购买套餐按每 ¥1 获得 2,000 算力点。</p></section> : null}
     <RelayRecharge userId={userId} overview={overview} presets={config?.rechargePresets} onOverviewChange={refreshBalance} onOrderChange={orderChanged} />
   </div>
-  else if (module === 'traffic_pack' || module === 'token_plan') content = <RelayProductPage key={module} kind={module} products={products} linked={overview.linked} userId={userId}
+  else if (module === 'traffic_pack' || module === 'token_plan') content = <RelayProductPage key={module} kind={module} products={products} linked={overview.linked} balance={overview.balance} userId={userId}
     onKey={(group) => { selectModule('keys'); setPreferredGroup(group) }} onAccount={() => selectModule('dashboard')}
     onRefresh={() => setRevision((n) => n + 1)} onChange={orderChanged} />
   else if (!overview.linked) content = <section className="compute-intro" aria-labelledby="relay-link-title" data-service-pixel-trigger="">
@@ -205,7 +205,7 @@ export default function CommunityComputePage({ userId, authReady = true, navigat
 function RelayDashboard({ overview }: { overview: ComputeOverview }) {
   return <div className="relay-stack">
     <section className="compute-grid compute-stats" aria-label="算力总览">
-      <article className="compute-card compute-stat"><h2>今日消耗</h2><strong className="compute-value">{relayPoints(overview.today_actual_cost)}</strong></article>
+      <article className="compute-card compute-stat"><h2>今日消耗</h2><strong className="compute-value">{relayPoints(overview.today_points)}</strong></article>
       <article className="compute-card compute-stat"><h2>今日请求数</h2><strong className="compute-value">{relayNumber(overview.today_requests)}</strong></article>
       <article className="compute-card compute-stat"><h2>今日 Token 数</h2><strong className="compute-value">{relayNumber(overview.today_tokens)}</strong></article>
     </section>
