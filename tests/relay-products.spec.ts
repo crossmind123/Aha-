@@ -94,9 +94,12 @@ test('separate funds, bound keys, ledger sources and recoverable checkout', asyn
   await expect(assets).toContainText('9,888 点')
   await expect(assets).toContainText('196,300 点')
   await assets.getByRole('button', { name: '查看流量包' }).click()
+  await expect(page.getByRole('tab', { name: '算力套餐' })).toHaveAttribute('aria-selected', 'true')
+  await expect(page.locator('.relay-offer[data-source="token_plan"]')).toContainText('包月算力')
+  await expect(page.locator('.relay-offer[data-source="traffic_pack"]')).toContainText('新人算力体验')
   await expect(page.getByText('已购买', { exact: true })).toBeVisible()
-  await expect(page.getByText('Aha-configured-model', { exact: true })).toBeVisible()
-  await page.getByRole('button', { name: '创建此权益的 Key' }).click()
+  await expect(page.locator('.relay-offer[data-source="traffic_pack"]')).toContainText('Aha-configured-model')
+  await page.locator('.relay-entitlement[data-source="traffic_pack"]').getByRole('button', { name: '创建此权益的 Key' }).click()
   const shelf = page.getByRole('region', { name: '可用模型' })
   await expect(shelf.getByRole('article')).toHaveCount(1)
   await expect(shelf).toContainText('1,800 点')
@@ -117,7 +120,7 @@ test('separate funds, bound keys, ledger sources and recoverable checkout', asyn
   await nav.getByRole('tab', { name: '使用记录' }).click()
   for (const label of ['按量钱包', '流量包', 'Token Plan']) await expect(page.getByRole('cell', { name: label, exact: false })).toBeVisible()
   await expect(page.getByRole('cell', { name: /<1 点/ })).toHaveCount(3)
-  await nav.getByRole('tab', { name: 'Token Plan' }).click()
+  await nav.getByRole('tab', { name: '算力套餐' }).click()
   await expect(page.getByText('官方价 8 折', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: '购买包月算力' }).click()
   const buy = page.getByRole('dialog').getByRole('button', { name: '生成支付订单' })
@@ -157,7 +160,7 @@ test('one group selection controls both Key billing and illustrated model prices
       { group_id: 14, product_type: 'wallet', group_name: '钱包', rate_multiplier: .95, points: 1520 },
       { group_id: 28, product_type: 'token_plan', group_name: 'Lite', rate_multiplier: .9, points: 1440 },
       { group_id: 30, product_type: 'token_plan', group_name: 'Max', rate_multiplier: .8, points: 1280 },
-    ].map((item) => ({ ...item, id: 'glm-5.3-flash', points_per_million: { input: item.points, output: item.points * 3.5 } })) }
+    ].map((item) => ({ ...item, id: 'glm-5.3-flash', points_per_million: { input: item.points, output: item.points * 3.5, cached_input: item.points * .2875 } })) }
     if (path.endsWith('/relay/keys')) {
       if (route.request().method() === 'POST') { issued.push(route.request().postDataJSON().group_id); json = { key: 'fixture-one-time' } }
       else json = { items: [], pages: 1, page: 1, page_size: 20, total: 0 }
@@ -167,6 +170,9 @@ test('one group selection controls both Key billing and illustrated model prices
   await page.goto(base + '/compute#relay-keys')
   const catalog = page.getByRole('region', { name: '可用模型' })
   await expect(catalog).toContainText('1,520 点')
+  await expect(catalog.getByRole('row', { name: /命中缓存/ })).toContainText('¥0.2185')
+  await expect(catalog.getByRole('row', { name: /^输入/ })).toContainText('¥0.76')
+  await expect(catalog.getByRole('article')).toContainText('官方价 9.5 折')
   await catalog.locator('img').evaluate((el) => el.decode())
   await expect(catalog.getByRole('combobox')).toHaveCount(0)
   await page.getByRole('radio', { name: 'Token Plan' }).click()
@@ -174,6 +180,8 @@ test('one group selection controls both Key billing and illustrated model prices
   await page.getByRole('combobox', { name: '模型分组' }).click()
   await page.getByRole('option', { name: 'Max' }).click()
   await expect(catalog).toContainText('1,280 点')
+  await expect(catalog.getByRole('row', { name: /^输出/ })).toContainText('¥2.24')
+  await expect(catalog.getByRole('article')).toContainText('官方价 8 折')
   await page.getByLabel('密钥名称').fill('部署测试')
   await page.getByRole('button', { name: '新建密钥' }).click()
   await expect(page.getByRole('dialog')).toContainText('fixture-one-time')

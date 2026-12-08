@@ -46,7 +46,7 @@ const quotaFor = (ent: RelayEntitlement) => ent.monthly ?? ent.weekly ?? ent.dai
 const channelName = (channel: string) => channel === 'wallet' ? '钱包余额' : channel === 'wxpay' ? '微信支付' : '支付宝'
 
 export function RelayAssets({ overview, products, onSelect, onRetry }: {
-  overview: ComputeOverview; products: Products; onSelect: (product: PlanProduct | 'recharge') => void; onRetry: () => void
+  overview: ComputeOverview; products: Products; onSelect: (page: 'plans' | 'recharge') => void; onRetry: () => void
 }) {
   return <section aria-label="我的算力资产" className="relay-asset-grid">
     <article className="relay-wallet-hero">
@@ -63,7 +63,7 @@ export function RelayAssets({ overview, products, onSelect, onRetry }: {
       const remaining = owned?.length && owned.every((item) => quotaFor(item)?.remaining_points != null)
         ? relayPoints(owned.reduce((n, item) => n + quotaFor(item)!.remaining_points, 0))
         : owned?.length ? `${owned.length} 份权益` : owned ? '未开通' : '—'
-      return <button key={kind} type="button" className="relay-asset-row" data-source={kind} aria-label={`查看${titleFor(kind)}`} onClick={() => onSelect(kind)}>
+      return <button key={kind} type="button" className="relay-asset-row" data-source={kind} aria-label={`查看${titleFor(kind)}`} onClick={() => onSelect('plans')}>
         <span className="relay-asset-symbol"><Icon size={19} aria-hidden="true" /></span>
         <span className="relay-asset-info"><b>{titleFor(kind)}</b><small>{owned?.length === 1 ? `${relayDate(owned[0].expires_at)} 到期` : owned?.length ? `${owned.length} 份有效权益` : offers?.length ? `${relayPaidMoney(Math.min(...offers.map((p) => p.pay_amount_cents)) / 100, 'CNY')} 起` : ''}</small></span>
         <strong>{remaining}</strong><ChevronRight size={16} aria-hidden="true" />
@@ -92,8 +92,8 @@ function EntitlementCard({ item, onKey }: { item: RelayEntitlement; onKey: (id: 
   </article>
 }
 
-export function RelayProductPage({ kind, products, linked, balance, userId, onAccount, onKey, onRefresh, onChange }: {
-  kind: PlanProduct; products: Products; linked: boolean; balance: number | null; userId: string; onAccount: () => void
+export function RelayProductPage({ products, linked, balance, userId, onAccount, onKey, onRefresh, onChange }: {
+  products: Products; linked: boolean; balance: number | null; userId: string; onAccount: () => void
   onKey: (group: number) => void; onRefresh: () => void; onChange: (order: RelayOrder) => void
 }) {
   const [orderId, setOrderId] = useState('')
@@ -105,8 +105,8 @@ export function RelayProductPage({ kind, products, linked, balance, userId, onAc
   const pending = useRef<AbortController | null>(null)
   const storage = useRef('')
   useEffect(() => () => pending.current?.abort(), [])
-  const offers = products.catalog?.plans.filter((plan) => plan.product_type === kind)
-  const owned = products.entitlements?.filter((ent) => ent.product_type === kind)
+  const offers = products.catalog?.plans.filter((plan) => plan.product_type === 'traffic_pack' || plan.product_type === 'token_plan')
+  const owned = products.entitlements?.filter((ent) => ent.product_type === 'traffic_pack' || ent.product_type === 'token_plan')
 
   async function buy(plan: RelayPlan, channel: string) {
     if (pending.current || !linked || !products.catalog?.enabled || !plan.payment_methods.includes(channel)) return
@@ -163,19 +163,19 @@ export function RelayProductPage({ kind, products, linked, balance, userId, onAc
       if (storage.current && !['PENDING', 'PAID', 'RECHARGING'].includes(order.status)) sessionStorage.removeItem(storage.current)
       onChange(order)
     }} />
-    <button className="community-button" type="button" onClick={() => { setOrderId(''); setInitial(undefined); onRefresh() }}>返回{titleFor(kind)}</button>
+    <button className="community-button" type="button" onClick={() => { setOrderId(''); setInitial(undefined); setCheckout(null); onRefresh() }}>返回算力套餐</button>
   </section>
   return <div className="relay-stack">
-    {linked && (products.entitlementsError || !owned || owned.length > 0) && <section className="relay-stack" aria-label={`我的${titleFor(kind)}`}>
-      <h2>我的{titleFor(kind)}</h2>
+    {linked && (products.entitlementsError || !owned || owned.length > 0) && <section className="relay-stack" aria-label="我的套餐">
+      <h2>我的套餐</h2>
       {linked && products.entitlementsError ? <RelayInlineError error={products.entitlementsError} />
         : linked && !owned ? <p role="status">正在读取我的权益。</p> : owned?.length ? owned.map((item) => <EntitlementCard key={item.id} item={item} onKey={onKey} />)
           : null}
     </section>}
     {products.catalogError ? <RelayInlineError error={products.catalogError} /> : !offers ? <p role="status">正在读取在售商品。</p> : null}
     {products.catalogError || products.entitlementsError ? <button type="button" className="community-button" onClick={onRefresh}>重新读取商品与权益</button> : null}
-    {offers?.length === 0 ? <p>暂无在售{titleFor(kind)}。</p> : null}
-    {offers && offers.length > 0 && <h2 className="relay-section-title">{titleFor(kind)}</h2>}
+    {offers?.length === 0 ? <p>暂无在售套餐。</p> : null}
+    {offers && offers.length > 0 && <h2 className="relay-section-title">在售套餐</h2>}
     <div className="relay-shop-grid">{offers?.map((plan) => {
       const isOpen = checkout?.planId === plan.plan_id
       const channel = isOpen ? checkout.channel : ''
@@ -183,9 +183,10 @@ export function RelayProductPage({ kind, products, linked, balance, userId, onAc
       const cents = wallet ? plan.wallet_price_cents : plan.pay_amount_cents
       const shortBalance = wallet && (balance == null || cents == null || balance < cents / 100)
       const renew = !plan.once_per_user && owned?.some((ent) => ent.group_id === plan.group_id)
+      const kind = plan.product_type === 'token_plan' ? 'token_plan' : 'traffic_pack'
       const OfferIcon = kind === 'token_plan' ? Layers3 : Package
       return <article key={plan.plan_id} className="relay-card relay-offer" data-source={kind} data-tier={plan.rate_multiplier}>
-        <div className="relay-offer-head"><span className="relay-offer-icon"><OfferIcon size={20} aria-hidden="true" /></span><span className="relay-fold">{relayRateLabel(plan.rate_multiplier)}</span></div>
+        <div className="relay-offer-head"><span className="relay-offer-type"><span className="relay-offer-icon"><OfferIcon size={20} aria-hidden="true" /></span>{titleFor(kind)}</span><span className="relay-fold">{relayRateLabel(plan.rate_multiplier)}</span></div>
         <h3>{plan.name}</h3>
         <div className="relay-offer-price"><strong>{relayPaidMoney(plan.pay_amount_cents / 100, plan.pay_currency)}</strong><span> / {plan.validity_days} 天</span></div>
         <div className="relay-offer-quota"><span>可用算力</span><strong className="relay-allowance">{relayPoints(plan.quota_points)}</strong></div>

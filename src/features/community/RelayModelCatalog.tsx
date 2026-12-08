@@ -12,6 +12,14 @@ const families = {
   hunyuan: { name: '腾讯混元', art: hunyuanArt },
 } as const
 
+const priceRows = [['input', '输入'], ['output', '输出'], ['cached_input', '命中缓存']] as const
+const yuanFormat = new Intl.NumberFormat('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 6 })
+
+function modelUnitPrice(points: number) {
+  const yuan = points / 2000
+  return yuan > 0 && yuan < .000001 ? '< ¥0.000001' : `¥${yuanFormat.format(yuan)}`
+}
+
 export function modelFamily(id: string) {
   if (/^deepseek[-.]/i.test(id)) return 'deepseek'
   if (/^glm[-.]/i.test(id)) return 'glm'
@@ -40,7 +48,7 @@ export function RelayModelCatalog({ models }: { models: RelayModel[] }) {
   const group = models[0]
   const cards = [...new Map(models.map((item) => [item.id, item])).values()]
   return <section aria-label="可用模型" className="relay-catalog">
-    <header><h2>可用模型</h2>{group && <p>{sourceName(modelProduct(group))} · {relayRateLabel(group.rate_multiplier)} · 每百万 Token 的算力点{modelProduct(group) === 'wallet' && ' · ¥1 = 2,000 点'}</p>}</header>
+    <header><h2>可用模型</h2>{group && <p>{sourceName(modelProduct(group))} · 每百万 Token · 按 ¥1 = 2,000 点折算</p>}</header>
     {!group && <p>此分组暂无可用模型。</p>}
     <div className="relay-family-grid">{(['deepseek', 'glm', 'hunyuan', 'other'] as const).map((family) => {
       const entries = cards.filter((model) => modelFamily(model.id) === family)
@@ -51,15 +59,20 @@ export function RelayModelCatalog({ models }: { models: RelayModel[] }) {
         {entries.map((model) => {
           const copy = relayModelCopy[model.id.toLowerCase()]
           const price = model.points_per_million
+          const rows = priceRows.flatMap(([key, label]) => {
+            const points = price?.[key]
+            return typeof points === 'number' && Number.isFinite(points) && points >= 0 ? [{ label, points }] : []
+          })
+          const rate = model.rate_multiplier * (model.current_peak_multiplier ?? 1)
+          const discount = Number.isFinite(rate) && rate >= 0 ? relayRateLabel(rate) : ''
           return <article key={model.id} className="relay-catalog-model">
-            <h3>{copy?.[0] || model.display_name || model.id}</h3>
+            <div className="relay-model-heading"><h3>{copy?.[0] || model.display_name || model.id}</h3>{discount && <span className="relay-model-rate">{discount}</span>}</div>
             <code>{model.id}</code>
             {copy && <p>{copy[1]}</p>}
-            {price?.input != null && price.output != null ? <dl>
-              <div><dt>输入</dt><dd>{relayPoints(price.input)}</dd></div>
-              <div><dt>输出</dt><dd>{relayPoints(price.output)}</dd></div>
-              {price.cached_input != null && <div><dt>命中缓存</dt><dd>{relayPoints(price.cached_input)}</dd></div>}
-            </dl> : <p>单价暂未提供</p>}
+            {rows.length ? <table className="relay-unit-prices" aria-label={`${model.display_name || model.id} 每百万 Token 价格`}>
+              <thead><tr><th scope="col">用量</th><th scope="col">折合人民币</th><th scope="col">算力点</th></tr></thead>
+              <tbody>{rows.map(({ label, points }) => <tr key={label}><th scope="row">{label}</th><td>{modelUnitPrice(points)}</td><td>{relayPoints(points)}</td></tr>)}</tbody>
+            </table> : <p>单价暂未提供</p>}
           </article>
         })}
       </div>

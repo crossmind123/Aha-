@@ -2,7 +2,7 @@ import { modelProduct, relayPoints, relayRateLabel } from '../../lib/relayProduc
 import { relayMoney } from '../../lib/relayMoney'
 import { useEffect, useRef, useState } from 'react'
 import * as Tabs from '@radix-ui/react-tabs'
-import { Activity, ArrowUpRight, Check, Copy, Gift, KeyRound, Layers3, LayoutDashboard, Package, Receipt, Wallet } from 'lucide-react'
+import { Activity, ArrowUpRight, Check, Copy, Gift, KeyRound, Layers3, LayoutDashboard, Receipt, Wallet } from 'lucide-react'
 import { communityHref, type SiteConfig } from '../../lib/communityContentApi'
 import {
   COMPUTE_BALANCE_CHANGED, fetchComputeOverview, fetchRelayModels, openComputeAccount, relayApiBase, relayHttpsUrl, relaySite, relayUserError,
@@ -23,8 +23,7 @@ import './RelayWorkspace.css'
 const modules = [
   { id: 'dashboard', label: '我的算力', icon: LayoutDashboard },
   { id: 'recharge', label: '按量钱包', icon: Wallet },
-  { id: 'traffic_pack', label: '流量包', icon: Package },
-  { id: 'token_plan', label: 'Token Plan', icon: Layers3 },
+  { id: 'plans', label: '算力套餐', icon: Layers3 },
   { id: 'keys', label: '模型与 API Key', icon: KeyRound },
   { id: 'usage', label: '使用记录', icon: Activity },
   { id: 'orders', label: '我的订单', icon: Receipt },
@@ -34,6 +33,7 @@ type ComputeModule = (typeof modules)[number]['id'] | 'subscription-orders' | 'w
 
 function currentModule(): ComputeModule {
   const hash = typeof window === 'undefined' ? '' : window.location.hash
+  if (hash === '#relay-traffic_pack' || hash === '#relay-token_plan') return 'plans'
   if (hash === '#relay-subscription-orders') return 'subscription-orders'
   if (hash === '#relay-wallet-orders') return 'wallet-orders'
   return modules.find((entry) => hash === `#relay-${entry.id}`)?.id ?? 'dashboard'
@@ -83,7 +83,7 @@ export default function CommunityComputePage({ userId, authReady = true, navigat
       window.cancelAnimationFrame(frame)
     }
   }, [activeTab])
-  const wantsProducts = module === 'dashboard' || module === 'traffic_pack' || module === 'token_plan'
+  const wantsProducts = module === 'dashboard' || module === 'plans'
   const products = useRelayProducts(Boolean(authReady && userId && wantsProducts), Boolean(overview?.linked), revision + ordersRevision)
   const openingRequest = useRef<AbortController | null>(null)
   const previousLinked = useRef<boolean | null>(null)
@@ -186,7 +186,7 @@ export default function CommunityComputePage({ userId, authReady = true, navigat
     {overview.linked && <WalletSummary key={userId} overview={overview} />}
     <RelayRecharge userId={userId} overview={overview} presets={config?.rechargePresets} onOverviewChange={refreshBalance} onOrderChange={orderChanged} />
   </div>
-  else if (module === 'traffic_pack' || module === 'token_plan') content = <RelayProductPage key={module} kind={module} products={products} linked={overview.linked} balance={overview.balance} userId={userId}
+  else if (module === 'plans') content = <RelayProductPage products={products} linked={overview.linked} balance={overview.balance} userId={userId}
     onKey={(group) => { selectModule('keys'); setPreferredGroup(group) }} onAccount={() => selectModule('dashboard')}
     onRefresh={() => setRevision((n) => n + 1)} onChange={orderChanged} />
   else if (!overview.linked) content = <section className="compute-intro" aria-labelledby="relay-link-title">
