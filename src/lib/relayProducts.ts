@@ -41,3 +41,6 @@ export function usageSource(item: Pick<RelayUsage, 'billing_type' | 'billing_sou
 export function modelProduct(model: RelayModel): RelayProduct {
   return model.product_type ?? (model.group_type === 'standard' ? 'wallet' : model.group_type === 'subscription' ? 'subscription' : 'unknown')
 }
+
+const numberFormat = new Intl.NumberFormat('zh-CN')
+export const relayNumber = (value?: number | null) => value != null && Number.isFinite(value) ? numberFormat.format(value) : '—'

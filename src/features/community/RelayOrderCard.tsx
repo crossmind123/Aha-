@@ -1,16 +1,14 @@
 import { relayMoney, relayPaidMoney } from '../../lib/relayMoney'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { Check, Copy, RefreshCw } from 'lucide-react'
-import { UserErrorMeta } from '../../components/UserErrorMeta'
+import { RelayInlineError } from './RelayInlineError'
 import { cancelSubscriptionOrder, fetchRelayOrder, fetchSubscriptionOrder, relayHttpsUrl, relayUserError, type RelayOrder, type RelayPlan, type RelayQuote } from '../../lib/communityComputeApi'
 import { activeOrderStatuses, orderDeadlinePassed, orderPaymentMethod, orderStatusLabel, orderTitle, orderTone, relayDate } from '../../lib/relayOrderDisplay'
 import type { UserError } from '../../lib/userError'
 import './RelayOrders.css'
 export { relayDate, relayOrderSettled } from '../../lib/relayOrderDisplay'
 
-export function RelayInlineError({ error }: { error: UserError }) {
-  return <div className="relay-status" role="alert"><p>{error.message}</p><UserErrorMeta errorId={error.errorId} /></div>
-}
+export { RelayInlineError } from './RelayInlineError'
 
 export function RelayOrderCard({ orderId, initial, quote, planQuote, title, subscription = false, onUpdate, showDestination = false }: {
   orderId: string

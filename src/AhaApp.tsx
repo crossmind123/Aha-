@@ -99,7 +99,7 @@ import { notificationCommentQuery, notificationFallbackTargetUrl, notificationPo
 const AccountRoutes = lazy(() => import('./AccountPages').then((module) => ({ default: module.AccountRoutes })))
 const AuthDialog = lazy(() => import('./features/auth/AuthDialog').then((module) => ({ default: module.AuthDialog })))
 const ActivityIntroductionPage = lazy(() => import('./features/community/ActivityIntroductionPage'))
-const CommunityComputePage = lazy(() => import('./features/community/CommunityComputePage'))
+const CommunityComputePage = lazy(() => import('./features/community/CommunityComputeRoute'))
 const RelayAuthorizePage = lazy(() => import('./features/community/RelayAuthorizePage'))
 const RelayRechargeResultPage = lazy(() => import('./features/community/RelayRechargeResultPage'))
 const FeedbackPage = lazy(() => import('./FeedbackPage').then((module) => ({ default: module.FeedbackPage })))

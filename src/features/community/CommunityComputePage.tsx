@@ -1,24 +1,30 @@
-import { modelProduct, relayPoints, relayRateLabel } from '../../lib/relayProducts'
+import { modelProduct, relayNumber, relayPoints, relayRateLabel } from '../../lib/relayProducts'
 import { relayMoney } from '../../lib/relayMoney'
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import * as Tabs from '@radix-ui/react-tabs'
 import { Activity, ArrowUpRight, Check, Copy, Gift, KeyRound, Layers3, LayoutDashboard, Receipt, Wallet } from 'lucide-react'
 import { communityHref, type SiteConfig } from '../../lib/communityContentApi'
 import {
-  COMPUTE_BALANCE_CHANGED, fetchComputeOverview, fetchRelayModels, openComputeAccount, relayApiBase, relayHttpsUrl, relaySite, relayUserError,
+  COMPUTE_BALANCE_CHANGED, fetchRelayModels, openComputeAccount, relayApiBase, relayHttpsUrl, relaySite, relayUserError,
   type ComputeOverview, type RelayOrder,
 } from '../../lib/communityComputeApi'
 import { prepareAuthRedirect } from '../../lib/authRedirect'
 import type { UserError } from '../../lib/userError'
 import { publishedLearningResources } from './communityLearning'
-import { RelayKeysModule, RelayRedeemModule, RelayUsageModule, relayNumber } from './RelayAccountModules'
-import { RelayOrdersModule } from './RelayOrdersModule'
 import { useSiteConfig } from './useSiteConfig'
-import { RelayInlineError, relayOrderSettled } from './RelayOrderCard'
-import { RelayRecharge } from './RelayRecharge'
-import { RelayAssets, RelayProductPage, useRelayProducts } from './RelayProducts'
+import { RelayInlineError } from './RelayInlineError'
+import { relayOrderSettled } from '../../lib/relayOrderDisplay'
+import { RelayAssets, useRelayProducts } from './RelayAssets'
+import type { ComputeAccount } from './CommunityComputeRoute'
 import './CommunityComputePage.css'
 import './RelayWorkspace.css'
+
+const RelayKeysModule = lazy(() => import('./RelayAccountModules').then(m => ({ default: m.RelayKeysModule })))
+const RelayRedeemModule = lazy(() => import('./RelayAccountModules').then(m => ({ default: m.RelayRedeemModule })))
+const RelayUsageModule = lazy(() => import('./RelayAccountModules').then(m => ({ default: m.RelayUsageModule })))
+const RelayRecharge = lazy(() => import('./RelayRecharge').then(m => ({ default: m.RelayRecharge })))
+const RelayProductPage = lazy(() => import('./RelayProducts').then(m => ({ default: m.RelayProductPage })))
+const RelayOrdersModule = lazy(() => import('./RelayOrdersModule').then(m => ({ default: m.RelayOrdersModule })))
 
 const modules = [
   { id: 'dashboard', label: '我的算力', icon: LayoutDashboard },
@@ -39,18 +45,17 @@ function currentModule(): ComputeModule {
   return modules.find((entry) => hash === `#relay-${entry.id}`)?.id ?? 'dashboard'
 }
 
-export default function CommunityComputePage({ userId, authReady = true, navigate }: {
+export default function CommunityComputePage({ userId, authReady = true, navigate, account }: {
+  account: ComputeAccount
   userId?: string
   authReady?: boolean
   navigate: (path: string) => void
 }) {
   const config = useSiteConfig('/compute')
   const [module, setModule] = useState<ComputeModule>(currentModule)
-  const [overview, setOverview] = useState<ComputeOverview | null>(null)
-  const [error, setError] = useState<UserError | null>(null)
+  const { overview, setOverview, error, snapshot, revision, refresh } = account
   const [openingError, setOpeningError] = useState<UserError | null>(null)
   const [opening, setOpening] = useState(false)
-  const [revision, setRevision] = useState(0)
   const [ordersRevision, setOrdersRevision] = useState(0)
   const [preferredGroup, setPreferredGroup] = useState<number>()
   const moduleNav = useRef<HTMLElement>(null)
@@ -98,28 +103,17 @@ export default function CommunityComputePage({ userId, authReady = true, navigat
   }, [])
 
   useEffect(() => {
-    if (!authReady || !userId) return
-    const request = new AbortController()
-    setError(null)
-    fetchComputeOverview(request.signal).then(
-      (data) => {
-        if (request.signal.aborted) return
-        if (data.linked && previousLinked.current === false) window.dispatchEvent(new Event(COMPUTE_BALANCE_CHANGED))
-        previousLinked.current = data.linked
-        setOverview(data)
-      },
-      (reason) => { if (!request.signal.aborted) setError(relayUserError(reason, '暂时无法读取算力总览。')) },
-    )
-    return () => request.abort()
-  }, [authReady, revision, userId])
+    if (!overview) return
+    if (overview.linked && previousLinked.current === false) window.dispatchEvent(new Event(COMPUTE_BALANCE_CHANGED))
+    previousLinked.current = overview.linked
+  }, [overview])
 
   const linkUrl = relayHttpsUrl(overview?.link_url, relaySite)?.href
   useEffect(() => {
     if (!userId || !overview || overview.linked || !linkUrl) return
-    const refresh = () => setRevision((value) => value + 1)
     window.addEventListener('focus', refresh)
     return () => window.removeEventListener('focus', refresh)
-  }, [linkUrl, overview, userId])
+  }, [linkUrl, overview, userId, refresh])
 
   function selectModule(value: ComputeModule) {
     setPreferredGroup(undefined)
@@ -128,7 +122,7 @@ export default function CommunityComputePage({ userId, authReady = true, navigat
   }
 
   function refreshBalance() {
-    setRevision((value) => value + 1)
+    refresh()
     window.dispatchEvent(new Event(COMPUTE_BALANCE_CHANGED))
   }
 
@@ -181,6 +175,11 @@ export default function CommunityComputePage({ userId, authReady = true, navigat
       <button className="community-button" type="button" onClick={refreshBalance}>刷新算力总览</button>
     </div>
   </section>
+  else if (!overview && module === 'dashboard') content = <div className="relay-overview" aria-busy="true">
+    <p role="status">{snapshot ? `上次更新于 ${new Date(snapshot.at).toLocaleTimeString('zh-CN')} · 正在刷新` : '正在读取最新余额和用量…'}</p>
+    <RelayAssets overview={snapshot?.data} products={products} onSelect={selectModule} onRetry={refreshBalance} />
+    <RelayDashboard overview={snapshot?.data} />
+  </div>
   else if (!overview) content = <div className="relay-status"><p role="status">正在读取算力总览。</p></div>
   else if (module === 'recharge') content = <div className="relay-stack">
     {overview.linked && <WalletSummary key={userId} overview={overview} />}
@@ -188,7 +187,7 @@ export default function CommunityComputePage({ userId, authReady = true, navigat
   </div>
   else if (module === 'plans') content = <RelayProductPage products={products} linked={overview.linked} balance={overview.balance} userId={userId}
     onKey={(group) => { selectModule('keys'); setPreferredGroup(group) }} onAccount={() => selectModule('dashboard')}
-    onRefresh={() => setRevision((n) => n + 1)} onChange={orderChanged} />
+    onRefresh={refresh} onChange={orderChanged} />
   else if (!overview.linked) content = <section className="compute-intro" aria-labelledby="relay-link-title">
     <div>
       <h2 id="relay-link-title">开通算力账户</h2>
@@ -225,7 +224,7 @@ export default function CommunityComputePage({ userId, authReady = true, navigat
       {modules.map(({ id }) => <Tabs.Content key={id} value={id} className="relay-content">
         {id === activeTab && <div id={`relay-${module}`} className="relay-module-panel">
           {overview && error ? <div className="relay-status"><RelayInlineError error={error} /><button type="button" className="community-button" onClick={refreshBalance}>重试</button></div> : null}
-          {content}
+          <Suspense fallback={<p role="status">正在加载…</p>}>{content}</Suspense>
           {id === 'dashboard' && <section className="relay-integrations" aria-label="API 接入"><RelayConnection /><RelaySetup config={config} /></section>}
         </div>}
       </Tabs.Content>)}
@@ -248,13 +247,13 @@ function WalletSummary({ overview }: { overview: ComputeOverview }) {
     <span className="relay-wallet-art" aria-hidden="true"><i /><i /></span></section>
 }
 
-function RelayDashboard({ overview }: { overview: ComputeOverview }) {
+function RelayDashboard({ overview }: { overview?: ComputeOverview }) {
   return <section className="relay-day" aria-labelledby="relay-today-title">
     <h2 id="relay-today-title">今日用量</h2>
     <dl className="compute-stats">
-      <div><dt>算力消耗</dt><dd>{relayPoints(overview.today_points)}</dd></div>
-      <div><dt>请求次数</dt><dd>{relayNumber(overview.today_requests)}</dd></div>
-      <div><dt>Token 用量</dt><dd>{relayNumber(overview.today_tokens)}</dd></div>
+      <div><dt>算力消耗</dt><dd>{relayPoints(overview?.today_points)}</dd></div>
+      <div><dt>请求次数</dt><dd>{relayNumber(overview?.today_requests)}</dd></div>
+      <div><dt>Token 用量</dt><dd>{relayNumber(overview?.today_tokens)}</dd></div>
     </dl>
   </section>
 }

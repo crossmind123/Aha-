@@ -1,5 +1,5 @@
 import { relayMoney } from '../../lib/relayMoney'
-import { modelProduct, relayPoints, sourceName, usageSource } from '../../lib/relayProducts'
+import { modelProduct, relayNumber, relayPoints, sourceName, usageSource } from '../../lib/relayProducts'
 import * as RadioGroup from '@radix-ui/react-radio-group'
 import * as Dialog from '@radix-ui/react-dialog'
 import { Activity, Gift, KeyRound, Layers3, Package, Plus, Wallet } from 'lucide-react'
@@ -13,9 +13,8 @@ import {
 import type { UserError } from '../../lib/userError'
 import { RelayInlineError, relayDate } from './RelayOrderCard'
 
-const numberFormat = new Intl.NumberFormat('zh-CN')
 const keyStatuses: Record<string, string> = { active: '已启用', enabled: '已启用', disabled: '已停用', inactive: '已停用', expired: '已到期', quota_exhausted: '额度已用尽' }
-export const relayNumber = (value?: number | null) => value != null && Number.isFinite(value) ? numberFormat.format(value) : '—'
+
 
 
 function useRelayPage<T>(loader: (page: number, signal: AbortSignal) => Promise<RelayPage<T>>) {

@@ -188,6 +188,64 @@ test('one group selection controls both Key billing and illustrated model prices
   expect(issued).toEqual([30])
 })
 
+test('dashboard renders before the bridge responds, revalidates a session snapshot and clears it on failure', async ({ page }) => {
+  let balance = 18
+  let fail = false
+  let catalogReads = 0
+  let reads = 0
+  let release = () => {}
+  const navigate = (path: string) => page.evaluate(path => {
+    history.pushState({}, '', path)
+    dispatchEvent(new PopStateEvent('popstate'))
+  }, path)
+  await page.addInitScript(() => localStorage.setItem('aha_access_token', 'fixture-token'))
+  await page.route('**/api/**', async route => {
+    const path = new URL(route.request().url()).pathname
+    if (path === '/api/relay/overview') {
+      reads++
+      await new Promise<void>(resolve => { release = resolve })
+      if (fail) return route.fulfill({ status: 503, json: { message: '暂时不可用' } })
+      return route.fulfill({ json: { linked: true, balance, balance_unit: 'CNY' } })
+    }
+    if (path.endsWith('/subscription/plans')) { catalogReads++; return route.fulfill({ json: { enabled: true, plans: [] } }) }
+    const json = ['/api/users/me', '/api/auth/me'].includes(path) ? { id: 703, nickname: '测试用户' } : { items: [] }
+    await route.fulfill({ json })
+  })
+  await page.goto(base + '/compute')
+  const assets = page.getByRole('region', { name: '我的算力资产' })
+  await expect(assets.getByRole('heading', { name: '钱包余额' })).toBeVisible()
+  await expect(assets).not.toContainText('¥0.00')
+  await expect.poll(() => reads).toBe(1)
+  release()
+  await expect(assets).toContainText('¥18.00')
+  await expect.poll(() => catalogReads).toBe(1)
+  async function revisit() {
+    await navigate('/works')
+    await expect(assets).toHaveCount(0)
+    await navigate('/compute')
+  }
+  balance = 23
+  await revisit()
+  await expect(page.getByRole('status').filter({ hasText: '上次更新于' })).toBeVisible()
+  await expect(assets).toContainText('¥18.00')
+  await expect.poll(() => reads).toBe(2)
+  release()
+  await expect(assets).toContainText('¥23.00')
+  await revisit()
+  await expect.poll(() => reads).toBe(3)
+  fail = true
+  release()
+  await expect(page.getByRole('button', { name: '刷新算力总览' })).toBeVisible()
+  await expect(assets).toHaveCount(0)
+  await page.getByRole('button', { name: '刷新算力总览' }).click()
+  await expect(assets).toBeVisible()
+  await expect(assets).not.toContainText('¥23.00')
+  await expect.poll(() => reads).toBe(4)
+  fail = false
+  release()
+  await expect(assets).toContainText('¥23.00')
+})
+
 test('wallet recharge uses one action, resumes the order and confirms a changed amount', async ({ page }) => {
   let fee = 0
   let quotes = 0
