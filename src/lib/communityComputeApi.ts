@@ -23,6 +23,7 @@ export type RelayPage<T> = { items: T[]; total: number; page: number; page_size:
 export type RelayProduct = 'wallet' | 'traffic_pack' | 'token_plan' | 'subscription' | 'unknown'
 export type PlanProduct = 'traffic_pack' | 'token_plan'
 export type RelayPlan = {
+  model_rates?: Record<string, number>
   plan_id: number
   group_id: number
   product_type: RelayProduct
@@ -142,6 +143,7 @@ export type RelayKey = {
   total_points?: number
 }
 export type RelayModel = {
+  official_rate?: number
   id: string
   display_name: string
   status: string

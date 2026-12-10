@@ -317,7 +317,8 @@ test('wallet purchase requires confirmation and submits the displayed price', as
     if (path.endsWith('/subscription/plans')) json = { enabled: true, plans: [5, 9.9].map((price, i) => ({
       plan_id: 30 + i, group_id: 40 + i, product_type: 'traffic_pack', name: ['新人包', 'DeepSeek 体验包'][i],
       pay_amount_cents: price * 100, wallet_price_cents: price * 100, quota_points: price * 2000,
-      pay_currency: 'CNY', validity_days: [7, 15][i], rate_multiplier: i ? currentRate : .9, payment_methods: ['wallet'],
+      pay_currency: 'CNY', validity_days: [7, 15][i], rate_multiplier: 1, model_allowlist: ['hy4', 'glm-5.2'],
+      model_rates: { hy4: currentRate, 'glm-5.2': .9 }, payment_methods: ['wallet'],
     })) }
     if (path.endsWith('/relay/subscriptions')) json = { items: [] }
     if (path.endsWith('/subscription/orders') && route.request().method() === 'POST') {
@@ -329,12 +330,14 @@ test('wallet purchase requires confirmation and submits the displayed price', as
   await page.goto(base + '/compute')
   await page.getByRole('button', { name: '查看流量包' }).click()
   const offer = page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'DeepSeek 体验包' }) })
+  await expect(offer.getByRole('listitem').filter({ hasText: 'Hy4' })).toContainText('8 折')
   await expect(offer).toContainText('19,800 点')
   await expect(page.getByRole('link', { name: /中转控制台|前往中转站/ })).toHaveCount(0)
   await offer.getByRole('button', { name: '购买DeepSeek 体验包' }).click()
   expect(submits).toHaveLength(0)
   const dialog = page.getByRole('dialog', { name: 'DeepSeek 体验包' })
   await expect(dialog).toContainText('¥25.00')
+  await expect(dialog.getByRole('listitem').filter({ hasText: 'GLM-5.2' })).toContainText('9 折')
   await page.keyboard.press('Escape')
   await expect(dialog).not.toBeVisible()
   await expect(offer.getByRole('button', { name: '购买DeepSeek 体验包' })).toBeFocused()
@@ -342,7 +345,7 @@ test('wallet purchase requires confirmation and submits the displayed price', as
   currentRate = .85
   await dialog.getByRole('button', { name: '确认用余额支付' }).click()
   await expect(page.getByText('套餐信息已更新，请查看最新价格和权益。')).toBeVisible()
-  await expect(offer).toContainText('官方价 8.5 折')
+  await expect(offer).toContainText('8.5 折')
   expect(submits).toHaveLength(0)
   await offer.getByRole('button', { name: '购买DeepSeek 体验包' }).click()
   await dialog.getByRole('button', { name: '确认用余额支付' }).click()

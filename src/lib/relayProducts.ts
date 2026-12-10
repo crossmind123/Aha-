@@ -4,6 +4,7 @@ const pointFormat = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 0 })
 
 export const relayModelCopy: Partial<Record<string, [string, string]>> = {
   'deepseek-v4.1-flash-1017': ['DeepSeek V4.1 Flash', '适合日常问答、代码辅助和批量文本处理。'],
+  'glm-5.2': ['GLM-5.2', '适合代码辅助、文档整理和多步推理。'],
   'glm-5.3': ['GLM-5.3', '适合复杂指令、长文撰写和需要多步分析的任务。'],
   'glm-5.3-flash': ['GLM-5.3 Flash', '适合摘要、分类和高频交互。'],
   hy4: ['混元 Hy4', '适合中文对话、内容创作和文档分析。'],
@@ -17,6 +18,7 @@ export function relayPoints(amount?: number | null) {
 }
 
 export function relayRateLabel(rate: number) {
+  if (rate === 1) return '官方原价'
   return Number.isFinite(rate) ? `官方价 ${Number((rate * 10).toFixed(2))} 折` : ''
 }
 

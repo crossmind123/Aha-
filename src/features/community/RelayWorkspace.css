@@ -339,3 +339,13 @@
   .relay-workspace *, .relay-workspace *::after, .relay-checkout, .relay-checkout *, .relay-dialog-overlay { animation-duration: .001ms !important; transition-duration: .001ms !important; }
   .relay-workspace button:not(:disabled):active, .relay-checkout button:not(:disabled):active, .relay-asset-row:hover > svg { transform: none !important; }
 }
+
+:is(.relay-workspace, .relay-checkout) .relay-model-chips[data-priced="true"] {
+  display: grid; gap: 6px; margin: 12px 0; padding: 0; list-style: none;
+}
+:is(.relay-workspace, .relay-checkout) .relay-model-chips[data-priced="true"] li {
+  display: flex; align-items: center; gap: 7px; padding: 0; border: 0; color: var(--relay-ink); font-size: .82rem;
+}
+.relay-model-chips[data-priced="true"] strong {
+  margin-left: auto; white-space: nowrap; color: var(--relay-violet); font-variant-numeric: tabular-nums;
+}

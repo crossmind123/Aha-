@@ -63,7 +63,7 @@ export function RelayModelCatalog({ models }: { models: RelayModel[] }) {
             const points = price?.[key]
             return typeof points === 'number' && Number.isFinite(points) && points >= 0 ? [{ label, points }] : []
           })
-          const rate = model.rate_multiplier * (model.current_peak_multiplier ?? 1)
+          const rate = (model.official_rate ?? model.rate_multiplier) * (model.current_peak_multiplier ?? 1)
           const discount = Number.isFinite(rate) && rate >= 0 ? relayRateLabel(rate) : ''
           return <article key={model.id} className="relay-catalog-model">
             <div className="relay-model-heading"><h3>{copy?.[0] || model.display_name || model.id}</h3>{discount && <span className="relay-model-rate">{discount}</span>}</div>
