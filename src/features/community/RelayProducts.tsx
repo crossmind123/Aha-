@@ -6,7 +6,7 @@ import {
   type RelayEntitlement, type RelayOrder, type RelayPlan,
 } from '../../lib/communityComputeApi'
 import { relayPaidMoney } from '../../lib/relayMoney'
-import { relayModelCopy, relayPoints, relayRateLabel } from '../../lib/relayProducts'
+import { relayModelCopy, relayPoints, relayRateLabel, visibleRelayModelIds } from '../../lib/relayProducts'
 import type { UserError } from '../../lib/userError'
 import { RelayInlineError, RelayOrderCard, relayDate } from './RelayOrderCard'
 import { modelFamily } from './RelayModelCatalog'
@@ -17,7 +17,7 @@ const channelName = (channel: string) => channel === 'wallet' ? '钱包余额' :
 function PlanModels({ plan }: { plan: RelayPlan }) {
   if (!plan.model_allowlist?.length) return null
   return <ul className="relay-model-chips" data-priced={Boolean(plan.model_rates)} aria-label="适用模型">
-    {plan.model_allowlist.map(model => {
+    {visibleRelayModelIds(plan.model_allowlist).map(model => {
       const rate = plan.model_rates?.[model]
       return <li key={model} data-family={modelFamily(model)} title={model}>
         {relayModelCopy[model.toLowerCase()]?.[0] ?? model}

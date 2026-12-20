@@ -1,7 +1,7 @@
 import * as Select from '@radix-ui/react-select'
 import { Check, ChevronDown } from 'lucide-react'
 import type { RelayModel } from '../../lib/communityComputeApi'
-import { modelProduct, relayModelCopy, relayPoints, relayRateLabel, sourceName } from '../../lib/relayProducts'
+import { modelProduct, relayModelCopy, relayPoints, relayRateLabel, sourceName, visibleRelayModelIds } from '../../lib/relayProducts'
 import deepseekArt from '../../assets/compute/deepseek-studio.jpg'
 import glmArt from '../../assets/compute/glm-studio.jpg'
 import hunyuanArt from '../../assets/compute/hunyuan-studio.jpg'
@@ -46,7 +46,8 @@ export function RelayGroupPicker({ groups, value, disabled, onChange }: {
 
 export function RelayModelCatalog({ models }: { models: RelayModel[] }) {
   const group = models[0]
-  const cards = [...new Map(models.map((item) => [item.id, item])).values()]
+  const byId = new Map(models.map((item) => [item.id, item]))
+  const cards = visibleRelayModelIds([...byId.keys()]).map(id => byId.get(id)!)
   return <section aria-label="可用模型" className="relay-catalog">
     <header><h2>可用模型</h2>{group && <p>{sourceName(modelProduct(group))} · 每百万 Token · 按 ¥1 = 2,000 点折算</p>}</header>
     {!group && <p>此分组暂无可用模型。</p>}

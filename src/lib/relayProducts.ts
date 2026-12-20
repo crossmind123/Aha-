@@ -2,8 +2,19 @@ import type { RelayModel, RelayProduct, RelayUsage } from './communityComputeApi
 
 const pointFormat = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 0 })
 
+const deepSeekFlash = 'deepseek-v4.1-flash-1214'
+const deepSeekAlias = 'deepseek-v4.1-flash-1017'
+
+// 1017 remains callable for existing clients, but now resolves to 1214.
+export function visibleRelayModelIds(ids: string[]) {
+  const visible = new Set(ids)
+  if (visible.has(deepSeekFlash)) visible.delete(deepSeekAlias)
+  return [...visible]
+}
+
 export const relayModelCopy: Partial<Record<string, [string, string]>> = {
-  'deepseek-v4.1-flash-1017': ['DeepSeek V4.1 Flash', '适合日常问答、代码辅助和批量文本处理。'],
+  [deepSeekFlash]: ['DeepSeek V4.1 Flash 1214', '适合日常问答、代码辅助和批量文本处理。'],
+  [deepSeekAlias]: ['DeepSeek V4.1 Flash 1214（兼容入口）', '此入口实际调用 1214 版本。'],
   'glm-5.2': ['GLM-5.2', '适合代码辅助、文档整理和多步推理。'],
   'glm-5.3': ['GLM-5.3', '适合复杂指令、长文撰写和需要多步分析的任务。'],
   'glm-5.3-flash': ['GLM-5.3 Flash', '适合摘要、分类和高频交互。'],

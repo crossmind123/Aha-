@@ -148,6 +148,33 @@ test('separate funds, bound keys, ledger sources and recoverable checkout', asyn
   await expect(page.getByRole('button', { name: '查看详情，订单 1147' })).toBeVisible()
 })
 
+test('DeepSeek shows 1214 once in both dual-ID and 1214-only groups', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('aha_access_token', 'fixture-token'))
+  await page.route('**/api/**', async route => {
+    const path = new URL(route.request().url()).pathname
+    const current = 'deepseek-v4.1-flash-1214'
+    const alias = 'deepseek-v4.1-flash-1017'
+    const wallet = { group_id: 14, group_name: '钱包', product_type: 'wallet', rate_multiplier: 1 }
+    let json: unknown = {}
+    if (path === '/api/users/me' || path === '/api/auth/me') json = { id: 703, nickname: '验收用户' }
+    if (path.endsWith('/relay/overview')) json = { linked: true, balance: 22, balance_unit: 'CNY' }
+    if (path.endsWith('/relay/keys')) json = { items: [], pages: 1, page: 1, page_size: 20, total: 0 }
+    if (path.endsWith('/relay/models')) json = { items: [
+      { ...wallet, id: alias },
+      { ...wallet, id: current, points_per_million: { input: 2000 } },
+      { id: current, group_id: 41, group_name: 'Lite', product_type: 'token_plan', rate_multiplier: .8 },
+    ] }
+    await route.fulfill({ json })
+  })
+  await page.goto(base + '/compute#relay-keys')
+  const catalog = page.getByRole('region', { name: '可用模型' })
+  await expect(catalog.getByRole('heading', { name: 'DeepSeek V4.1 Flash 1214' })).toBeVisible()
+  await expect(catalog.locator('code')).toHaveText('deepseek-v4.1-flash-1214')
+  await expect(catalog.getByRole('row', { name: /^输入/ })).toContainText('2,000 点')
+  await page.getByRole('radio', { name: 'Token Plan' }).click()
+  await expect(catalog.locator('code')).toHaveText('deepseek-v4.1-flash-1214')
+})
+
 test('one group selection controls both Key billing and illustrated model prices', async ({ page }) => {
   const issued: number[] = []
   await page.addInitScript(() => localStorage.setItem('aha_access_token', 'fixture-token'))
@@ -317,8 +344,9 @@ test('wallet purchase requires confirmation and submits the displayed price', as
     if (path.endsWith('/subscription/plans')) json = { enabled: true, plans: [5, 9.9].map((price, i) => ({
       plan_id: 30 + i, group_id: 40 + i, product_type: 'traffic_pack', name: ['新人包', 'DeepSeek 体验包'][i],
       pay_amount_cents: price * 100, wallet_price_cents: price * 100, quota_points: price * 2000,
-      pay_currency: 'CNY', validity_days: [7, 15][i], rate_multiplier: 1, model_allowlist: ['hy4', 'glm-5.2'],
-      model_rates: { hy4: currentRate, 'glm-5.2': .9 }, payment_methods: ['wallet'],
+      pay_currency: 'CNY', validity_days: [7, 15][i], rate_multiplier: 1,
+      model_allowlist: ['hy4', 'glm-5.2', 'deepseek-v4.1-flash-1214', 'deepseek-v4.1-flash-1017'],
+      model_rates: { hy4: currentRate, 'glm-5.2': .9, 'deepseek-v4.1-flash-1214': .8, 'deepseek-v4.1-flash-1017': .8 }, payment_methods: ['wallet'],
     })) }
     if (path.endsWith('/relay/subscriptions')) json = { items: [] }
     if (path.endsWith('/subscription/orders') && route.request().method() === 'POST') {
@@ -331,6 +359,10 @@ test('wallet purchase requires confirmation and submits the displayed price', as
   await page.getByRole('button', { name: '查看流量包' }).click()
   const offer = page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'DeepSeek 体验包' }) })
   await expect(offer.getByRole('listitem').filter({ hasText: 'Hy4' })).toContainText('8 折')
+  const deepSeek = offer.getByRole('listitem').filter({ hasText: 'DeepSeek' })
+  await expect(deepSeek).toHaveAttribute('title', 'deepseek-v4.1-flash-1214')
+  await expect(deepSeek).toContainText('DeepSeek V4.1 Flash 1214')
+  await expect(deepSeek.locator('strong')).toHaveText('8 折')
   await expect(offer).toContainText('19,800 点')
   await expect(page.getByRole('link', { name: /中转控制台|前往中转站/ })).toHaveCount(0)
   await offer.getByRole('button', { name: '购买DeepSeek 体验包' }).click()
