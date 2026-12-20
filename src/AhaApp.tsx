@@ -29,6 +29,7 @@ import {
 import {
   ACCOUNT_BALANCE_CHANGED_EVENT,
   AUTH_SESSION_EXPIRED_EVENT,
+  cacheScope,
   createPostComment,
   fetchMe,
   fetchMyLikedPosts,
@@ -1468,8 +1469,10 @@ function GalleryPage({
   const [homeSort, setHomeSort] = useState<'latest' | 'hot'>('latest')
   const currentUserId = currentUser?.id
   const isSignedIn = Boolean(currentUserId)
+  // The public feed already uses the stored session while the profile is loading.
+  const galleryScope = mode === 'home' ? cacheScope() : currentUserId
   const galleryRequests = useRef(new Map<string, symbol>())
-  useEffect(() => () => { galleryRequests.current.clear() }, [query, homeSort, currentUserId])
+  useEffect(() => () => { galleryRequests.current.clear() }, [query, homeSort, galleryScope])
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false)
   const searchInputRef = useRef<HTMLInputElement | null>(null)
   const mobileSearchTriggerRef = useRef<HTMLButtonElement | null>(null)
@@ -1483,6 +1486,10 @@ function GalleryPage({
   }))
   const isFeatured = mode === 'featured'
   const isMyApps = mode === 'my-apps'
+  const waitingForFavorites = isMyApps && (!authReady || !isSignedIn)
+  const activeTag = activeChannel === '推荐'
+    ? undefined
+    : categoryDirectory.categories.find(item => item.name === activeChannel)?.id as AiToolGalleryTag | undefined
   const galleryChannels = useMemo<GalleryChannel[]>(() => [
     '推荐',
     ...categoryDirectory.categories.map((category) => category.name),
@@ -1504,8 +1511,9 @@ function GalleryPage({
   )
   const workColumns = useMemo(() => splitWorkColumns(workGridItems, columnCount), [columnCount, workGridItems])
 
-  const loadPosts = useCallback((channel: GalleryChannel = activeChannel, page = 0, append = false) => {
-    if (isMyApps && (!authReady || !isSignedIn)) return
+  const loadPosts = useCallback((page = 0, append = false) => {
+    if (waitingForFavorites) return
+    const channel = activeChannel
     const activeQuery = query.trim()
     const requestId = Symbol()
     galleryRequests.current.set(channel, requestId)
@@ -1520,14 +1528,10 @@ function GalleryPage({
     })))
 
     async function loadFeatured() {
-      const selectedCategory = categoryDirectory.categories.find((item) => item.name === channel)
-      const galleryTag = channel === '推荐'
-        ? undefined
-        : selectedCategory?.id as AiToolGalleryTag | undefined
       const postPage = await fetchPosts({
         campusId: AHA_DEFAULT_CAMPUS_ID,
         featured: true,
-        gallery_tag: galleryTag,
+        gallery_tag: activeTag,
         sort: 'featured',
         page,
         size: 20,
@@ -1561,9 +1565,8 @@ function GalleryPage({
     }
 
     async function loadCategory() {
-      const category = categoryDirectory.categories.find((item) => item.name === channel)
-      if (!category) return { posts: [], publicWorkIndex: new Map<string, AiToolSummary>(), hasMore: false, nextPage: page + 1 }
-      const params = { gallery_tag: category.id as AiToolGalleryTag, sort: 'latest' as const, page, size: 20 }
+      if (!activeTag) return { posts: [], publicWorkIndex: new Map<string, AiToolSummary>(), hasMore: false, nextPage: page + 1 }
+      const params = { gallery_tag: activeTag, sort: 'latest' as const, page, size: 20 }
       const result = await (activeQuery ? searchPosts({ ...params, keyword: activeQuery }) : fetchPosts(params))
       return { posts: result.items.filter(isPublicAppPost), publicWorkIndex: new Map<string, AiToolSummary>(), hasMore: result.has_next, nextPage: page + 1 }
     }
@@ -1604,7 +1607,7 @@ function GalleryPage({
           loadingMore: false,
         })))
       })
-  }, [activeChannel, authReady, categoryDirectory.categories, currentUserId, homeSort, isFeatured, isMyApps, isSignedIn, query])
+  }, [activeChannel, activeTag, galleryScope, homeSort, isFeatured, isMyApps, waitingForFavorites, query])
 
   useEffect(() => {
     if (availableChannels.includes(activeChannel)) return
@@ -1618,7 +1621,7 @@ function GalleryPage({
   }, [authReady, currentUser, isMyApps])
 
   useEffect(() => {
-    const timer = window.setTimeout(() => loadPosts(activeChannel, 0, false), query.trim() ? 280 : 0)
+    const timer = window.setTimeout(() => loadPosts(), query.trim() ? 280 : 0)
     return () => window.clearTimeout(timer)
   }, [activeChannel, loadPosts, query])
 
@@ -1632,7 +1635,7 @@ function GalleryPage({
 
   const loadMorePosts = useCallback(() => {
     if (activeState.loading || activeState.loadingMore || !activeState.hasMore) return
-    loadPosts(activeChannel, activeState.nextPage, true)
+    loadPosts(activeState.nextPage, true)
   }, [activeChannel, activeState.hasMore, activeState.loading, activeState.loadingMore, activeState.nextPage, loadPosts])
 
   useAhaSurfaceInfiniteScroll(!activeState.loading && !activeState.loadingMore && activeState.hasMore, loadMorePosts)
@@ -1672,7 +1675,7 @@ function GalleryPage({
   }, [activeChannel, activeState.loading, homeCuratedPosts.length, mode, visiblePosts.length])
 
   function retryActiveChannel() {
-    loadPosts(activeChannel, 0, false)
+    loadPosts()
   }
 
   function handleChannelClick(channel: GalleryChannel) {
@@ -1712,7 +1715,7 @@ function GalleryPage({
       <GallerySearch
         value={query}
         onValueChange={setQuery}
-        onSearch={() => loadPosts(activeChannel, 0, false)}
+        onSearch={() => loadPosts()}
       />
       {mode === 'home' && activeChannel === '推荐' && !query.trim() ? (
         <button
@@ -1767,7 +1770,7 @@ function GalleryPage({
           aria-hidden={!mobileSearchOpen}
           onSubmit={(event) => {
             event.preventDefault()
-            loadPosts(activeChannel, 0, false)
+            loadPosts()
             closeMobileSearch()
           }}
         >

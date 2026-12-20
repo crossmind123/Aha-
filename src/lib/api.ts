@@ -2177,7 +2177,8 @@ function jwtSubject(token: string) {
   return ''
 }
 
-function cacheScope() {
+export function cacheScope() {
+  if (!canUseStorage()) return 'guest'
   const token = getToken()
   if (!token) return 'guest'
   const subject = jwtSubject(token)

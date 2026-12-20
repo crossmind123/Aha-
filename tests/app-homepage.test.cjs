@@ -5,6 +5,18 @@ const path = require('node:path')
 const vm = require('node:vm')
 const ts = require('typescript')
 
+test('only unsigned versioned Aha covers are resized, using the card width', () => {
+  const { coverThumbnail } = loadModule('src/features/gallery/coverThumbnail.ts')
+  const url = 'https://assets.aha-idea.com/ai-tools/01ab/versions/dead-beef/assets/covers/插图 1.PNG'
+  for (const [variant, width] of [['featured',1080], ['compact',520], ['explore',680], [undefined,680]]) {
+    assert.equal(coverThumbnail(url, variant), url + '?x-oss-process=image/resize,w_' + width + ',m_lfit,limit_1/format,webp/quality,q_80')
+  }
+  for (const original of [url + '?signature=test', url + '#hash', url + '.gif', url + '.svg',
+    url.replace('/covers/', '/private/'), url.replace('assets.aha-idea.com','cdn.example.org'), '/cover.png', 'blob:local']) {
+    assert.equal(coverThumbnail(original, 'featured'), original)
+  }
+})
+
 test('profile works and favorites reuse gallery cards with author and favorite counts', () => {
   const React = require('react')
   const { renderToStaticMarkup } = require('react-dom/server')

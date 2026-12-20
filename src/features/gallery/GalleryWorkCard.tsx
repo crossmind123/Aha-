@@ -4,6 +4,7 @@ import { Avatar } from '../../components/Avatar'
 import { CreatorCertificationBadge } from '../../components/CreatorCertificationBadge'
 import { RemixAvailabilityBadge } from '../../components/RemixAvailabilityBadge'
 import type { HomeGalleryCardVariant } from './HomeRecommendationLayout'
+import { GalleryCover } from './GalleryCover'
 
 export function GalleryWorkCard({ title, cover, author, avatar, certified, canRemix = false, index = 0, variant, creatorBadgeIcon = false, inspiration, comments, favorites, renderLink }: {
   title: string
@@ -22,7 +23,7 @@ export function GalleryWorkCard({ title, cover, author, avatar, certified, canRe
 }) {
   return renderLink(`aha-work-card tone-${index % 5}${variant ? ` is-home-${variant}` : ''}`, <>
     <div className="aha-work-cover">
-      {cover ? <img src={cover} alt="" loading="lazy" /> : <div className="aha-work-cover-fallback"><Code2 size={34} /><span>AI 应用</span></div>}
+      {cover ? <GalleryCover key={cover} url={cover} variant={variant} /> : <div className="aha-work-cover-fallback"><Code2 size={34} /><span>AI 应用</span></div>}
     </div>
     <div className="aha-work-card-content">
       {variant === 'featured' ? <div className="aha-home-card-title-row"><h2>{title}</h2>{canRemix ? <RemixAvailabilityBadge /> : null}</div> : <h2>{title}</h2>}
